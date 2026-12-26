@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -39,7 +39,7 @@ from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
-from ui import batch, film, prefs, render, shell
+from ui import batch, collage, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -459,6 +459,7 @@ class Window(QMainWindow):
         self.b_label = Button("tag", tr("&Etiketter"), tr("Legg til eller fjern etiketter (T)"), self.label)
         self.b_album = Button("album", tr("Legg i &album"), tr("Legg bildene i et album"), self.add_to_album)
         self.b_many = Button("edit", tr("Redi&ger"), tr("Endre de valgte bildene på en gang (Ctrl+E)"), self.edit_many)
+        self.b_collage = Button("collage", tr("Ko&llasj"), tr("Sett de valgte bildene sammen til ett"), self.make_collage)
         self.b_export = Button("export", tr("E&ksporter"), tr("Lagre kopier i en mappe (Ctrl+Shift+S)"), self.export)
         self.b_upload = Button("upload", tr("&Til Immich"), tr("Last opp bildene til Immich"), self.upload_tray)
         self.b_upload.hide()
@@ -482,7 +483,7 @@ class Window(QMainWindow):
         bottom.addStretch(1)
         bottom.addSpacing(10)
         self._tray_words = {b: b.text() for b in (
-            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_export, self.b_upload, self.b_trash)}
+            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_export, self.b_upload, self.b_trash)}
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
 
@@ -2148,6 +2149,7 @@ class Window(QMainWindow):
             b.setEnabled(bool(n) and writable and not trash_view)
         self.b_trash.setEnabled(bool(n) and writable)
         self.b_export.setEnabled(bool(n))
+        self.b_collage.setEnabled(n > 1)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_import.setEnabled(writable)
         self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
@@ -2184,7 +2186,7 @@ class Window(QMainWindow):
         menu = Menu(self)
         for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
-                        (self.b_export, self.export), (self.b_trash, self.trash)):
+                        (self.b_collage, self.make_collage), (self.b_export, self.export), (self.b_trash, self.trash)):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
         menu.addAction(icon("today"), tr("Samme &dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
@@ -2702,6 +2704,56 @@ class Window(QMainWindow):
         if folder:
             self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x),
                            lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
+
+    def make_collage(self) -> None:
+        items, c = [a for a in self.tray() if a.is_image], self.client
+        if not c:
+            return
+        if len(items) < 2:
+            return self.toast(tr("Velg minst to bilder til kollasjen."))
+        if len(items) > config.COLLAGE_MOST:
+            return self.toast(tr("En kollasj kan ha høyst {most} bilder.", most=config.COLLAGE_MOST))
+        dialog = collage.CollageDialog(self, c, self.tasks, items)
+        yes, wall, what = dialog.exec(), dialog.wallpaper, (dialog.assets, dialog.shapes, dialog.names, dialog.look, dialog.back, dialog.images)
+        dialog.deleteLater()
+        self.box.setFocus()
+        if not yes:
+            return
+        image, poor = None, 0
+
+        def save(path: Path | None) -> None:
+            if path is None:
+                return
+
+            def work(progress, cancel):
+                nonlocal image, poor
+                if image is None:
+                    image, poor = collage.made(c, *what, progress, cancel)
+                if image is None:
+                    return None
+                try:
+                    collage.write(image, path)
+                    if wall:
+                        collage.set_wallpaper(path)
+                except (OSError, ValueError) as exc:
+                    return exc
+                return True
+
+            def done(result):
+                if isinstance(result, Exception):
+                    self._failed(result)
+                    if not wall:                # it is made, so only the place has to be chosen again
+                        save(where(path))
+                elif result:
+                    lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(poor)) if poor else ""
+                    self.toast((tr("Kollasjen er bakgrunnsbilde på PC-en.") if wall else tr("Lagret «{name}» i {folder}.", name=path.name, folder=path.parent)) + lacks)
+            self._transfer(tr("Lager kollasjen …"), work, done)
+
+        def where(start: Path) -> Path | None:
+            name = QFileDialog.getSaveFileName(self, tr("Lagre kollasjen"), str(start), "JPG (*.jpg);;PNG (*.png)")[0]
+            return Path(name) if name else None
+        save(settings.data_dir() / "bakgrunn.jpg" if wall else
+             where(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / (tr("Kollasj") + ".jpg")))
 
     def _may_upload(self) -> bool:
         if self._online and not self.conf["read_only"]:

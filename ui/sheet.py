@@ -25,6 +25,12 @@ def seen_opening(size: QSize, sheet: Sheet) -> QRectF:
     return QRectF(at.x() / whole.width(), at.y() / whole.height(), at.width() / whole.width(), at.height() / whole.height())
 
 
+def softened(image: QImage) -> QImage:
+    """What lies behind when the background is the picture itself."""
+    small = image.scaled(QSize(config.SHEET_SMALL, config.SHEET_SMALL), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return blurred(small.convertToFormat(QImage.Format.Format_RGB32), config.SHEET_BLUR)
+
+
 def laid_on(image: QImage, sheet: Sheet | None) -> QImage:
     if sheet is None or image.isNull():
         return image
@@ -38,8 +44,7 @@ def laid_on(image: QImage, sheet: Sheet | None) -> QImage:
     p = QPainter(out)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     if sheet.paper == "blur":
-        small = image.scaled(QSize(config.SHEET_SMALL, config.SHEET_SMALL), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        small = blurred(small.convertToFormat(QImage.Format.Format_RGB32), config.SHEET_BLUR)
+        small = softened(image)
         size = QSizeF(whole).scaled(QSizeF(small.size()), Qt.AspectRatioMode.KeepAspectRatio)       # the part of it that fills the sheet
         p.drawImage(QRectF(out.rect()), small, QRectF((small.width() - size.width()) / 2, (small.height() - size.height()) / 2, size.width(), size.height()))
         p.fillRect(out.rect(), QColor(0, 0, 0, config.SHEET_DARK))

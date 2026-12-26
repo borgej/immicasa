@@ -19,9 +19,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS persons (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', hidden INTEGER DEFAULT 0, immich TEXT, print BLOB, face BLOB);
 CREATE TABLE IF NOT EXISTS faces (
   id INTEGER PRIMARY KEY, file TEXT, x0 REAL, y0 REAL, x1 REAL, y1 REAL, sure REAL, print BLOB, person TEXT,
-  said INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, sorted INTEGER DEFAULT 0, at INTEGER);
+  said INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, sorted INTEGER DEFAULT 0, at INTEGER, home TEXT);
 CREATE INDEX IF NOT EXISTS faces_of_file ON faces (file);
 CREATE INDEX IF NOT EXISTS faces_of_person ON faces (person);
+CREATE TABLE IF NOT EXISTS moved (file TEXT PRIMARY KEY, how TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS joined (was TEXT PRIMARY KEY, person TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime REAL) WITHOUT ROWID;
 """
@@ -30,12 +31,14 @@ CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime RE
 # faces. A place in fractions of the picture as it is shown. print: 512 numbers, or empty for a frame without a face in it.
 # at: where in a video, in ms.
 # said: the user has said who it is; gone: the user has taken it off the picture, and it must not come back.
+# moved: how places in the original became places in the file it was saved as, x = ax + by + c and y = dx + ey + f.
+# gone = 2: it was cropped away. home: where it was before the picture was saved over, for when the original is brought back.
 # sorted: it has been compared with the others. Without a person after that, it is a stranger so far.
 # joined: persons who turned out to be another one, by the id they had here or in Immich.
 # looked: the pictures that have been searched for faces, as they were then.
 # Faces that must not be lost with the file: the user has said something about them, or about the person
 KEPT = "(said OR gone OR person IN (SELECT id FROM persons WHERE name != '' OR hidden))"
-FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at"
+FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at", "home"
 SCALE = 10000                                   # places are told as whole numbers of this, the way Immich does with pixels
 
 
@@ -291,15 +294,67 @@ class Faces:
     @staticmethod
     def _faces_back(db, file: str, kept: str) -> None:
         for row in json.loads(kept or "[]"):
-            *rest, print_, person, said, gone, at = [*row, None][:len(FIELDS)]      # without the last one before 0.17
+            *rest, print_, person, said, gone, at, home = [*row, None, None][:len(FIELDS)]       # it was shorter before 0.17 and 0.24
             db.execute(f"INSERT INTO faces (file, {', '.join(FIELDS)}, sorted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, "
-                       "(SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?8), ?8)), ?9, ?10, ?11, 1)",
-                       (file, *rest, print_ and base64.b64decode(print_), person, said, gone, at))
+                       "(SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?8), ?8)), ?9, ?10, ?11, ?12, 1)",
+                       (file, *rest, print_ and base64.b64decode(print_), person, said, gone, at, home))
+
+    @staticmethod
+    def _faces_moved(db, file: str, move, over: bool) -> None:
+        """The picture was cropped, turned or put on a canvas. move: from a place in the old one to the same in the new.
+        over: it took the place of the old one, which can be brought back."""
+        before = over and db.execute("SELECT how FROM moved WHERE file = ?", (file,)).fetchone()       # saved over before
+        if over:
+            (c, f), (ac, df), (bc, ef) = (move([x, y, x, y])[:2] for x, y in ((0, 0), (1, 0), (0, 1)))
+            a, b, d, e = ac - c, bc - c, df - f, ef - f
+            if before:
+                a0, b0, c0, d0, e0, f0 = json.loads(before["how"])
+                a, b, c, d, e, f = (a * a0 + b * d0, a * b0 + b * e0, a * c0 + b * f0 + c, d * a0 + e * d0, d * b0 + e * e0, d * c0 + e * f0 + f)
+            db.execute("INSERT OR REPLACE INTO moved VALUES (?, ?)", (file, json.dumps([a, b, c, d, e, f])))
+        for r in db.execute("SELECT * FROM faces WHERE file = ?", (file,)).fetchall():
+            if not over and r["gone"] == 2:
+                db.execute("DELETE FROM faces WHERE id = ?", (r["id"],))
+                continue
+            was = [r[c] for c in FIELDS[:4]]
+            now = move(was)
+            if not (0 < (now[0] + now[2]) / 2 < 1 and 0 < (now[1] + now[3]) / 2 < 1):
+                if not over:
+                    db.execute("DELETE FROM faces WHERE id = ?", (r["id"],))
+                    continue
+                gone = r["gone"] or 2
+            else:
+                now, gone = [min(1.0, max(0.0, v)) for v in now], r["gone"]
+            db.execute("UPDATE faces SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, gone = ?, home = ? WHERE id = ?",
+                       (*now, gone, (r["home"] or (None if before else json.dumps(was))) if over else None, r["id"]))
+
+    @staticmethod
+    def _faces_home(db, file: str) -> None:
+        """The original is in its place again."""
+        if how := db.execute("SELECT how FROM moved WHERE file = ?", (file,)).fetchone():
+            a, b, c, d, e, f = json.loads(how["how"])
+            whole = a * e - b * d
+            for r in db.execute("SELECT * FROM faces WHERE file = ? AND home IS NULL", (file,)).fetchall() if whole else ():     # found since then
+                xs, ys = zip(*(((e * (x - c) - b * (y - f)) / whole, (a * (y - f) - d * (x - c)) / whole)
+                               for x in (r["x0"], r["x1"]) for y in (r["y0"], r["y1"])))
+                db.execute("UPDATE faces SET x0 = ?, y0 = ?, x1 = ?, y1 = ? WHERE id = ?",
+                           (*(min(1.0, max(0.0, v)) for v in (min(xs), min(ys), max(xs), max(ys))), r["id"]))
+            db.execute("DELETE FROM moved WHERE file = ?", (file,))
+        for r in db.execute("SELECT id, home, gone FROM faces WHERE file = ? AND home IS NOT NULL", (file,)).fetchall():
+            db.execute("UPDATE faces SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, gone = ?, home = NULL WHERE id = ?",
+                       (*json.loads(r["home"]), 0 if r["gone"] == 2 else r["gone"], r["id"]))
+
+    @staticmethod
+    def _faces_settled(db, file: str) -> None:
+        """What the file is now, is the original from here on."""
+        db.execute("DELETE FROM faces WHERE file = ? AND gone = 2", (file,))
+        db.execute("UPDATE faces SET home = NULL WHERE file = ?", (file,))
+        db.execute("DELETE FROM moved WHERE file = ?", (file,))
 
     @staticmethod
     def _faces_leave(db, ids: list[tuple[str]]) -> None:
         db.executemany("DELETE FROM faces WHERE file = ?", ids)
         db.executemany("DELETE FROM looked WHERE file = ?", ids)
+        db.executemany("DELETE FROM moved WHERE file = ?", ids)
 
     def _faces_named(self, word: str) -> tuple[str, list[str]]:
         """SQL for pictures of someone with this in the name."""

@@ -35,3 +35,21 @@ def test_the_picture_blurred_behind_and_a_panorama():
     see_through = QImage(10, 5, QImage.Format.Format_ARGB32)
     see_through.fill(0)
     assert laid_on(see_through, Sheet(1, "#3b7dc4")).pixelColor(5, 5) == QColor("#3b7dc4")
+
+
+@pytest.mark.parametrize("e, straighten", [(Edits(), 0), (Edits(crop=(.1, .2, .8, .9)), 0), (Edits(crop=(.1, 0, .9, 1)).turned(90), 0),
+                                           (Edits().flipped("horizontal").turned(270), 0), (Edits(sheet=Sheet(1)), 0), (Edits(sheet=Sheet(.5)).turned(90), 40),
+                                           (Edits(), -60)])
+def test_a_frame_is_where_the_face_went(e, straighten):
+    image = picture(600, 400, "#000000")
+    box = .4, .45, .5, .6
+    for x in range(240, 300):
+        for y in range(180, 240):
+            image.setPixelColor(x, y, QColor("red"))
+    out = render.finished(render.edited(image, e), e, Tone(straighten=straighten))
+    x0, y0, x1, y1 = render.mover((600, 400), e, straighten)(box)
+    seen = [(x, y) for x in range(out.width()) for y in range(out.height()) if (c := out.pixelColor(x, y)).red() > 128 and c.green() < 90]
+    xs, ys = [p[0] / out.width() for p in seen], [p[1] / out.height() for p in seen]
+    assert ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2) == pytest.approx(((x0 + x1) / 2, (y0 + y1) / 2), abs=.01)
+    if not straighten:
+        assert (min(xs), max(ys)) == pytest.approx((x0, y1), abs=.01)

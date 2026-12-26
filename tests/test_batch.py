@@ -144,7 +144,7 @@ def test_a_copy_without_its_album_is_told_about(win, monkeypatch):  # noqa: F811
     open_local(win)
     told = []
 
-    def refuse(*_a):
+    def refuse(*_a, **_k):
         raise ImmichError("opptatt")
     monkeypatch.setattr(win.client, "copy_details", refuse)
     monkeypatch.setattr(win, "_report", lambda *a: told.append(a))
@@ -597,7 +597,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
     win._context_menu(QPoint())
-    assert len(seen) == 12 and all(seen) and len(set(seen)) == 12, seen
+    assert len(seen) == 13 and all(seen) and len(set(seen)) == 13, seen
 
 
 def test_words_for_one_and_a_long_name(win, monkeypatch):  # noqa: F811

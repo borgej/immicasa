@@ -14,6 +14,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **Video in another light.** Turn, zoom, and change light, colour and effects while a video plays. The file is not changed.
 - **Find the same picture.** Right-click a picture to see exact copies, other versions of it and those very much like it.
 - **Edit.** Crop, straighten, take away spots and red eyes, write text, draw, give it another shape without cropping, light, colour and 41 effects, with before and after side by side, for one picture or many at once.
+- **Collage.** Put up to a hundred pictures together as a mosaic, grid, pile or contact sheet, and save it or use it as wallpaper.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
@@ -38,6 +39,10 @@ Undo and redo every step, or go back to the original. You can copy the light, co
 The same tools work on a video while it plays. There they only change what you see, never the file:
 
 ![A video with the effects open](docs/video-effekter.jpg)
+
+Choose several pictures to put them together in a collage:
+
+![Making a collage](docs/kollasj.jpg)
 
 ## Your pictures are safe
 

@@ -119,6 +119,17 @@ Du velger selv hvordan endringene lagres:
 
 Sletter du et redigert bilde på PC-en, legges originalen også i papirkurven.
 
+## Kollasj
+
+Velg to til hundre bilder og trykk **Kollasj** nederst, eller høyreklikk. Oppsettene er mosaikk, ett stort bilde med de
+andre rundt, rutenett, bunke, kontaktark med filnavn, og alle oppå hverandre.
+
+- Velg format, avstand og bakgrunn: en farge, en farge du henter fra bildene med pipetten, eller det første bildet uskarpt bak.
+- Dra et bilde til et annet for å bytte plass. Dobbeltklikk på et bilde for å sette det først, som i «Ett stort bilde» er i midten.
+- **Lagre som bilde** lager en ny JPG- eller PNG-fil på 4096 piksler. **Bruk som bakgrunnsbilde** setter den på skrivebordet.
+
+Bildene du valgte, endres ikke.
+
 ## Skrivebeskyttelse
 
 Appen starter skrivebeskyttet. Da stoppes alt som kan endre noe på serveren før det sendes.

@@ -136,6 +136,8 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
             if "at" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:       # made before 0.17
                 db.execute("ALTER TABLE faces ADD COLUMN at INTEGER")
+            if "home" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:     # made before 0.24
+                db.execute("ALTER TABLE faces ADD COLUMN home TEXT")
             columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]
             if "colours" not in columns:        # made before 0.9
                 db.execute("ALTER TABLE files ADD COLUMN colours INTEGER")
@@ -1132,8 +1134,9 @@ class Catalog(Faces):
         row["fresh"] = 0
         self.store([(row, tags)])
 
-    def replace(self, asset_id: str, data: bytes) -> None:
-        """New contents for the file. It is there all the time, and the original is kept beside it the first time."""
+    def replace(self, asset_id: str, data: bytes, move=None) -> None:
+        """New contents for the file. It is there all the time, and the original is kept beside it the first time.
+        move: where a place in the old picture is in the new one."""
         with self._moving:
             self.recover()
             path, was = self._look(asset_id)
@@ -1165,6 +1168,11 @@ class Catalog(Faces):
                     made.unlink(missing_ok=True)
                     self._tidy(made)
             self._settle(path)
+            if move:
+                with contextlib.suppress(sqlite3.Error), self.write() as db:
+                    if made:                    # the first time, or another program has changed it since
+                        self._faces_settled(db, asset_id)
+                    self._faces_moved(db, asset_id, move, over=True)
             with contextlib.suppress(sqlite3.Error, ValueError):    # the words may have come into the file while it was drawn
                 self._say_again(asset_id, before)
 
@@ -1233,6 +1241,8 @@ class Catalog(Faces):
                     with contextlib.suppress(sqlite3.Error), self.write() as db:
                         db.execute("DELETE FROM originals WHERE size = ? AND mtime = ?", (was.st_size, was.st_mtime))
             self._settle(path)
+            with contextlib.suppress(sqlite3.Error), self.write() as db:
+                self._faces_home(db, asset_id)
             with contextlib.suppress(sqlite3.Error, ValueError):
                 self._say_again(asset_id, before)
 
@@ -1255,11 +1265,12 @@ class Catalog(Faces):
         self.store([(row, tags)])
         return row["id"]
 
-    def copy_details(self, source: str, target: str) -> None:
+    def copy_details(self, source: str, target: str, move=None) -> None:
         with self.write() as db:
             db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note FROM marks WHERE file = ?", (target, source))
             db.execute("INSERT OR IGNORE INTO album_files SELECT album, ? FROM album_files WHERE file = ?", (target, source))
-            self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest, and where they are now
+            self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest
+            self._faces_moved(db, target, move or list, over=False)
             self._find_words(db, [target])
         self.change_labels([target], list(self.labels_of([source])), [])
 

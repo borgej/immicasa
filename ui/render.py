@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QSize, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPainter, QTransform
 
 from core.language import tr
@@ -22,7 +22,7 @@ from ui.drawing import drawn
 from ui.effects import FRAMED, mapped, pixel_format, pixels, with_effect
 from ui.letters import laid, lettered
 from ui.mend import mended
-from ui.sheet import laid_on
+from ui.sheet import laid_on, seen_opening
 
 
 QImageReader.setAllocationLimit(config.DECODE_MB)
@@ -251,6 +251,26 @@ class Copy:
         return tr("Lagret som ny kopi: «{name}». Originalen er urørt.", name=self.name)
 
 
+def mover(size: tuple[int, int], e: Edits, straighten: int):
+    """Where a frame in the picture as it was, is in what `finished` makes of it. All in fractions. size: as it was."""
+    left, top, right, bottom = e.crop
+    w, h = max(1, round(size[0] * (right - left))), max(1, round(size[1] * (bottom - top)))
+    if e.angle % 180:
+        w, h = h, w
+    degrees = straighten / 100 * config.STRAIGHTEN
+    a, shrink = math.radians(degrees), level_shrink(w, h, degrees)
+    room = seen_opening(QSize(max(1, int(w * shrink)), max(1, int(h * shrink))), e.sheet) if e.sheet else QRectF(0, 0, 1, 1)
+
+    def move(box) -> list[float]:
+        (x0, y0), (x1, y1) = e.ahead(box[0], box[1]), e.ahead(box[2], box[3])
+        dx, dy = ((x0 + x1) / 2 - 0.5) * w, ((y0 + y1) / 2 - 0.5) * h
+        x, y = (dx * math.cos(a) - dy * math.sin(a)) / (w * shrink) + 0.5, (dx * math.sin(a) + dy * math.cos(a)) / (h * shrink) + 0.5
+        far, high = abs(x1 - x0) / shrink / 2, abs(y1 - y0) / shrink / 2
+        return [room.x() + (x - far) * room.width(), room.y() + (y - high) * room.height(),
+                room.x() + (x + far) * room.width(), room.y() + (y + high) * room.height()]
+    return move
+
+
 def _drawn(client, info: dict, edits: Edits, t: tone.Tone, ending: str = "") -> tuple[bytes, str]:
     """What is on screen in full size as a file, and its ending. ending: what it has to be, if that is given."""
     source, data = full_size(client, info)
@@ -304,7 +324,7 @@ def save_over(client, info: dict, edits: Edits, t: tone.Tone, show: bool = True)
     if client.is_local:
         name = info["originalFileName"]
         data, _ending = _drawn(client, info, edits, t, ".png" if name.lower().endswith(".png") else ".jpg")
-        client.replace(old, data)
+        client.replace(old, data, mover(original_size(info), edits, t.straighten))
         now = preview = None
         with contextlib.suppress(Exception):    # it is saved. To say anything else would have it done twice
             now = client.asset(old)
@@ -402,7 +422,7 @@ def save_copy(client, info: dict, edits: Edits, t: tone.Tone) -> Copy:
     if known:
         return Copy(name, known=True)
     try:
-        client.copy_details(info["id"], new)
+        client.copy_details(info["id"], new, **({"move": mover(original_size(info), edits, t.straighten)} if client.is_local else {}))
         client.update_assets([new], **_details(info))
     except ImmichError as exc:                  # the picture itself is safe, so this is not a failure
         return Copy(name, lacks=explain(exc))

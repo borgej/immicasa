@@ -119,6 +119,17 @@ You choose how the changes are saved:
 
 If you delete an edited picture on the PC, the original goes to the recycle bin too.
 
+## Collage
+
+Choose two to a hundred pictures and press **Collage** at the bottom, or right-click. The layouts are mosaic, one large picture
+with the others around it, grid, pile, contact sheet with file names, and all on top of each other.
+
+- Choose format, spacing and background: a colour, a colour you pick from the pictures, or the first picture blurred behind.
+- Drag one picture to another to swap them. Double-click a picture to put it first, which is in the middle with “One large picture”.
+- **Save as a picture** makes a new JPG or PNG file of 4096 pixels. **Use as wallpaper** puts it on the desktop.
+
+The pictures you chose are not changed.
+
 ## Read-only
 
 The app starts read-only. Everything that could change something on the server is then stopped before it is sent.

@@ -82,7 +82,7 @@ def font(size: int = BODY, strong: bool = False) -> QFont:
 
 # ---- icons: the font Windows itself uses
 GLYPHS = {
-    "pen": "\ued63", "marker": "\ue7e6", "line": "\ue738", "arrow": "\ue72a", "box": "\ue739", "ring": "\uea3a",
+    "collage": "\ue8a9", "pen": "\ued63", "marker": "\ue7e6", "line": "\ue738", "arrow": "\ue72a", "box": "\ue739", "ring": "\uea3a",
     "hide": "\ued1a", "dropper": "\uef3c", "split": "\ue89a", "patch": "\ue75c", "text": "\ue8d2", "eye": "\ue7b3", "download": "\ue896", "photos": "\ue91b", "star": "\ue734", "star_fill": "\ue735", "people": "\ue716", "album": "\ue7aa",
     "tag": "\ue8ec", "year": "\ue787", "today": "\ue8bf", "trash": "\ue74d", "lock": "\ue72e", "unlock": "\ue785", "search": "\ue721",
     "upload": "\ue898", "refresh": "\ue72c", "settings": "\ue713", "sun": "\ue706", "moon": "\ue708", "stop": "\ue71a",

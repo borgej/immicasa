@@ -251,3 +251,62 @@ def test_what_is_done_in_immich_is_done_here_too(lib):
     lib.joined_in_immich("i3", "i9", "Ola Berg", "Ola B.")                            # nobody here is i9 yet
     lib.meet([("i9", "Ola B.", None)])
     assert names() == {"Kari Nordmann", "Ola Berg"}
+
+
+def test_faces_marked_by_hand_follow_what_is_saved_and_brought_back(lib):
+    i, j = lib.at(str(lib.folder / "0.jpg")), lib.at(str(lib.folder / "1.jpg"))
+    ane, bo = lib.create_person("Ane"), lib.create_person("Bo")
+    lib.add_face(i, ane, (100, 100, 200, 300), (1000, 1000))
+    lib.add_face(i, bo, (600, 100, 200, 300), (1000, 1000))
+
+    def places(file):
+        return {f["person"]["name"]: (f["boundingBoxX1"] / f["imageWidth"], f["boundingBoxX2"] / f["imageWidth"]) for f in lib.faces(file)}
+    old = places(i)
+    left_half = lambda b: [b[0] * 2, b[1], b[2] * 2, b[3]]
+    lib.copy_details(i, j, left_half)
+    assert places(j) == {"Ane": pytest.approx((.2, .6))} and places(i) == old
+    lib.replace(i, b"cropped", left_half)
+    assert places(i) == {"Ane": pytest.approx((.2, .6))}
+    lib.replace(i, b"cropped again", lambda b: [b[0] / 2, b[1], b[2] / 2, b[3]])
+    assert places(i) == {"Ane": pytest.approx((.1, .3))}
+    look(lib, 0)                                    # the search does not take away what the user said
+    lib.bring_back(i)
+    assert places(i) == {n: pytest.approx(p) for n, p in old.items()}
+
+
+def places(lib, file):
+    return {f["person"]["name"]: (f["boundingBoxX1"] / f["imageWidth"], f["boundingBoxX2"] / f["imageWidth"]) for f in lib.faces(file)}
+
+
+def test_faces_marked_after_a_save_go_home_too_and_an_old_home_is_forgotten(lib):
+    i = lib.at(str(lib.folder / "0.jpg"))
+    ane, bo = lib.create_person("Ane"), lib.create_person("Bo")
+    lib.add_face(i, ane, (700, 100, 200, 300), (1000, 1000))
+    left_half = lambda b: [b[0] * 2, b[1], b[2] * 2, b[3]]
+    lib.replace(i, b"cropped", left_half)
+    lib.add_face(i, bo, (100, 100, 300, 300), (1000, 1000))
+    lib.replace(i, b"cropped twice", left_half)
+    lib.bring_back(i)
+    assert places(lib, i) == {"Ane": pytest.approx((.7, .9)), "Bo": pytest.approx((.05, .2))}
+    lib.replace(i, b"cropped", left_half)
+    put(lib, "0.jpg", b"changed by another program")
+    lib.replace(i, b"cropped once more", lambda b: [b[0] / 2, b[1], b[2] / 2, b[3]])
+    lib.bring_back(i)
+    assert places(lib, i) == {"Bo": pytest.approx((.1, .4))}
+
+
+def test_a_face_that_was_cropped_away_comes_home_after_the_file_has_been_gone(lib):
+    i = lib.at(str(lib.folder / "0.jpg"))
+    lib.add_face(i, lib.create_person("Ane"), (700, 100, 200, 300), (1000, 1000))
+    lib.replace(i, b"cropped", lambda b: [b[0] * 2, b[1], b[2] * 2, b[3]])
+    path, away = Path(lib.path(i)), lib.folder / "away.jpg"
+    path.rename(away)
+    lib.finish([str(path)])
+    away.rename(path)
+    s = path.stat()
+    lib.store([lib.describe(str(path), s.st_size, s.st_mtime)])
+    lib.finish([])
+    i = lib.at(str(path))
+    assert places(lib, i) == {}
+    lib.bring_back(i)
+    assert places(lib, i) == {"Ane": pytest.approx((.7, .9))}
