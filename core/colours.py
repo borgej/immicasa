@@ -5,14 +5,16 @@ from __future__ import annotations
 import base64
 import math
 from colorsys import rgb_to_hsv
+import re
 from functools import lru_cache
 from operator import mul
 
+from core.language import tr
 from core.config import (COLOURS_KEPT, COLOUR_BLACK, COLOUR_BROWN_LIGHT, COLOUR_CODE_POINTS, COLOUR_ENDS, COLOUR_FAINT, COLOUR_GREY, COLOUR_LEAST, COLOUR_LEAST_PLAIN,
                          COLOUR_MOSTLY, COLOUR_PINK, COLOUR_RED_FULL, COLOUR_SKIN_FULL, COLOUR_TINT, COLOUR_WHITE)
 
-NAMES = {"red": "rød", "orange": "oransje", "yellow": "gul", "green": "grønn", "blue": "blå", "purple": "lilla", "pink": "rosa",
-         "brown": "brun", "black": "svart", "white": "hvit", "grey": "grå", "mono": "svart-hvitt"}
+NAMES = {"red": tr("rød"), "orange": tr("oransje"), "yellow": tr("gul"), "green": tr("grønn"), "blue": tr("blå"), "purple": tr("lilla"),
+         "pink": tr("rosa"), "brown": tr("brun"), "black": tr("svart"), "white": tr("hvit"), "grey": tr("grå"), "mono": tr("svart-hvitt")}
 BITS = {name: 1 << n for n, name in enumerate(NAMES)}       # stored, so new ones go last
 UNSEEN = 1 << 30                                           # for a picture nobody can draw: no colour at all
 PLAIN = ("black", "white", "grey")
@@ -58,17 +60,17 @@ def in_words(bits: int) -> list[str]:
 
 def asked(word: str) -> int:
     """The colour someone writes, whole or the start of it: «blå», «farge:blå», «grøn». 0 when it is none."""
-    word = word.casefold().removeprefix("farge:").removeprefix("farge").strip()
+    word = re.sub(r"^(farge|colou?r):?", "", word.casefold()).strip().replace("-", " ")      # a space would start a new word in the search
     if len(word) < 2:
         return 0
-    whole = [BITS[n] for n, no in NAMES.items() if word == no]
-    start = [BITS[n] for n, no in NAMES.items() if no.startswith(word)]
+    whole = [BITS[n] for n, name in NAMES.items() if word == name.replace("-", " ")] or [BITS[n] for n in BITS if word == n]     # in English too, always
+    start = [BITS[n] for n, name in NAMES.items() if name.replace("-", " ").startswith(word)]
     return whole[0] if whole else start[0] if len(start) == 1 else 0
 
 
 def word(text: str) -> int:
     """For one word in a search: the bit when it is «farge:blå», otherwise 0."""
-    return asked(text) if text.casefold().startswith("farge:") else 0
+    return asked(text) if re.match("(farge|colou?r):", text.casefold()) else 0
 
 
 # ---- the small code Immich has for each picture (ThumbHash by Evan Wallace): a few waves for light and for two colour differences

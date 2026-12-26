@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.language import many, tr
 from core import config
 
 FORBIDDEN = set('<>:"/\\|?*') | {chr(n) for n in range(32)}
@@ -30,15 +31,15 @@ class Wish:
 def problem(text: str, first: bool = True) -> str:
     """Why Windows will not have this name, for the user. Empty when it is fine. first: nothing comes before it."""
     if len(text) > config.NAME_MOST:
-        return f"Navnet er for langt. Det kan ha høyst {config.NAME_MOST} tegn."
+        return tr("Navnet er for langt. Det kan ha høyst {most} tegn.", most=config.NAME_MOST)
     bad = sorted(FORBIDDEN & set(text))
     if bad:
-        return "Et filnavn kan ikke inneholde " + " ".join(c if c.isprintable() else "linjeskift" for c in bad)
+        return tr("Et filnavn kan ikke inneholde {what}", what=" ".join(c if c.isprintable() else tr("linjeskift") for c in bad))
     if first and text.startswith((".", "$")):       # these are hidden, or not pictures at all, and the search goes past them
-        return f"Navnet kan ikke begynne med {text[0]}, for slike filer vises ikke i biblioteket."
+        return tr("Navnet kan ikke begynne med {sign}, for slike filer vises ikke i biblioteket.", sign=text[0])
     if text.split(".")[0].strip().casefold() in RESERVED:
-        return f"Windows bruker «{text}» til noe annet."
-    return "Et filnavn kan ikke slutte med punktum." if text.endswith(".") else ""
+        return tr("Windows bruker «{name}» til noe annet.", name=text)
+    return tr("Et filnavn kan ikke slutte med punktum.") if text.endswith(".") else ""
 
 
 class Folders:
@@ -150,7 +151,7 @@ def plain(path: str) -> str:
 def move(a: str, b: str, waits: tuple[float, ...] | None = None) -> None:
     """waits: how long to wait each time the file is in use, before it is given up."""
     if os.path.exists(b) and not os.path.samefile(a, b):    # os.rename on Windows says so too, but not elsewhere
-        raise FileExistsError(errno.EEXIST, f"«{Path(b).name}» finnes fra før.")
+        raise FileExistsError(errno.EEXIST, tr("«{name}» finnes fra før.", name=Path(b).name))
     for wait in (*(config.RENAME_WAITS if waits is None else waits), None):
         try:
             return os.rename(a, b)
@@ -166,10 +167,14 @@ class Halfway(OSError):
     back: it was old names they were to get."""
 
     def __init__(self, moved: list[tuple[str, str]], waiting: int, back: bool = False):
-        self.moved, self.waiting, had = moved, waiting, "nye" if back else "gamle"
-        text = "Noen filer kunne ikke nås."
+        self.moved, self.waiting = moved, waiting
+        text = tr("Noen filer kunne ikke nås.")
         if waiting:
-            text += f" {f'{waiting} filer' if waiting > 1 else '1 fil'} får det {had} navnet tilbake når det går."
+            text += " " + (many(waiting, "1 fil får det nye navnet tilbake når det går.", "{n} filer får det nye navnet tilbake når det går.")
+                           if back else
+                           many(waiting, "1 fil får det gamle navnet tilbake når det går.", "{n} filer får det gamle navnet tilbake når det går."))
         if others := [Path(b).name for _a, b in moved][waiting:]:
-            text += f" «{others[0]}»{f' og {len(others) - 1} til' if others[1:] else ''} fikk et annet navn, fordi det {had} er tatt."
+            first = tr("«{name}»", name=others[0]) + (tr(" og {n} til", n=len(others) - 1) if others[1:] else "")
+            text += " " + tr("{files} fikk et annet navn, fordi det nye er tatt." if back else
+                             "{files} fikk et annet navn, fordi det gamle er tatt.", files=first)
         super().__init__(text)

@@ -11,6 +11,7 @@ import random
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QColorSpace, QImage, QPainter, QRadialGradient
 
+from core.language import tr
 from core import config, tone
 
 Mode = QPainter.CompositionMode
@@ -126,21 +127,21 @@ def _glow(image: QImage, strength: float = 0.45) -> QImage:
 
 
 EFFECTS = {
-    "sharpen": ("Skarpere", lambda i: _more(i, _blur(i, 0.0012))),
-    "sepia": ("Sepia", lambda i: mapped(_grey(i), SEPIA)),
-    "bw": ("Svart-hvitt", _grey),
-    "warm": ("Varmere", lambda i: mapped(i, WARM)),
-    "grain": ("Filmkorn", _grain),
-    "saturate": ("Metning", lambda i: _more(i, _grey(i))),
-    "soft": ("Mykt fokus", lambda i: painted(i, _blur(i, 0.01), opacity=0.6)),
-    "glow": ("Glød", _glow),
-    "vignette": ("Vignett", _vignette),
-    "lomo": ("Lomo", lambda i: _vignette(mapped(i, CROSS), 220)),
-    "sixties": ("1960-tallet", lambda i: mapped(i, FADED)),
-    "infrared": ("Infrarød", lambda i: _glow(mapped(_grey(i, None), FILM), 0.35)),
-    "duotone": ("Tofarget", lambda i: mapped(_grey(i), DUO)),
-    "posterize": ("Plakat", lambda i: mapped(i, STEPS)),
-    "invert": ("Negativ", lambda i: mapped(i, INVERT)),
+    "sharpen": (tr("Skarpere"), lambda i: _more(i, _blur(i, 0.0012))),
+    "sepia": (tr("Sepia"), lambda i: mapped(_grey(i), SEPIA)),
+    "bw": (tr("Svart-hvitt"), _grey),
+    "warm": (tr("Varmere"), lambda i: mapped(i, WARM)),
+    "grain": (tr("Filmkorn"), _grain),
+    "saturate": (tr("Metning"), lambda i: _more(i, _grey(i))),
+    "soft": (tr("Mykt fokus"), lambda i: painted(i, _blur(i, 0.01), opacity=0.6)),
+    "glow": (tr("Glød"), _glow),
+    "vignette": (tr("Vignett"), _vignette),
+    "lomo": (tr("Lomo"), lambda i: _vignette(mapped(i, CROSS), 220)),
+    "sixties": (tr("1960-tallet"), lambda i: mapped(i, FADED)),
+    "infrared": (tr("Infrarød"), lambda i: _glow(mapped(_grey(i, None), FILM), 0.35)),
+    "duotone": (tr("Tofarget"), lambda i: mapped(_grey(i), DUO)),
+    "posterize": (tr("Plakat"), lambda i: mapped(i, STEPS)),
+    "invert": (tr("Negativ"), lambda i: mapped(i, INVERT)),
 }
 
 

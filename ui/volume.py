@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtMultimedia import QAudio, QAudioOutput
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
+from core.language import tr
 from core.config import VOLUME_STEP, VOLUME_WIDTH
 from ui.theme import Button, Slider
 
@@ -22,7 +23,7 @@ class Volume(QWidget):
         self.slider = Slider(Qt.Orientation.Horizontal, maximum=100, singleStep=VOLUME_STEP, pageStep=2 * VOLUME_STEP)
         self.slider.setFixedWidth(VOLUME_WIDTH)
         self.slider.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.slider.setAccessibleName("Lydstyrke")
+        self.slider.setAccessibleName(tr("Lydstyrke"))
         self.slider.valueChanged.connect(self._moved)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 0, 8, 0)
@@ -61,10 +62,10 @@ class Volume(QWidget):
         self.slider.setValue(heard)
         self.slider.blockSignals(False)
         self.button.set_glyph("sound" if heard else "silent")
-        what = "Slå av lyden (M)" if heard else "Slå på lyden (M)"
+        what = tr("Slå av lyden (M)") if heard else tr("Slå på lyden (M)")
         self.button.setToolTip(what)
         self.button.setAccessibleName(what)
-        self.slider.setToolTip(f"Lydstyrke: {heard} % (pil opp og ned)")
+        self.slider.setToolTip(tr("Lydstyrke: {heard} % (pil opp og ned)", heard=heard))
         if self.output:
             scale = QAudio.VolumeScale          # half way sounds half as loud
             self.output.setVolume(QAudio.convertVolume(heard / 100, scale.LogarithmicVolumeScale, scale.LinearVolumeScale))

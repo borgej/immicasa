@@ -9,6 +9,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
+from core.language import tr
 from core.config import BUSY_AFTER_MS, BUSY_LEAST_MS, BUSY_ROUND_S
 from ui.theme import theme
 
@@ -25,7 +26,7 @@ class ActivityLine(QWidget):
         super().__init__(parent)
         self.setFixedHeight(3)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAccessibleName("Arbeider")
+        self.setAccessibleName(tr("Arbeider"))
         self._tick = QTimer(self, interval=16)
         self._tick.timeout.connect(self.update)
         self._begin = QTimer(self, singleShot=True, interval=BUSY_AFTER_MS)

@@ -4,11 +4,11 @@
 
 ![The library, with the list for finding pictures by colour](docs/bibliotek.png)
 
-> **The user interface is in Norwegian only, for now.** The full [user guide](docs/bruksanvisning.md) is in Norwegian too.
+In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk](docs/bruksanvisning.md)).
 
 ## What it does
 
-- **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Denne PC-en* (this PC) and *Immich* at the top.
+- **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Locally* (this PC) and *Immich* at the top.
 - **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour.
 - **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
@@ -19,17 +19,17 @@
 
 ## What you can do with a picture
 
-Click *Rediger* (edit) while you look at a picture. The tools are on three tabs, and you see the result at once. On the PC the result is saved as a new copy; in Immich the original is kept.
+Click *Edit* while you look at a picture. The tools are on three tabs, and you see the result at once. On the PC the result is saved as a new copy; in Immich the original is kept.
 
-| Enkelt (simple) | Crop |
+| Basic | Crop |
 | :---: | :---: |
-| ![The simple tools](docs/rediger-enkelt.jpg) | ![Cropping a picture](docs/rediger-beskjaer.jpg) |
-| Crop, turn, mirror and straighten. *Forbedre* fixes contrast, colour and midtones in one click; automatic contrast and colour are there on their own too. Fill light brightens the shadows. | Drag the frame, freely or in a fixed shape. |
+| ![The basic tools](docs/rediger-enkelt.jpg) | ![Cropping a picture](docs/rediger-beskjaer.jpg) |
+| Crop, turn, mirror and straighten. *Enhance* fixes contrast, colour and midtones in one click; automatic contrast and colour are there on their own too. Fill light brightens the shadows. | Drag the frame, freely or in a fixed shape. |
 
-| Lys (light) | Effekter (effects) |
+| Light | Effects |
 | :---: | :---: |
 | ![The tools for light and colour](docs/rediger-lys.jpg) | ![The effects](docs/rediger-effekter.jpg) |
-| Highlights, shadows, brightness, contrast, gamma and colour temperature. | 15 effects, shown on your own picture, with a slider for the strength: sharpen, sepia, black and white, warmer, film grain, saturation, soft focus, glow, vignette, Lomo, 1960s, infrared, duotone, poster and negative. |
+| Highlights, shadows, brightness, contrast, gamma and colour temperature. | 15 effects, shown on your own picture, with a slider for the strength: sharper, sepia, black and white, warmer, film grain, saturation, soft focus, glow, vignette, Lomo, 1960s, infrared, duotone, poster and negative. |
 
 Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
 
@@ -39,7 +39,7 @@ Undo and redo every step, or go back to the original. You can copy the light, co
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file.
-- The app talks to your Immich server and nothing else. *Vis i kart* (show on map) opens a map site in your browser, with the place of that picture, only when you choose it.
+- The app talks to your Immich server and nothing else. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
 ## Getting started
 
@@ -75,7 +75,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-English user interface, collage, printing with a check for pictures that are too small, a map, face movies, faces and duplicates on the PC, export to more formats, and scanning of old paper photos.
+Saving on the original or as a copy, effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

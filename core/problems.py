@@ -6,17 +6,18 @@ import errno
 import os
 import sqlite3
 
+from core.language import tr
 AWAY = {3, 15, 19, 20, 21, 53, 55, 59, 64, 67, 121, 1167, 1231}     # what Windows says when a disk or a share is not there
 FULL = {39, 112}
 BROKEN = {23, 483, 1117, 1392, 1393}
 BAD_NAME = {123, 206}
 
 
-LIBRARY = (("full", "Disken er full."), ("locked", "Biblioteket er opptatt. Prøv igjen om litt."),
-           ("readonly", "Disken kan ikke skrives til."), ("I/O", "Disken med biblioteket svarer ikke som den skal."),
-           ("unable to open", "Får ikke åpnet biblioteket."),
-           ("malformed", "Biblioteket til ImmiCasa er skadet. Bildene dine er ikke berørt."),
-           ("not a database", "Biblioteket til ImmiCasa er skadet. Bildene dine er ikke berørt."))
+LIBRARY = (("full", tr("Disken er full.")), ("locked", tr("Biblioteket er opptatt. Prøv igjen om litt.")),
+           ("readonly", tr("Disken kan ikke skrives til.")), ("I/O", tr("Disken med biblioteket svarer ikke som den skal.")),
+           ("unable to open", tr("Får ikke åpnet biblioteket.")),
+           ("malformed", tr("Biblioteket til ImmiCasa er skadet. Bildene dine er ikke berørt.")),
+           ("not a database", tr("Biblioteket til ImmiCasa er skadet. Bildene dine er ikke berørt.")))
 
 
 def _ours(exc: BaseException) -> bool:
@@ -27,30 +28,31 @@ def _ours(exc: BaseException) -> bool:
 
 def explain(exc: BaseException) -> str:
     if isinstance(exc, sqlite3.Error):
-        return next((words for sign, words in LIBRARY if sign in str(exc)), f"Biblioteket kan ikke brukes nå ({exc}).")
+        return next((words for sign, words in LIBRARY if sign in str(exc)), tr("Biblioteket kan ikke brukes nå ({exc}).", exc=exc))
     if isinstance(exc, MemoryError):
-        return "Det er ikke nok ledig minne."
+        return tr("Det er ikke nok ledig minne.")
     if _ours(exc) and str(exc):
         return str(exc)
     if not isinstance(exc, OSError) or not exc.errno:
-        return f"ukjent feil ({type(exc).__name__}: {exc})."
+        return tr("ukjent feil ({kind}: {exc}).", kind=type(exc).__name__, exc=exc)
     path = exc.filename2 if isinstance(exc, FileExistsError) and exc.filename2 else exc.filename
-    name = f"«{os.path.basename(os.fspath(path))}»" if isinstance(path, (str, os.PathLike)) else ""
+    name = tr("«{name}»", name=os.path.basename(os.fspath(path))) if isinstance(path, (str, os.PathLike)) else ""
     code = getattr(exc, "winerror", None)
+    who = name or tr("Filen")
     if exc.errno == errno.ENOSPC or code in FULL:
-        return "Disken er full."
+        return tr("Disken er full.")
     if code in BAD_NAME:
-        return "Navnet er for langt, eller det har tegn Windows ikke godtar."
+        return tr("Navnet er for langt, eller det har tegn Windows ikke godtar.")
     if exc.errno == errno.EROFS:
-        return "Disken kan ikke skrives til."
+        return tr("Disken kan ikke skrives til.")
     if code in BROKEN:
-        return f"{name or 'Filen'} kan ikke leses. Disken eller minnekortet kan være skadet."
+        return tr("{who} kan ikke leses. Disken eller minnekortet kan være skadet.", who=who)
     if code in AWAY:
-        return f"{name or 'Filen'} kan ikke nås. Mappen er flyttet, eller disken er koblet fra."
+        return tr("{who} kan ikke nås. Mappen er flyttet, eller disken er koblet fra.", who=who)
     if isinstance(exc, FileNotFoundError):
-        return f"{name or 'Filen'} finnes ikke lenger."
+        return tr("{who} finnes ikke lenger.", who=who)
     if isinstance(exc, PermissionError):
-        return f"{name or 'Filen'} er i bruk i et annet program, eller du har ikke tilgang til den."
+        return tr("{who} er i bruk i et annet program, eller du har ikke tilgang til den.", who=who)
     if isinstance(exc, FileExistsError):
-        return f"{name} finnes fra før." if name else exc.strerror or "Navnet er tatt."
+        return tr("{name} finnes fra før.", name=name) if name else exc.strerror or tr("Navnet er tatt.")
     return f"{name + ': ' if name else ''}{exc.strerror or exc}"

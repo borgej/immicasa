@@ -1,0 +1,133 @@
+# ImmiCasa user guide
+
+*På norsk: [bruksanvisning](bruksanvisning.md)*
+
+A Windows app for the pictures on your PC and in [Immich](https://immich.app), with the way of working from the old Picasa.
+Switch between **Locally** and **Immich** at the top left. The app is not made by or connected to Immich or Google.
+
+- **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
+- **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
+- **People:** a page of its own with faces, sorted by most pictures or by name. Albums and years are in the side list.
+- **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
+- **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
+  At the bottom you see the name, time and size of one selected picture, or the number and total size of several.
+- **Search:** in Immich by content (“children on the beach”) or file name. On the PC the hits come while you type, from file names, folders, labels and captions. Esc takes you back.
+- **Colours:** open the list **All colours** above the pictures (Ctrl+Shift+F) and choose a colour. The number on the right shows how many pictures have it. It can be combined with folders, albums, labels and searches. You can also type “colour:blue” or “colour:black-and-white” in the search field.
+- **The window:** size and place are remembered. The version is in the title bar.
+- **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else makes new copies, and animated pictures become still pictures in the copy. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
+- **Picture view:** film strip, zoom and caption. On the right are date, place, camera, histogram and who is in the picture. Click a date, person, place, camera or label to see the other pictures. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
+- **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
+- **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them above “About the picture”, and **Done** to go back.
+- **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
+- **Video and animations:** click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
+- **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
+- **Editing:** see below.
+- **Slide show and export.**
+
+## Pictures on the PC
+
+Press **Folders** and choose what to include. Each folder can be set to **Always search**, **Search once** or **Leave out**, and
+subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
+
+- The app never changes the contents of the picture files. Stars, albums and captions are stored in the app's own database.
+- Edited pictures are saved as a new file in the same folder.
+- **Rename** (F2) gives the selected files a common name with numbers, and the date first if you like. Stars, albums and labels come along, and so do XMP files from Lightroom, darktable and digiKam. Ctrl+Z undoes it. If the app is stopped half-way, the files get their old names back the next time it starts. A file that is in use by another program gets its name when it is free.
+- The colours of the pictures are found the first time you use the colour filter. That happens in the background, and only once for each picture. Pictures on a disk that is not connected are done when it is back.
+- **Trash** puts the files in the Recycle Bin in Windows.
+- **To Immich** uploads what you have selected. Pictures that are there already are not uploaded again.
+- New pictures turn up when the app starts, when you come back to it, or with F5. If you have selected several pictures, they wait until you are done, so that nothing moves while you select.
+- Labels are read from the files (from Picasa, Lightroom, digiKam and Windows, among others).
+- Some formats, such as HEIC and RAW, need support in Windows itself.
+
+## Uploading to Immich
+
+Drag pictures or folders into the window, paste files copied in File Explorer (Ctrl+V), or use **Import**.
+If you drop them on an album in the side list, or while an album is open, they are added to the album too.
+
+Single pictures are uploaded at once. For folders the app asks first. The panel in the corner shows whether each picture was
+uploaded, was already there or failed. Click a picture to open it. The files on the PC are never changed or moved.
+
+## Cleaning up duplicates
+
+**Duplicates** in the side list shows the groups Immich has found. The best picture is chosen for you: most pixels, then the largest file.
+
+- **Enter** cleans up the groups on the screen and shows the next ones. **Undo** (Ctrl+Z) works for six seconds, and nothing is sent to Immich before that.
+- **Click** a picture to keep that one instead. Ctrl+click keeps more, and B keeps all.
+- **Space** shows the pictures large, side by side.
+- **Clean up all** takes everything in the list at once, after asking you.
+
+The list can be divided:
+
+- **Certain:** same name, time and framing.
+- **Check:** the name or the time differs, or the group has several different pictures. The best of each picture is kept.
+- **Probably different:** such as pictures taken right after each other. Nothing is suggested for removal here.
+- **Video:** Immich has only compared one still picture.
+
+The files that are not kept are moved to the trash in Immich. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
+
+## Editing
+
+- **Basic:** cropping with fixed shapes, rotating, mirroring, straightening, Enhance, Auto contrast, Auto colour and fill light.
+- **Light:** highlights, shadows, brightness, contrast, gamma and colour temperature.
+- **Effects:** 15 effects with a strength, among them sepia, black & white, vignette and Lomo.
+
+**Enhance** stretches the tones towards black and white, reduces colour casts and adjusts the midtones.
+
+Cropping, rotating and mirroring are saved on the picture in Immich, and can be undone there. Everything else is saved as a new copy,
+“name (edited).jpg”, because Immich cannot store such changes. The original is never changed.
+
+## Read-only
+
+The app starts read-only. Everything that could change something on the server is then stopped before it is sent.
+Click the padlock at the top when you want to use stars, albums, the trash, editing, faces and import.
+
+## Labels
+
+Select one or more pictures and press **T**. Type some letters and press Enter to add the label, and Enter
+once more to save. Click a label to remove it. A slash makes levels: `Holiday/Italy`.
+
+For pictures on the PC the labels are only stored in ImmiCasa, and the picture files are never changed. When you use **To Immich**, the
+labels and the caption are sent along in a sidecar file (XMP). If the picture is in Immich already, only the labels are added.
+If you remove *all* the labels from a picture, Immich may still read those that are in the picture file itself.
+
+## Settings
+
+In the menu at the top right (Ctrl+,) you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
+wheel does, how you zoom to an area, video, full screen on the second display, and the default gamma. The default gamma only changes the view, never the pictures.
+
+**Language** is *Same as Windows* to begin with: Norwegian when Windows is in Norwegian, and English otherwise. You can also choose one of them. It applies from the next time you open the app.
+
+## Appearance
+
+The app follows the light or dark theme in Windows. You can choose a fixed theme in the menu at the top right.
+
+The side list, bars and windows are of glass, with the colours of the pictures behind them. In the settings **Transparent** is set to **Same as Windows**, and then follows “Transparency effects” in Windows. Choose **On** or **Off** to decide for yourself.
+
+## Keyboard
+
+| Key | Action |
+| --- | --- |
+| Arrow keys, Enter, Esc | Previous/next, open, back |
+| E | Edit / done |
+| Ctrl+E | Edit all the selected pictures |
+| F2 | Rename the files on the PC |
+| Ctrl+Shift+F | Find pictures by colour |
+| Ctrl+Shift+C | Copy the edit from the picture, to use on others |
+| F11 | Full screen |
+| M, up / down arrow | Sound off / on and volume, while you watch a video |
+| Space | Star |
+| Alt + underlined letter | The button or menu choice with that letter |
+| T | Labels on the picture or the selected pictures |
+| Ctrl+A | Select all the pictures in the view, or none |
+| Ctrl+H / Ctrl+D | Hold the selection / clear the selection |
+| Ctrl+R / Ctrl+Shift+R | Rotate right / left |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| I | Show or hide the panel about the picture |
+| Home | To the newest pictures |
+| Ctrl+4 | Slide show |
+| Ctrl+M / Ctrl+Shift+M | Upload pictures / a folder |
+| Ctrl+V | Upload files copied in File Explorer |
+| Ctrl+Shift+S | Export |
+| Ctrl+, | Settings |
+| F5 | Refresh, and look for new pictures on the PC |
+| Delete | Move to the trash in Immich or the Recycle Bin in Windows |

@@ -7,15 +7,16 @@ from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, 
                                QVBoxLayout)
 
+from core.language import CHOICES, decimal, tr
 from core.config import GAMMA_SHOWN
 from ui.glass import Dialog
 from ui.theme import Button, Check, Choice, Slider
 
-AREAS = (("middle", "Dra med musehjulet trykket inn"), ("right", "Dra med høyre museknapp"), ("off", "Av"))
-WHEELS = (("step", "Blar mellom bilder"), ("zoom", "Zoomer inn og ut"))
-FITS = (("whole", "Hele bildet i vinduet"), ("own", "Hele bildet, ikke forstørret"),
-        ("actual", "Faktisk størrelse (100 %)"), ("width", "Hele bredden"),
-        ("height", "Hele høyden"), ("fill", "Fyll hele vinduet"))
+AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
+WHEELS = (("step", tr("Blar mellom bilder")), ("zoom", tr("Zoomer inn og ut")))
+FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke forstørret")),
+        ("actual", tr("Faktisk størrelse (100 %)")), ("width", tr("Hele bredden")),
+        ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
 TAKEN = {"Left", "Right", "PgUp", "PgDown", "Esc", "Space", "Del", "Return", "Enter", "Tab", "Shift+Tab", "Home", "End",
          "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+D",
          "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+4", "Ctrl+,"}
@@ -33,7 +34,7 @@ class KeyField(QKeySequenceEdit):
             super().keyPressEvent(e)
 
 
-GLASSES = (("auto", "Som Windows"), ("on", "På"), ("off", "Av"))
+GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 
 
 class SettingsDialog(Dialog):
@@ -41,46 +42,48 @@ class SettingsDialog(Dialog):
 
     def __init__(self, parent, conf: dict):
         super().__init__(parent)
-        self.setWindowTitle("Innstillinger")
+        self.setWindowTitle(tr("Innstillinger"))
         self.setMinimumWidth(960)
         self.previous_key, self.next_key = self._key(conf["key_previous"]), self._key(conf["key_next"])
-        self.previous_key.setAccessibleName("Ekstra tast for forrige bilde")
-        self.next_key.setAccessibleName("Ekstra tast for neste bilde")
+        self.previous_key.setAccessibleName(tr("Ekstra tast for forrige bilde"))
+        self.next_key.setAccessibleName(tr("Ekstra tast for neste bilde"))
         self.area, self.wheel = self._choice(AREAS, conf["zoom_area"]), self._choice(WHEELS, conf["wheel"])
         self.fit = self._choice(FITS, conf["fit"])
         self.fit.set_glyphs("whole", "own_size", "actual", "width", "height", "fill")
-        self.fit.setAccessibleName("Størrelsen bildene vises i")
-        self.keep_zoom = Check("&Behold zoom og utsnitt når du blar", checked=conf["keep_zoom"])
-        self.autoplay = Check("&Start videoer automatisk", checked=conf["autoplay"])
-        self.loop = Check("Spill &om igjen til jeg blar videre", checked=conf["loop"])
+        self.fit.setAccessibleName(tr("Størrelsen bildene vises i"))
+        self.keep_zoom = Check(tr("&Behold zoom og utsnitt når du blar"), checked=conf["keep_zoom"])
+        self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
+        self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.glass = self._choice(GLASSES, conf["glass"])
         self.glass.set_glyphs("pc", "album", "close")
-        self.glass.setAccessibleName("Glass")
-        self.second_screen = Check("Bruk den andre s&kjermen", checked=conf["second_screen"])
+        self.glass.setAccessibleName(tr("Glass"))
+        self.second_screen = Check(tr("Bruk den andre s&kjermen"), checked=conf["second_screen"])
         self.area.set_glyphs("zoom_in", "zoom_in", "close")
         self.wheel.set_glyphs("slides", "zoom_in")
-        self.area.setAccessibleName("Zoom til område")
-        self.wheel.setAccessibleName("Rulling med musehjulet")
+        self.area.setAccessibleName(tr("Zoom til område"))
+        self.wheel.setAccessibleName(tr("Rulling med musehjulet"))
         least, most = GAMMA_SHOWN
         self.gamma = Slider(Qt.Orientation.Horizontal, minimum=round(least * 100), maximum=round(most * 100))
         self.gamma.setPageStep(10)
-        self.gamma.setAccessibleName("Standardgamma")
+        self.gamma.setAccessibleName(tr("Standardgamma"))
         self.gamma_value = QLabel()
         self.gamma_value.setMinimumWidth(36)
         self.gamma.valueChanged.connect(self._gamma_changed)
-        reset = Button("reset", "&Nullstill", kind="plain")
+        reset = Button("reset", tr("&Nullstill"), kind="plain")
         reset.clicked.connect(lambda: self.gamma.setValue(100))
         light = QHBoxLayout()
         light.setSpacing(12)
         light.addWidget(self.gamma, 1)
         light.addWidget(self.gamma_value)
         light.addWidget(reset)
+        self.language = self._choice(((k, tr("Som Windows") if k == "system" else name) for k, name in CHOICES.items()), conf["language"])
+        self.language.set_glyphs("pc", "globe", "globe")
         self.problem = QLabel(wordWrap=True)
         self.problem.setProperty("problem", True)
-        self.ok = QPushButton("&Lagre", default=True)
+        self.ok = QPushButton(tr("&Lagre"), default=True)
         self.ok.setProperty("kind", "primary")
         self.ok.clicked.connect(self.accept)
-        cancel = QPushButton("&Avbryt")
+        cancel = QPushButton(tr("&Avbryt"))
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -99,16 +102,17 @@ class SettingsDialog(Dialog):
             columns.addLayout(side, 1)
         lay.addLayout(columns)
         for column, title, note, rows in (
-                (0, "Bla mellom bilder", "Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver.",
-                 (("&Forrige bilde", self.previous_key), ("N&este bilde", self.next_key))),
-                (1, "Visning og zoom", "Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
-                 "zoomer alltid.",
-                 (("&Vis bildene", self.fit), ("", self.keep_zoom), ("&Zoom til område", self.area), ("&Rulling med hjulet", self.wheel))),
-                (0, "Lysstyrke på skjermen", "Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke.",
-                 (("S&tandardgamma", light),)),
-                (1, "Video", "", (("", self.autoplay), ("", self.loop))),
-                (1, "Glass", "Knapper og paneler ligger oppå bildene, som skimtes gjennom dem.", (("&Gjennomsiktig", self.glass),)),
-                *([(0, "Fullskjerm", "F11 viser bare bildet. Flytt musen til kanten for å få fram knappene.",
+                (0, tr("Bla mellom bilder"), tr("Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver."),
+                 ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
+                (1, tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
+                 "zoomer alltid."),
+                 ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), (tr("&Zoom til område"), self.area), (tr("&Rulling med hjulet"), self.wheel))),
+                (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
+                 ((tr("S&tandardgamma"), light),)),
+                (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                (1, tr("Video"), "", (("", self.autoplay), ("", self.loop))),
+                (1, tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
+                *([(0, tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
                     (("", self.second_screen),))] if len(QGuiApplication.screens()) > 1 else [])):
             lay_in = sides[column]
             head = QLabel(title)
@@ -147,8 +151,8 @@ class SettingsDialog(Dialog):
         edit.setMaximumSequenceLength(1)
         edit.setClearButtonEnabled(True)
         inner = edit.findChild(QLineEdit)
-        inner.setPlaceholderText("Klikk og trykk en tast")
-        inner.setAccessibleName("Tast")
+        inner.setPlaceholderText(tr("Klikk og trykk en tast"))
+        inner.setAccessibleName(tr("Tast"))
         return edit
 
     @staticmethod
@@ -160,15 +164,15 @@ class SettingsDialog(Dialog):
         return box
 
     def _gamma_changed(self, value: int) -> None:
-        self.gamma_value.setText(f"{value / 100:.2f}".replace(".", ","))
+        self.gamma_value.setText(decimal(f"{value / 100:.2f}"))
         self.gamma_moved.emit(value / 100)
 
     def _check(self) -> None:
         keys = [k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
                 for k in (self.previous_key, self.next_key)]
         taken = [QKeySequence(k).toString(QKeySequence.SequenceFormat.NativeText) for k in keys if k in TAKEN]
-        self.problem.setText(f"«{taken[0]}» er allerede i bruk i appen. Velg en annen tast." if taken else
-                             "Forrige og neste kan ikke ha samme tast." if keys[0] and keys[0] == keys[1] else "")
+        self.problem.setText(tr("«{key}» er allerede i bruk i appen. Velg en annen tast.", key=taken[0]) if taken else
+                             tr("Forrige og neste kan ikke ha samme tast.") if keys[0] and keys[0] == keys[1] else "")
         self.problem.setVisible(bool(self.problem.text()))
         self.ok.setEnabled(not self.problem.text())
 
@@ -176,6 +180,6 @@ class SettingsDialog(Dialog):
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "keep_zoom": self.keep_zoom.isChecked(),
-                "glass": self.glass.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
+                "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100}

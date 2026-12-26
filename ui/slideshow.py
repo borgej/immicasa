@@ -6,6 +6,7 @@ from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QWidget
 
+from core.language import tr
 from core.config import FADE_MS, SLIDE_S
 from ui import prefs
 from ui.render import decode
@@ -15,7 +16,7 @@ class Slideshow(QWidget):
     def __init__(self, client, tasks, box, pos):
         super().__init__(None, Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("Lysbilder")
+        self.setWindowTitle(tr("Lysbilder"))
         self.setCursor(Qt.CursorShape.BlankCursor)
         self.client, self.tasks, self.box = client, tasks, box
         self.pos = pos
@@ -93,7 +94,7 @@ class Slideshow(QWidget):
             p.setOpacity(1)
             p.setPen(Qt.GlobalColor.white)
             p.drawText(self.rect().adjusted(0, 0, -24, -20),
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, "Pause")
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, tr("Pause"))
 
     def keyPressEvent(self, e) -> None:
         K = Qt.Key

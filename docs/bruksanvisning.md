@@ -1,7 +1,9 @@
 # Bruksanvisning for ImmiCasa
 
+*In English: [user guide](user-guide.md)*
+
 En Windows-app for bildene på PC-en og i [Immich](https://immich.app), med arbeidsflyten fra gamle Picasa.
-Bytt mellom **Denne PC-en** og **Immich** øverst til venstre. Appen er ikke laget av eller knyttet til Immich eller Google.
+Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke laget av eller knyttet til Immich eller Google.
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
@@ -92,6 +94,8 @@ Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligge
 
 I menyen øverst til høyre (Ctrl+,) velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+
+**Språk** står på *Som Windows* til å begynne med: norsk når Windows er på norsk, og ellers engelsk. Du kan også velge ett av dem. Det gjelder fra neste gang du åpner appen.
 
 ## Utseende
 

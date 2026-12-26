@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
 
 from shiboken6 import isValid
 
+from core.language import many, tr, number
 from core import colours, config, credentials, settings, transfer
 from core.config import (SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
@@ -36,7 +37,7 @@ from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui import batch, film, prefs, shell
 from ui.settings_dialog import SettingsDialog
-from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar, number
+from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
 from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
@@ -52,11 +53,11 @@ from version import __version__
 
 NAMED = f"ImmiCasa {__version__}"
 CALM, ASKED = 1, 2                          # why the pictures are fetched anew, see `reload`
-COLOUR_WORDS = "farge", "farger"          # with Enter these open the list of colours
+COLOUR_WORDS = "farge", "farger", "colour", "colours", "color", "colors"          # with Enter these open the list of colours
 PLAIN = {"by": NEWEST, "kind": "", "colour": ""}
-NO_HITS = "Fant ingen bilder. Prøv andre ord."
-ORDERS = (("Nyeste først", NEWEST, "falling"), ("Eldste først", OLDEST, "up"), ("Filnavn A–Å", NAME, "letters"),
-          ("Filnavn Å–A", NAME_DOWN, "letters"), ("Største først", SIZE, "sort"))
+NO_HITS = tr("Fant ingen bilder. Prøv andre ord.")
+ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST, "up"), (tr("Filnavn A–Å"), NAME, "letters"),
+          (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
 
 
 class Hits:
@@ -72,26 +73,26 @@ class Hits:
 class ConnectDialog(Dialog):
     def __init__(self, server: str, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Koble til Immich")
+        self.setWindowTitle(tr("Koble til Immich"))
         self.setMinimumWidth(460)
         self.server = QLineEdit(server, placeholderText="http://192.168.1.20:2283")
         self.key = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
-        self.server.setAccessibleName("Serveradresse")
-        self.key.setAccessibleName("API-nøkkel")
+        self.server.setAccessibleName(tr("Serveradresse"))
+        self.key.setAccessibleName(tr("API-nøkkel"))
         logo = QLabel()
         logo.setPixmap(parent.windowIcon().pixmap(56, 56) if parent else QIcon().pixmap(56, 56))
-        title = QLabel("Koble til Immich")
+        title = QLabel(tr("Koble til Immich"))
         title.setProperty("title", True)
-        note = QLabel("Du finner nøkkelen i Immich under Kontoinnstillinger, API-nøkler. "
-                      "Den lagres trygt i Windows, ikke i en fil.", wordWrap=True)
+        note = QLabel(tr("Du finner nøkkelen i Immich under Kontoinnstillinger, API-nøkler. "
+                      "Den lagres trygt i Windows, ikke i en fil."), wordWrap=True)
         note.setProperty("muted", True)
         self.problem = QLabel(wordWrap=True)
         self.problem.setProperty("problem", True)
         self.problem.hide()
-        ok = QPushButton("&Koble til", default=True)
+        ok = QPushButton(tr("&Koble til"), default=True)
         ok.setProperty("kind", "primary")
         ok.clicked.connect(self._check)
-        cancel = QPushButton("&Avbryt")
+        cancel = QPushButton(tr("&Avbryt"))
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -101,7 +102,7 @@ class ConnectDialog(Dialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(6)
-        where, secret = QLabel("&Serveradresse"), QLabel("API-&nøkkel")
+        where, secret = QLabel(tr("&Serveradresse")), QLabel(tr("API-&nøkkel"))
         where.setBuddy(self.server)
         secret.setBuddy(self.key)
         for w in (logo, title, where, self.server, secret, self.key, note, self.problem):
@@ -119,7 +120,7 @@ class ConnectDialog(Dialog):
             wrong, where = str(exc), self.server
         else:
             if key and not is_key(key):
-                wrong = "Nøkkelen har tegn som ikke hører hjemme der. Kopier hele nøkkelen på nytt."
+                wrong = tr("Nøkkelen har tegn som ikke hører hjemme der. Kopier hele nøkkelen på nytt.")
             elif key:
                 return self.accept()
         self.problem.setText(wrong)
@@ -261,8 +262,8 @@ class Window(QMainWindow):
             self.setWindowState(Qt.WindowState.WindowMaximized)
 
     def _build(self) -> None:
-        self.search = QLineEdit(placeholderText="Søk etter motiv, for eksempel barn på stranden", clearButtonEnabled=True)
-        self.search.setAccessibleName("Søk")
+        self.search = QLineEdit(placeholderText=tr("Søk etter motiv, for eksempel barn på stranden"), clearButtonEnabled=True)
+        self.search.setAccessibleName(tr("Søk"))
         self.search.setMinimumWidth(240)
         self.search.setMaximumWidth(560)
         self.search.returnPressed.connect(self._search)
@@ -270,35 +271,35 @@ class Window(QMainWindow):
         self._pause = QTimer(self, singleShot=True, interval=TYPING_PAUSE_MS)
         self._pause.timeout.connect(self._look_up)
         self.mode = Choice()
-        self.mode.addItems(["Innhold", "Filnavn"])
+        self.mode.addItems([tr("Innhold"), tr("Filnavn")])
         self.mode.set_glyphs("photos", "file")
         self.mode.setMinimumWidth(136)
-        self.mode.setAccessibleName("Søk etter")
-        self.act_ro = QAction("Skrivebeskyttet", self, checkable=True, checked=self.conf["read_only"])
+        self.mode.setAccessibleName(tr("Søk etter"))
+        self.act_ro = QAction(tr("Skrivebeskyttet"), self, checkable=True, checked=self.conf["read_only"])
         self.act_ro.triggered.connect(self._toggle_read_only)
-        self.b_lock = Button("lock", "Skrivebeskyttet", slot=self.act_ro.trigger)
-        self.b_import = Button("upload", "&Importer", "Last opp bilder til Immich. Du kan også dra dem hit fra Utforsker",
+        self.b_lock = Button("lock", tr("Skrivebeskyttet"), slot=self.act_ro.trigger)
+        self.b_import = Button("upload", tr("&Importer"), tr("Last opp bilder til Immich. Du kan også dra dem hit fra Utforsker"),
                                kind="plain")
         sources = Menu(self.b_import)
         sources.setMinimumWidth(MENU_WIDTH)      # air between the words and the keys
-        mark(sources.addAction("&Bilder …\tCtrl+M", self.import_files), "photos")
-        mark(sources.addAction("&Mappe …\tCtrl+Shift+M", self.import_folder), "folder")
+        mark(sources.addAction(tr("&Bilder …\tCtrl+M"), self.import_files), "photos")
+        mark(sources.addAction(tr("&Mappe …\tCtrl+Shift+M"), self.import_folder), "folder")
         self.b_import.setMenu(sources)
-        more = Button("more", tip="Flere valg")
+        more = Button("more", tip=tr("Flere valg"))
         menu = Menu(more)
         menu.setMinimumWidth(MENU_WIDTH)
-        mark(menu.addAction("&Oppdater\tF5", self.refresh), "refresh")
-        looks = menu.addMenu("&Utseende")
+        mark(menu.addAction(tr("&Oppdater\tF5"), self.refresh), "refresh")
+        looks = menu.addMenu(tr("&Utseende"))
         mark(looks.menuAction(), "brush")
         group = QActionGroup(self)
-        for mode, label, glyph in zip(MODES, ("&Som Windows", "&Lyst", "&Mørkt"), ("pc", "sun", "moon")):
+        for mode, label, glyph in zip(MODES, (tr("&Som Windows"), tr("&Lyst"), tr("&Mørkt")), ("pc", "sun", "moon")):
             act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
             act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
             looks.addAction(mark(act, glyph))
-        mark(menu.addAction("&Innstillinger …\tCtrl+,", self.open_settings), "settings")
+        mark(menu.addAction(tr("&Innstillinger …\tCtrl+,"), self.open_settings), "settings")
         menu.addSeparator()
-        mark(menu.addAction("&Mapper på PC-en …", self.choose_folders), "folder")
-        mark(menu.addAction("&Bytt server …", self.ask_connection), "server")
+        mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
+        mark(menu.addAction(tr("&Bytt server …"), self.ask_connection), "server")
         more.setMenu(menu)
         self.switch = Switch()                  # the name of the app is in the title bar
         self.switch.setFixedWidth(240)
@@ -310,7 +311,7 @@ class Window(QMainWindow):
         top.addWidget(self.search, 4)         # the empty space gives way first
         top.addWidget(self.mode)
         top.addStretch(1)
-        self.b_folders = Button("folder", "&Mapper", "Velg hvilke mapper på PC-en som er med", self.choose_folders, "plain")
+        self.b_folders = Button("folder", tr("&Mapper"), tr("Velg hvilke mapper på PC-en som er med"), self.choose_folders, "plain")
         self.b_folders.hide()
         for w in (self.b_lock, self.b_import, self.b_folders, more):
             top.addWidget(w)
@@ -336,7 +337,7 @@ class Window(QMainWindow):
         self.timeline.travelled.connect(self.box.scroll_to_bucket)
         self.box.section_shown.connect(self.timeline.set_current)
 
-        self.b_back = Button("back", tip="Tilbake", slot=lambda: self._back and self._back())
+        self.b_back = Button("back", tip=tr("Tilbake"), slot=lambda: self._back and self._back())
         self.b_back.hide()
         self.view_title = ShortLabel()
         self.view_title.setProperty("title", True)
@@ -345,24 +346,24 @@ class Window(QMainWindow):
         self.view_count.setContentsMargins(0, 7, 0, 0)          # on the title's baseline
         self.zoom = Slider(Qt.Orientation.Horizontal, minimum=CELL_MIN, maximum=CELL_MAX, value=self.box.cell)
         self.zoom.setFixedWidth(120)
-        self.zoom.setToolTip("Størrelse på bildene")
-        self.zoom.setAccessibleName("Størrelse på bildene")
+        self.zoom.setToolTip(tr("Størrelse på bildene"))
+        self.zoom.setAccessibleName(tr("Størrelse på bildene"))
         self.zoom.valueChanged.connect(self.box.set_cell)
-        self.b_show = Button("slides", "&Lysbilder", "Lysbildefremvisning (Ctrl+4)", self.slideshow)
-        self.b_newest = Button("up", "Til &nyeste", "Gå til de nyeste bildene (Home)", self.box.go_newest)
+        self.b_show = Button("slides", tr("&Lysbilder"), tr("Lysbildefremvisning (Ctrl+4)"), self.slideshow)
+        self.b_newest = Button("up", tr("Til &nyeste"), tr("Gå til de nyeste bildene (Home)"), self.box.go_newest)
         self.box.verticalScrollBar().valueChanged.connect(self._at_newest)
         self.box.verticalScrollBar().rangeChanged.connect(self._at_newest)
-        self.b_all = Button("select_all", "&Velg alle", slot=self.select_all)
+        self.b_all = Button("select_all", tr("&Velg alle"), slot=self.select_all)
         self.order = Choice()
-        self.order.setAccessibleName("Rekkefølge")
-        self.order.setToolTip("Rekkefølgen bildene vises i")
+        self.order.setAccessibleName(tr("Rekkefølge"))
+        self.order.setToolTip(tr("Rekkefølgen bildene vises i"))
         self.order.activated.connect(lambda _i: self._arrange())
         self.kind = Choice()
-        for label, kind in (("Alle typer", ""), ("Bare bilder", "image"), ("Bare video", "video")):
+        for label, kind in ((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")):
             self.kind.addItem(label, kind)
         self.kind.set_glyphs("album", "photos", "video")
-        self.kind.setAccessibleName("Bilder eller video")
-        self.kind.setToolTip("Vis bilder, video eller begge deler")
+        self.kind.setAccessibleName(tr("Bilder eller video"))
+        self.kind.setToolTip(tr("Vis bilder, video eller begge deler"))
         self.kind.activated.connect(lambda _i: self._arrange())
         self.colours = ColourChoice()
         self.colours.opened.connect(self._colours_opened)
@@ -391,16 +392,16 @@ class Window(QMainWindow):
         self.strip = TrayStrip(self.thumbs)
         self.count, self.sizes = Chosen(), Sizes(self)
         self.sizes.changed.connect(self._tell_chosen)
-        self.b_hold = Button("pin", "&Hold", "Behold bildene i skuffen mens du leter videre (Ctrl+H)", self.hold)
-        self.b_star = Button("star", "&Stjerne", "Legg til eller fjern stjerne (mellomrom)", self.star)
-        self.b_label = Button("tag", "&Etiketter", "Legg til eller fjern etiketter (T)", self.label)
-        self.b_album = Button("album", "Legg i &album", "Legg bildene i et album", self.add_to_album)
-        self.b_many = Button("edit", "Redi&ger", "Endre de valgte bildene på en gang (Ctrl+E)", self.edit_many)
-        self.b_export = Button("export", "E&ksporter", "Lagre kopier i en mappe (Ctrl+Shift+S)", self.export)
-        self.b_upload = Button("upload", "&Til Immich", "Last opp bildene til Immich", self.upload_tray)
+        self.b_hold = Button("pin", tr("&Hold"), tr("Behold bildene i skuffen mens du leter videre (Ctrl+H)"), self.hold)
+        self.b_star = Button("star", tr("&Stjerne"), tr("Legg til eller fjern stjerne (mellomrom)"), self.star)
+        self.b_label = Button("tag", tr("&Etiketter"), tr("Legg til eller fjern etiketter (T)"), self.label)
+        self.b_album = Button("album", tr("Legg i &album"), tr("Legg bildene i et album"), self.add_to_album)
+        self.b_many = Button("edit", tr("Redi&ger"), tr("Endre de valgte bildene på en gang (Ctrl+E)"), self.edit_many)
+        self.b_export = Button("export", tr("E&ksporter"), tr("Lagre kopier i en mappe (Ctrl+Shift+S)"), self.export)
+        self.b_upload = Button("upload", tr("&Til Immich"), tr("Last opp bildene til Immich"), self.upload_tray)
         self.b_upload.hide()
-        self.b_trash = Button("trash", "&Papirkurv", "Flytt til papirkurven i Immich (Delete)", self.trash)
-        self.b_clear = Button("close", tip="Tøm bildeskuffen", slot=self.clear_tray)
+        self.b_trash = Button("trash", tr("&Papirkurv"), tr("Flytt til papirkurven i Immich (Delete)"), self.trash)
+        self.b_clear = Button("close", tip=tr("Tøm bildeskuffen"), slot=self.clear_tray)
         self.tray_bar = Glass(None, lambda area: self._page().behind(area))
         self.tray_bar.hide()
         # The bar slides in under the mouse, so it waits until a double-click is over and then
@@ -524,7 +525,7 @@ class Window(QMainWindow):
         self._toast.hide()
         self._floats = [Under(w, self._behind, r) for w, r in ((self._toast, 10), (self.uploads, 12), (self._drop, 16))]
         self._toast_off = QTimer(self, singleShot=True, interval=TOAST_MS)
-        self._b_regret = QPushButton("Angre", self, objectName="regret")
+        self._b_regret = QPushButton(tr("Angre"), self, objectName="regret")
         self._b_regret.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # a click leaves the keyboard where it is
         self._b_regret.clicked.connect(self.regret)
         self._b_regret.hide()
@@ -791,18 +792,18 @@ class Window(QMainWindow):
             dialog.exec()
             dialog.deleteLater()
             source = dialog.choice
-        self._blank("", "Velg øverst til venstre hvor bildene dine er.")
+        self._blank("", tr("Velg øverst til venstre hvor bildene dine er."))
         try:
             if source:
                 self.open_source(source)
             else:
                 self._show_source()
         except Exception as exc:                # an empty window with a reason is better than none
-            self._could_not(f"Kunne ikke åpne bildene: {explain(exc)}", lambda: self.open_source(source))
+            self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), lambda: self.open_source(source))
 
     def _could_not(self, why: str, again) -> None:
         """Nothing could be opened. again: what F5 does."""
-        self._blank("", f"{why}\nTrykk F5 for å prøve igjen.")
+        self._blank("", tr("{why}\nTrykk F5 for å prøve igjen.", why=why))
         self._retry = again
         self._show_source()
 
@@ -855,8 +856,8 @@ class Window(QMainWindow):
                 self.order.addItem(label, by)
             self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
         self.order.setCurrentIndex(max(0, self.order.findData(self.conf["sort"])))
-        self.search.setPlaceholderText("Søk etter filnavn, mappe eller etikett" if local else
-                                       "Søk etter motiv, for eksempel barn på stranden")
+        self.search.setPlaceholderText(tr("Søk etter filnavn, mappe eller etikett") if local else
+                                       tr("Søk etter motiv, for eksempel barn på stranden"))
         if not local:
             self.search_strip.hide()
         self._refresh_actions()
@@ -888,7 +889,7 @@ class Window(QMainWindow):
     def _again(self, make=None, place: Place | None = None, calm: bool = False, stay: bool = False) -> None:
         """What is shown now, fetched anew or made by `make`. The way back from it stays the same."""
         source, back, shown, c = self._make, self._back, self._arriving, self.client
-        self._fetch_view(make or source or (lambda: timeline_view(c, "Alle bilder", **self._as_shown)), self.view_title.text(),
+        self._fetch_view(make or source or (lambda: timeline_view(c, tr("Alle bilder"), **self._as_shown)), self.view_title.text(),
                          place=place, shown=shown, calm=calm, stay=stay, every=source is None)
         self._make, self._back = source, back
         self.b_back.setVisible(back is not None)
@@ -924,7 +925,7 @@ class Window(QMainWindow):
         """What is left stays in the row, and is tried again the next time the app looks for pictures."""
         self._seeking, self._unseen = False, True
         if self.local:
-            self.toast(f"Fant ikke fargene i alle bildene: {explain(exc)}")
+            self.toast(tr("Fant ikke fargene i alle bildene: {why}", why=explain(exc)))
             view = self.box.view_data
             if view and not view.total and self._by_colour():
                 self._due = True
@@ -1005,7 +1006,7 @@ class Window(QMainWindow):
         if self._opening:
             return
         self._opening = True
-        QTimer.singleShot(OPENING_MS, lambda: self._opening and self.client and self.toast("Åpner biblioteket …"))
+        QTimer.singleShot(OPENING_MS, lambda: self._opening and self.client and self.toast(tr("Åpner biblioteket …")))
 
         def opened(catalog):
             self._opening, jobs = False, self._when_open
@@ -1020,7 +1021,7 @@ class Window(QMainWindow):
             self._opening, self._when_open = False, {}
             if self.client or self._connecting:         # Immich was chosen meanwhile
                 return self._failed(exc)
-            self._could_not(f"Kunne ikke åpne biblioteket: {explain(exc)}", self.open_local)
+            self._could_not(tr("Kunne ikke åpne biblioteket: {why}", why=explain(exc)), self.open_local)
         self.tasks.run(self._library, opened, failed)
 
     def _library(self) -> Catalog:
@@ -1032,17 +1033,17 @@ class Window(QMainWindow):
         self._connects += 1                     # a server that is still answering must not take over
         self._connecting, turn = False, self._connects
         if not self.catalog and not self.client:
-            self._leave("Åpner biblioteket …")
+            self._leave(tr("Åpner biblioteket …"))
         self._with_library("show", lambda catalog: turn == self._connects and self._show_local(catalog))
 
     def _show_local(self, catalog: Catalog) -> None:
         if self.pages.currentWidget() is self.viewer:       # opened while the library was on its way, and maybe being edited
             self._show_source()
-            return self.toast("Biblioteket på PC-en er klart. Velg «Denne PC-en» når du er ferdig med bildet.")
+            return self.toast(tr("Biblioteket på PC-en er klart. Velg «Lokale filer» når du er ferdig med bildet."))
         if not catalog.modes():
             self._ask_folders(lambda some: some and self.open_source("local"))
             if not self.client and not self._connecting:
-                self._blank("", "Velg øverst til venstre hvor bildene dine er.")
+                self._blank("", tr("Velg øverst til venstre hvor bildene dine er."))
                 self._show_source()
             return
         self._remember_source("local")
@@ -1087,7 +1088,7 @@ class Window(QMainWindow):
             try:
                 return again()
             except Exception as exc:
-                return self._could_not(f"Kunne ikke åpne bildene: {explain(exc)}", again)
+                return self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), again)
         self.reload()
         if self.local:
             self.find_pictures(everything=True)
@@ -1113,7 +1114,7 @@ class Window(QMainWindow):
     def _stop_search(self) -> None:
         self.finder.stop()
         self._searched(self._search_changed, None)
-        self.toast("Søket er stoppet. Trykk F5 for å fortsette.")
+        self.toast(tr("Søket er stoppet. Trykk F5 for å fortsette."))
 
     def _show_found(self) -> None:
         if self.local:
@@ -1135,12 +1136,12 @@ class Window(QMainWindow):
         server = self.conf["server"]
         key = credentials.load_key(server) if server and not self.immich else None
         if not self.immich and not key:
-            return self.toast("Koble til Immich først: velg Immich øverst til venstre.")
+            return self.toast(tr("Koble til Immich først: velg Immich øverst til venstre."))
         if self.conf["read_only"]:
-            return self.toast("Immich er skrivebeskyttet. Velg Immich og klikk på hengelåsen først.")
-        what = "1 fil" if len(items) == 1 else f"{number(len(items))} filer"
-        if not ask(self, f"Laste opp {what}?", "De lastes opp til Immich. Filene på PC-en blir ikke endret, og bilder som "
-                   "finnes fra før lastes ikke opp på nytt.", "Last opp"):
+            return self.toast(tr("Immich er skrivebeskyttet. Velg Immich og klikk på hengelåsen først."))
+        what = many(len(items), "Laste opp 1 fil?", "Laste opp {n} filer?")
+        if not ask(self, what, tr("De lastes opp til Immich. Filene på PC-en blir ikke endret, og bilder som "
+                   "finnes fra før lastes ikke opp på nytt."), tr("Last opp")):
             return
         client = self.immich or ImmichClient(server, key, False)
 
@@ -1152,9 +1153,9 @@ class Window(QMainWindow):
             if self.immich is None:
                 self._adopt(client, server, key)
             elif self.immich is not client and self._server[0] != server:
-                return self.toast("Serveren ble byttet, så ingenting ble lastet opp. Prøv igjen.")
+                return self.toast(tr("Serveren ble byttet, så ingenting ble lastet opp. Prøv igjen."))
             if self.conf["read_only"]:
-                return self.toast("Immich er skrivebeskyttet, så ingenting ble lastet opp.")
+                return self.toast(tr("Immich er skrivebeskyttet, så ingenting ble lastet opp."))
             self.immich.read_only = False
             self.uploads.add(self.immich, files, None, [(catalog, a.id) for a in items])
         self.tasks.run(paths, ready, self._failed)
@@ -1174,7 +1175,7 @@ class Window(QMainWindow):
     def connect_to(self, server: str, key: str, remember: bool = False) -> None:
         client = ImmichClient(server, key, self.conf["read_only"])
         self._connecting = True
-        self._leave("Kobler til …")
+        self._leave(tr("Kobler til …"))
         self._connects += 1
         self._when_open.pop("show", None)
         turn = self._connects
@@ -1186,7 +1187,7 @@ class Window(QMainWindow):
                 try:
                     credentials.save_key(server, key)
                 except OSError as exc:          # it works for now, and is asked for the next time
-                    self.toast(f"Nøkkelen kunne ikke lagres i Windows: {explain(exc)}")
+                    self.toast(tr("Nøkkelen kunne ikke lagres i Windows: {why}", why=explain(exc)))
                 self.conf["server"] = server
                 settings.save(self.conf)
             client.read_only = self.conf["read_only"]      # may have been switched while connecting
@@ -1199,7 +1200,7 @@ class Window(QMainWindow):
         def failed(exc):
             if turn == self._connects:
                 self._connecting = False
-                self._could_not(f"Kunne ikke koble til {server}: {explain(exc)}", lambda: self.connect_to(server, key, remember))
+                self._could_not(tr("Kunne ikke koble til {server}: {why}", server=server, why=explain(exc)), lambda: self.connect_to(server, key, remember))
         self.tasks.run(client.me, ok, failed)
 
     def _leave(self, message: str) -> None:
@@ -1250,15 +1251,15 @@ class Window(QMainWindow):
         self.sizes.set_client(client)
         self.viewer.set_client(client, client if client.is_local else self.relay)
         self.held.clear()
-        self._blank("", "Henter bilder …")
+        self._blank("", tr("Henter bilder …"))
         self._show_source()
         self._as_shown = self._arranged()
         self.reload()
 
     def _toggle_read_only(self, on: bool) -> None:
         if not on:
-            if not ask(self, "Tillate endringer?", "Da kan du redigere, importere, sette stjerner, legge bilder i "
-                       "album og flytte dem til papirkurven på Immich-serveren.", "Tillat endringer"):
+            if not ask(self, tr("Tillate endringer?"), tr("Da kan du redigere, importere, sette stjerner, legge bilder i "
+                       "album og flytte dem til papirkurven på Immich-serveren."), tr("Tillat endringer")):
                 self.act_ro.setChecked(True)
                 return
         self.conf["read_only"] = on
@@ -1299,15 +1300,15 @@ class Window(QMainWindow):
             if c is self.client and turn == self._reloads:
                 self._fresh = 0
             if c is self.client and turn == self._reloads and self._all is None:
-                self._blank("", f"Kunne ikke hente bildene: {explain(exc)}\nTrykk F5 for å prøve igjen.")
+                self._blank("", tr("Kunne ikke hente bildene: {why}\nTrykk F5 for å prøve igjen.", why=explain(exc)))
             else:
                 self._failed(exc)
 
         def work():
             # The years in the list need the months, whatever is shown.
             plain = order == PLAIN
-            return (timeline_view(c, "Alle bilder"), c.albums(), c.people(), c.tags(), c.folder_tree(),
-                    None if plain else timeline_view(c, "Alle bilder", **order))
+            return (timeline_view(c, tr("Alle bilder")), c.albums(), c.people(), c.tags(), c.folder_tree(),
+                    None if plain else timeline_view(c, tr("Alle bilder"), **order))
         self.tasks.run(work, done, failed)
 
     def _refresh_view(self, fresh: View, wanted: int) -> None:
@@ -1315,7 +1316,7 @@ class Window(QMainWindow):
         shown, old = self.box.view_data, self._all
         empty = self._nothing()
         if self.local and not fresh.total and not self.kind.currentData():
-            empty = "Leter etter bilder …" if self.finder.running else "Fant ingen bilder i mappene du har valgt."
+            empty = tr("Leter etter bilder …") if self.finder.running else tr("Fant ingen bilder i mappene du har valgt.")
         if old is None:
             self._all, self._stale, arriving = fresh, False, self._arriving
             if self._make:                      # a search was typed before this arrived
@@ -1350,32 +1351,32 @@ class Window(QMainWindow):
         view, self.albums, people, tags, folders, _shown = data
         self._labels = [t["value"] for t in tags]
         current = self.tree.currentItem()
-        wanted = current.data(0, ROLE) if current else None if self._all or self._make else ("timeline", "Alle bilder", {})
+        wanted = current.data(0, ROLE) if current else None if self._all or self._make else ("timeline", tr("Alle bilder"), {})
         was_open, there = self.tree.open_paths(), {path for path, _i in self.tree._all(self.tree.invisibleRootItem())}
-        first = [("Album",), ("Mapper",), *(("Mapper", f["name"]) for f in folders if f["parent"] is None)]
+        first = [(tr("Album"),), (tr("Mapper"),), *((tr("Mapper"), f["name"]) for f in folders if f["parent"] is None)]
         was_open |= {path for path in first if path not in there}       # open until the user folds them
         self.tree.blockSignals(True)
         self.tree.clear()
 
         add = self.tree.add
         root = self.tree.invisibleRootItem()
-        add(root, "Alle bilder", ("timeline", "Alle bilder", {}), view.total, "photos")
-        add(root, "Med stjerne", ("timeline", "Med stjerne", {"isFavorite": True}), None, "star", "red")
+        add(root, tr("Alle bilder"), ("timeline", tr("Alle bilder"), {}), view.total, "photos")
+        add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
         named = [p for p in people if p["name"] and not p["isHidden"]]
         self.people.fill(named)
         self.viewer.people = named
         if folders:
-            self.tree.add_folders(add(root, "Mapper", glyph="folder", color="blue"), folders)
+            self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         if not self.local:
-            add(root, "Personer", ("people",), len(named), "people", "pink")
+            add(root, tr("Personer"), ("people",), len(named), "people", "pink")
         if self.albums:
-            node = add(root, "Album", glyph="album", color="yellow")
+            node = add(root, tr("Album"), glyph="album", color="yellow")
             for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
-                add(node, a["albumName"] or "Uten navn", ("album", a["albumName"], a["id"]), a["assetCount"])
+                add(node, a["albumName"] or tr("Uten navn"), ("album", a["albumName"], a["id"]), a["assetCount"])
         if tags:
-            node = add(root, "Etiketter", glyph="tag", color="green")
+            node = add(root, tr("Etiketter"), glyph="tag", color="green")
             self.tree.add_tags(node, tags)
-        node = add(root, "År", glyph="year", color="blue")
+        node = add(root, tr("År"), glyph="year", color="blue")
         years: dict[str, list[Section]] = {}
         for s in view.sections:
             years.setdefault(s.bucket[:4], []).append(s)
@@ -1384,8 +1385,8 @@ class Window(QMainWindow):
             for m in months:
                 add(y, MONTHS[int(m.bucket[5:7]) - 1].capitalize(), ("jump", m.bucket[:7]), m.count)
         if not self.local:                      # deleted files are in the recycle bin in Windows
-            add(root, "Duplikater", ("duplicates",), None, "duplicates", "blue")
-            add(root, "Papirkurv", ("trash", "Papirkurv"), None, "trash", "muted")
+            add(root, tr("Duplikater"), ("duplicates",), None, "duplicates", "blue")
+            add(root, tr("Papirkurv"), ("trash", tr("Papirkurv")), None, "trash", "muted")
         self.tree.setCurrentItem(self._item_for(root, wanted) if wanted else None)
         if wanted and not current:
             self._spec = tuple(wanted)          # so that the way back finds it again
@@ -1428,7 +1429,7 @@ class Window(QMainWindow):
 
     def _fetch_all(self, then, place: Place | None = None, calm: bool = False) -> None:
         c = self.client
-        self._fetch_view(lambda: timeline_view(c, "Alle bilder", **self._as_shown), "Alle bilder", place=place, shown=then, calm=calm,
+        self._fetch_view(lambda: timeline_view(c, tr("Alle bilder"), **self._as_shown), tr("Alle bilder"), place=place, shown=then, calm=calm,
                          every=True)
         self._make = None
 
@@ -1450,10 +1451,10 @@ class Window(QMainWindow):
         if not bucket or self.box.scroll_to_bucket(bucket):
             return
         if self.colours.colour:
-            self.toast("Ingen bilder fra da med denne fargen. Velg «Alle farger» for å se alt.")
+            self.toast(tr("Ingen bilder fra da med denne fargen. Velg «Alle farger» for å se alt."))
         elif self.kind.currentData():
-            self.toast(f"Ingen {'videoer' if self.kind.currentData() == 'video' else 'bilder'} fra da. "
-                       "Velg «Alle typer» for å se alt.")
+            self.toast(tr("Ingen videoer fra da. Velg «Alle typer» for å se alt." if self.kind.currentData() == "video" else
+                          "Ingen bilder fra da. Velg «Alle typer» for å se alt."))
 
     def _search(self) -> None:
         """Enter. On the PC the hits are there already, and the keyboard moves on to them."""
@@ -1471,7 +1472,7 @@ class Window(QMainWindow):
             text = " ".join(w for w in words if w not in named)
             self.colours.choose(next(n for n, bit in colours.BITS.items() if bit == colours.word(named[0])))
             if len(set(map(colours.word, named))) > 1:
-                self.toast(f"I Immich kan du velge én farge om gangen. Viser {colours.NAMES[self.colours.colour]}.")
+                self.toast(tr("I Immich kan du velge én farge om gangen. Viser {colour}.", colour=colours.NAMES[self.colours.colour]))
             if not text:
                 return self.search.clear()
         smart = self.mode.currentIndex() == 0
@@ -1510,7 +1511,7 @@ class Window(QMainWindow):
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
-        self._fetch_view(Hits(text, lambda: search_view(c, text, False, **self._as_shown)), f"Søk: {text}", calm=True)
+        self._fetch_view(Hits(text, lambda: search_view(c, text, False, **self._as_shown)), tr("Søk: {query}", query=text), calm=True)
         self._back = back
         self.b_back.show()
 
@@ -1542,13 +1543,13 @@ class Window(QMainWindow):
 
     def _nothing(self) -> str:
         if self._seeking and self.local and self._by_colour():
-            return "Ser etter farger i bildene …"
+            return tr("Ser etter farger i bildene …")
         if self._on_hits():
             return NO_HITS
         if self.colours.colour:
-            return ("Ingen av bildene appen har sett på, har denne fargen." if self._unseen and self.local else
-                    "Ingen bilder her med denne fargen.")
-        return {"image": "Ingen bilder her.", "video": "Ingen videoer her."}.get(self._arranged()["kind"], "Ingen bilder her.")
+            return (tr("Ingen av bildene appen har sett på, har denne fargen.") if self._unseen and self.local else
+                    tr("Ingen bilder her med denne fargen."))
+        return {"image": tr("Ingen bilder her."), "video": tr("Ingen videoer her.")}.get(self._arranged()["kind"], tr("Ingen bilder her."))
 
     def _fetch_view(self, make, title: str, empty: str = "", place: Place | None = None,
                     shown=None, calm: bool = False, stay: bool = False, every: bool = False) -> None:
@@ -1559,7 +1560,7 @@ class Window(QMainWindow):
         if calm and self.middle.currentWidget() is self.library and self.box.view_data:
             self._turn_page()
         else:
-            self._blank(title, "Henter bilder …")
+            self._blank(title, tr("Henter bilder …"))
         self._arriving, self._on_way = shown, True
         ticket, began = self._ticket, self._edition
 
@@ -1583,7 +1584,7 @@ class Window(QMainWindow):
             if stay and self.box.view_data:     # the same pictures as those on the screen, and nobody may have asked for them
                 self._not_now()
                 return self._failed(exc)
-            self._blank(title, f"Kunne ikke hente bildene: {explain(exc)}")
+            self._blank(title, tr("Kunne ikke hente bildene: {why}", why=explain(exc)))
         self.tasks.run(make, done, failed)
 
     def _not_now(self) -> None:
@@ -1607,7 +1608,7 @@ class Window(QMainWindow):
         for a in (a for assets in lists for a in assets if stars):
             a.favorite = stars.get(a.id, a.favorite)
 
-    def _show(self, view: View, empty: str = "Ingen bilder her.", stay: bool = False) -> None:
+    def _show(self, view: View, empty: str = tr("Ingen bilder her."), stay: bool = False) -> None:
         self._turn_page()
         self.box.set_view(view, empty, self.box.selected if stay else None)
         for s in view.sections:
@@ -1631,7 +1632,7 @@ class Window(QMainWindow):
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
         self.order.setEnabled(not view.ranked)
-        self.order.setToolTip("Immich viser de som ligner mest først" if view.ranked else "Rekkefølgen bildene vises i")
+        self.order.setToolTip(tr("Immich viser de som ligner mest først") if view.ranked else tr("Rekkefølgen bildene vises i"))
         videos = self._as_shown.get("kind") == "video"
         self.view_count.setText(in_words(0, view.total) if videos and view.total else
                                 pictures(view.total))
@@ -1727,10 +1728,10 @@ class Window(QMainWindow):
         total = self.box.view_data.total if self.box.view_data else 0
         every = bool(total) and self.box.all_selected()
         if self.b_all.text():
-            self.b_all.setText("&Velg ingen" if every else "&Velg alle")
+            self.b_all.setText(tr("&Velg ingen") if every else tr("&Velg alle"))
         self.b_all.set_glyph("select_none" if every else "select_all")
-        self.b_all.setToolTip("Fjern alle valg (Ctrl+D)" if every else "Velg alle bildene i visningen (Ctrl+A)")
-        self.b_all.setAccessibleName("Velg ingen" if every else "Velg alle")
+        self.b_all.setToolTip(tr("Fjern alle valg (Ctrl+D)") if every else tr("Velg alle bildene i visningen (Ctrl+A)"))
+        self.b_all.setAccessibleName(tr("Velg ingen") if every else tr("Velg alle"))
         self.b_all.setEnabled(bool(total))
         self.b_hold.setEnabled(bool(self.box.selected))
         self.b_clear.setEnabled(bool(n))
@@ -1741,14 +1742,14 @@ class Window(QMainWindow):
         self.b_export.setEnabled(bool(n))
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_import.setEnabled(writable)
-        self.b_trash.setAccessibleName("Gjenopprett" if trash_view else "Papirkurv")
+        self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
         if self.b_trash.text():
-            self.b_trash.setText("&Gjenopprett" if trash_view else "&Papirkurv")
+            self.b_trash.setText(tr("&Gjenopprett") if trash_view else tr("&Papirkurv"))
         self.act_ro.setChecked(not writable)
-        self.b_lock.setText("Endringer tillatt" if writable else "Skrivebeskyttet")
+        self.b_lock.setText(tr("Endringer tillatt") if writable else tr("Skrivebeskyttet"))
         self.b_lock.set_glyph("unlock" if writable else "lock")
-        self.b_lock.setToolTip("Klikk for å låse, så ingenting på Immich-serveren kan endres" if writable else
-                               "Ingenting på Immich-serveren kan endres. Klikk for å tillate endringer")
+        self.b_lock.setToolTip(tr("Klikk for å låse, så ingenting på Immich-serveren kan endres") if writable else
+                               tr("Ingenting på Immich-serveren kan endres. Klikk for å tillate endringer"))
         self.b_trash.set_glyph("reset" if trash_view else "trash")
         self.b_trash.setToolTip(trash_tip(trash_view, self.local))
 
@@ -1778,9 +1779,9 @@ class Window(QMainWindow):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         if self.local:
             menu.addSeparator()
-            menu.addAction(self.b_upload.icon(), "Last &opp til Immich …", self.upload_tray)
-            menu.addAction(icon("letters"), "Gi &nytt navn …\tF2", self.rename_files)
-            menu.addAction(self.b_folders.icon(), "&Vis i Utforsker", self.show_in_explorer)
+            menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
+            menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
+            menu.addAction(self.b_folders.icon(), tr("&Vis i Utforsker"), self.show_in_explorer)
         menu.exec(pos)
         menu.deleteLater()
 
@@ -1788,7 +1789,7 @@ class Window(QMainWindow):
     def _change(self, call, done, refused=None) -> None:
         """refused(exc): what to put right when it fails."""
         if self.locked:
-            self.toast("Skrivebeskyttet: ingenting ble endret.")
+            self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
             return
         def failed(exc):
             self._failed(exc)
@@ -1837,8 +1838,7 @@ class Window(QMainWindow):
         ids = [a.id for a in items]
         few = self.local or len(ids) <= config.LABELS_LOOKED_UP
         dialog = LabelDialog(self, len(ids), self._labels, [x for x in self._recent_labels if x in self._labels], "" if few else
-                             f"Du har valgt mer enn {config.LABELS_LOOKED_UP} bilder. Da kan du legge til etiketter, men ikke "
-                             "se eller fjerne dem bildene har fra før.", waiting=few)
+                             tr("Du har valgt mer enn {most} bilder. Da kan du legge til etiketter, men ikke se eller fjerne dem bildene har fra før.", most=config.LABELS_LOOKED_UP), waiting=few)
         if few:
             self.tasks.run(lambda: c.labels_of(ids), lambda had: isValid(dialog) and dialog.show_current(had), self._failed)
         saved = dialog.exec()
@@ -1850,9 +1850,10 @@ class Window(QMainWindow):
         def done(_):
             self._recent_labels = list(dict.fromkeys([*add, *self._recent_labels]))[:config.LABELS_RECENT]
             self._labels = list(dict.fromkeys([*self._labels, *add]))
-            names = lambda labels: ", ".join(f"«{x}»" for x in labels)
-            on = "bildet" if len(ids) == 1 else f"{number(len(ids))} bilder"
-            self.toast(" ".join(filter(None, (add and f"La til {names(add)} på {on}.", remove and f"Fjernet {names(remove)} fra {on}."))))
+            names = lambda labels: ", ".join(tr("«{name}»", name=x) for x in labels)
+            n = len(ids)
+            self.toast(" ".join(filter(None, (add and many(n, "La til {labels} på bildet.", "La til {labels} på {n} bilder.", labels=names(add)), 
+                                         remove and many(n, "Fjernet {labels} fra bildet.", "Fjernet {labels} fra {n} bilder.", labels=names(remove))))))
             self.viewer.refresh_labels(set(ids))
             self._edition += 1
             self.reload(tree_only=True)
@@ -1864,12 +1865,12 @@ class Window(QMainWindow):
             return
         choices: dict[str, dict] = {}
         for album in self.albums:
-            label = name = album["albumName"] or "Uten navn"
+            label = name = album["albumName"] or tr("Uten navn")
             n = 2
             while label in choices:             # albums may share a name
                 label, n = f"{name}  [{n}, {pictures(album['assetCount'])}]", n + 1
             choices[label] = album
-        name, ok = pick(self, "Legg i album", "Velg et album, eller skriv et nytt navn.", list(choices))
+        name, ok = pick(self, tr("Legg i album"), tr("Velg et album, eller skriv et nytt navn."), list(choices))
         name = name.strip()
         if not ok or not name:
             return
@@ -1880,11 +1881,11 @@ class Window(QMainWindow):
                 added = sum(r["success"] for r in result)
                 known = sum(r.get("error") == "duplicate" for r in result)
                 refused = len(result) - added - known
-                text = f"La {added} av {in_words(len(ids), 0)} i «{name}»."
-                text += f" {known} lå der fra før." if known else ""
-                text += f" {refused} ble avvist av serveren." if refused else ""
+                text = tr("La {added} av {all} i «{name}».", added=added, all=in_words(len(ids), 0), name=name)
+                text += tr(" {known} lå der fra før.", known=known) if known else ""
+                text += tr(" {refused} ble avvist av serveren.", refused=refused) if refused else ""
             else:
-                text = f"Opprettet «{name}» med {in_words(len(ids), 0)}."
+                text = tr("Opprettet «{name}» med {all}.", name=name, all=in_words(len(ids), 0))
             self.toast(text)
             self._edition += 1                  # the album is not as it was, also where the way back leads
             self.reload(tree_only=True)
@@ -1897,11 +1898,12 @@ class Window(QMainWindow):
         ids = [a.id for a in items]
         restore = bool(view and view.trash)
         if not restore:
-            what = "bildet" if len(ids) == 1 else f"{len(ids)} bilder"
+            n = len(ids)
+            what = (many(n, "Dette flytter bildet til papirkurven i Windows.", "Dette flytter {n} bilder til papirkurven i Windows.") if self.local
+                    else many(n, "Dette flytter bildet til papirkurven i Immich.", "Dette flytter {n} bilder til papirkurven i Immich."))
             held = sum(i in self.held for i in ids)
-            extra = f" {held} av dem er holdt i bildeskuffen." if held and len(ids) > 1 else ""
-            if not ask(self, "Flytte til papirkurven?", f"Dette flytter {what} til papirkurven i {'Windows' if self.local else 'Immich'}.{extra} "
-                       "Du kan gjenopprette derfra.", "Flytt til papirkurven"):
+            extra = tr(" {held} av dem er holdt i bildeskuffen.", held=held) if held and len(ids) > 1 else ""
+            if not ask(self, tr("Flytte til papirkurven?"), what + extra + " " + tr("Du kan gjenopprette derfra."), tr("Flytt til papirkurven")):
                 return
 
         if self.pages.currentIndex() == 0:
@@ -2006,7 +2008,7 @@ class Window(QMainWindow):
     # ---- the same change to many
     def _carry(self, name: str, tone) -> None:
         self._carried = name, tone
-        self.toast("Lys, farge og effekt er kopiert. Velg bilder i biblioteket og trykk «Rediger» for å bruke det på dem.")
+        self.toast(tr("Lys, farge og effekt er kopiert. Velg bilder i biblioteket og trykk «Rediger» for å bruke det på dem."))
 
     def edit_many(self) -> None:
         items, c = self.tray(), self.client
@@ -2020,7 +2022,7 @@ class Window(QMainWindow):
             self._open_viewer()
             return self.viewer._set_editing(True)
         if not any(a.is_image for a in items):
-            return self.toast("Videoer kan ikke redigeres.")
+            return self.toast(tr("Videoer kan ikke redigeres."))
         dialog = batch.BatchDialog(self, c, self.tasks, items, self._carried)
         yes, recipe, wanted = dialog.exec(), dialog.recipe, dialog.pictures
         dialog.deleteLater()
@@ -2044,27 +2046,27 @@ class Window(QMainWindow):
                     self.reload(calm=chosen != set(self.box.selected))
                 QTimer.singleShot(0 if c.is_local else REDRAW_MS, show)
             if turned and result.done:
-                self.toast(f"Roterte {count}.", lambda: self._turn_back(c, result.before))
-            untried = f" {pictures(result.untried)} ble ikke prøvd, fordi serveren ikke svarer." if result.untried else ""
+                self.toast(tr("Roterte {count}.", count=count), lambda: self._turn_back(c, result.before))
+            untried = tr(" {untried} ble ikke prøvd, fordi serveren ikke svarer.", untried=pictures(result.untried)) if result.untried else ""
             if result.errors or result.lacks:
-                lacks = (" På noen av kopiene fulgte ikke album, stjerne, dato eller bildetekst med." if result.lacks else "")
-                self._report("Rediger", f"Endret {len(result.done)} av {pictures(len(wanted))}.{untried}{lacks}", result.errors, result.lacks)
+                lacks = (tr(" På noen av kopiene fulgte ikke album, stjerne, dato eller bildetekst med.") if result.lacks else "")
+                self._report(tr("Rediger"), tr("Endret {done} av {pictures}.", done=len(result.done), pictures=pictures(len(wanted))) + untried + lacks, result.errors, result.lacks)
             elif not result.done:
-                self.toast("Avbrutt. Ingenting er endret.")
+                self.toast(tr("Avbrutt. Ingenting er endret."))
             elif not turned:
                 self.toast(self._copies(len(result.done) - result.known, result.known, result.stills))
-        self._transfer("Redigerer …", lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done)
+        self._transfer(tr("Redigerer …"), lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done)
 
     @staticmethod
     def _copies(new: int, known: int, stills: int) -> str:
         """What the user is told about new copies."""
         if not new:
-            return {1: "Den samme kopien fantes fra før.", 2: "Begge kopiene fantes fra før."}.get(
-                known, f"Alle {number(known)} kopiene fantes fra før.")
-        text = "Lagret 1 ny kopi" if new == 1 else f"Lagret {number(new)} nye kopier"
-        text += f", og {number(known)} fantes fra før." if known else "."
-        text += " Originalen er urørt." if new + known == 1 else " Originalene er urørt."
-        return text + ("" if not stills else " Animasjonen ble et stillbilde." if new == 1 else " Animasjoner ble stillbilder.")
+            return {1: tr("Den samme kopien fantes fra før."), 2: tr("Begge kopiene fantes fra før.")}.get(
+                known, tr("Alle {known} kopiene fantes fra før.", known=number(known)))
+        text = many(new, "Lagret 1 ny kopi", "Lagret {n} nye kopier")
+        text += tr(", og {known} fantes fra før.", known=number(known)) if known else "."
+        text += tr(" Originalen er urørt.") if new + known == 1 else tr(" Originalene er urørt.")
+        return text + ("" if not stills else tr(" Animasjonen ble et stillbilde.") if new == 1 else tr(" Animasjoner ble stillbilder."))
 
     def _turned(self, c, assets: list[Asset]) -> None:
         def drawn():                            # the server has had time to draw them
@@ -2091,18 +2093,18 @@ class Window(QMainWindow):
             self._turned(c, result.done)
             left = len(result.before)
             if left:
-                self.toast(f"{pictures(left)} er fortsatt rotert.",
+                self.toast(tr("{left} er fortsatt rotert.", left=pictures(left)),
                            lambda: self._turn_back(c, result.before))
             else:
-                self.toast("Bildet er som før." if len(before) == 1 else "Bildene er som før.")
+                self.toast(tr("Bildet er som før.") if len(before) == 1 else tr("Bildene er som før."))
             if result.errors:
-                untried = f" {pictures(result.untried)} ble ikke prøvd, fordi serveren ikke svarer." if result.untried else ""
-                self._report("Angre", f"Noen av bildene er fortsatt rotert.{untried}", result.errors)
+                untried = tr(" {untried} ble ikke prøvd, fordi serveren ikke svarer.", untried=pictures(result.untried)) if result.untried else ""
+                self._report(tr("Angre"), tr("Noen av bildene er fortsatt rotert.") + untried, result.errors)
         if c is not self.client:
             return
         if self.locked:
-            return self.toast("Skrivebeskyttet: ingenting ble endret.", again)
-        self._transfer("Angrer …", lambda p, x: batch.take_back(c, before, p, x), done)
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."), again)
+        self._transfer(tr("Angrer …"), lambda p, x: batch.take_back(c, before, p, x), done)
 
     def rename_files(self) -> None:
         """New names for the chosen files. Only on this PC."""
@@ -2120,16 +2122,16 @@ class Window(QMainWindow):
             if c is not self.client or QApplication.activeModalWidget():       # F2 twice
                 return
             if not files:
-                return self.toast("Filene finnes ikke lenger.")
+                return self.toast(tr("Filene finnes ikke lenger."))
             named = [(path, taken) for _i, path, taken in files]
             dialog = batch.RenameDialog(self, named, folders)
             yes, wish = dialog.exec(), dialog.wish
             dialog.deleteLater()
             self.box.setFocus()
             if yes and c is self.client:
-                count = "1 fil" if len(files) == 1 else f"{number(len(files))} filer"
+                count = many(len(files), "1 fil har fått nytt navn.", "{n} filer har fått nytt navn.")
                 work = lambda: c.rename([(i, new) for (i, *_), (_old, new) in zip(files, plan(named, wish))])
-                self._give_names(c, {i for i, *_ in files}, work, lambda: f"{count} har fått nytt navn.")
+                self._give_names(c, {i for i, *_ in files}, work, lambda: count)
         self.tasks.run(look, found, self._failed)
 
     def _names_back(self, c, undo: list[tuple[str, str]]) -> None:
@@ -2146,8 +2148,8 @@ class Window(QMainWindow):
 
         def told() -> str:
             n, lost = len(there), len(undo) - len(there)
-            return (("Filen har det gamle navnet igjen." if n == 1 else f"{number(n)} filer har de gamle navnene igjen.")
-                    + (f" {'1 fil' if lost == 1 else f'{number(lost)} filer'} finnes ikke lenger." if lost else ""))
+            return ((many(n, "Filen har det gamle navnet igjen.", "{n} filer har de gamle navnene igjen."))
+                    + (" " + many(lost, "1 fil finnes ikke lenger.", "{n} filer finnes ikke lenger.") if lost else ""))
         if c is self.client:
             self._give_names(c, {i for i, _old in undo}, work, told, lambda: self._names_back(c, undo))
 
@@ -2176,7 +2178,7 @@ class Window(QMainWindow):
             after(halfway)
             if halfway:
                 self.find_pictures()            # tries to give back the last names as well
-            still = "Filene har fortsatt de nye navnene." if undoing else "Ingen filer fikk nytt navn."
+            still = tr("Filene har fortsatt de nye navnene.") if undoing else tr("Ingen filer fikk nytt navn.")
             self.toast(str(exc) if halfway else f"{still} {explain(exc)}", undoing if c is self.client else None)
         self.tasks.run(work, done, failed)
 
@@ -2190,7 +2192,7 @@ class Window(QMainWindow):
     # ---- files in and out
     def _transfer(self, title: str, work, done) -> None:
         """work(progress, cancel) runs in the background behind a dialog that can stop it."""
-        dlg = QProgressDialog(title, "Avbryt", 0, 0, self)
+        dlg = QProgressDialog(title, tr("Avbryt"), 0, 0, self)
         Backdrop(dlg, lambda: self)
         dlg.setWindowTitle("ImmiCasa")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
@@ -2218,14 +2220,14 @@ class Window(QMainWindow):
         if dlg.isVisible():
             dlg.setMaximum(total)
             dlg.setValue(n)
-            dlg.setLabelText(f"{n + 1} av {total}" + (f": {name}" if name else ""))
+            dlg.setLabelText(tr("{now} av {total}", now=n + 1, total=total) + (f": {name}" if name else ""))
 
     def _report(self, title: str, text: str, errors: list[str], notes: Sequence[str] = ()) -> None:
         """notes: about files that did not fail."""
         box = Message(QMessageBox.Icon.Warning if errors or notes else QMessageBox.Icon.Information, title, text,
                           QMessageBox.StandardButton.Ok, parent=self)
         if errors:
-            box.setInformativeText("1 fil feilet." if len(errors) == 1 else f"{number(len(errors))} filer feilet.")
+            box.setInformativeText(many(len(errors), "1 fil feilet.", "{n} filer feilet."))
         if errors or notes:
             box.setDetailedText("\n".join([*errors, *notes]))
         box.exec()
@@ -2235,16 +2237,16 @@ class Window(QMainWindow):
         ids, c = [a.id for a in self.tray()], self.client
         if not ids or not c:
             return
-        folder = QFileDialog.getExistingDirectory(self, "Velg mappe for kopiene")
+        folder = QFileDialog.getExistingDirectory(self, tr("Velg mappe for kopiene"))
         if folder:
-            self._transfer("Eksporterer …", lambda p, x: transfer.export(c, ids, Path(folder), p, x),
-                           lambda r: r and self._report("Eksport", f"Lagret {r[0]} av {'1 fil' if len(ids) == 1 else f'{number(len(ids))} filer'} i {folder}.", r[1]))
+            self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x),
+                           lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
 
     def _may_upload(self) -> bool:
         if self._online and not self.conf["read_only"]:
             return True
-        self.toast("Skrivebeskyttet: klikk på hengelåsen for å laste opp bilder." if self._online else
-                   "Velg Immich øverst til venstre for å laste opp." if self.local else "Koble til Immich først.")
+        self.toast(tr("Skrivebeskyttet: klikk på hengelåsen for å laste opp bilder.") if self._online else
+                   tr("Velg Immich øverst til venstre for å laste opp.") if self.local else tr("Koble til Immich først."))
         return False
 
     def _open_album(self) -> tuple[str, str] | None:
@@ -2253,13 +2255,13 @@ class Window(QMainWindow):
     def import_files(self) -> None:
         if self._may_upload():
             kinds = " ".join("*" + x for x in sorted(PICKED))
-            files, _kind = QFileDialog.getOpenFileNames(self, "Velg bildene du vil laste opp", "",
-                                                        f"Bilder og videoer ({kinds});;Alle filer (*)")
+            files, _kind = QFileDialog.getOpenFileNames(self, tr("Velg bildene du vil laste opp"), "",
+                                                        tr("Bilder og videoer ({kinds});;Alle filer (*)", kinds=kinds))
             self.send_files(files, self._open_album())
 
     def import_folder(self) -> None:
         if self._may_upload():
-            folder = QFileDialog.getExistingDirectory(self, "Velg mappen du vil laste opp fra")
+            folder = QFileDialog.getExistingDirectory(self, tr("Velg mappen du vil laste opp fra"))
             self.send_files([folder] if folder else [], self._open_album())
 
     def paste(self) -> None:
@@ -2282,14 +2284,15 @@ class Window(QMainWindow):
             if c is not self.client or not self._may_upload():
                 return
             if not files:
-                return self.toast("Fant ingen bilder eller videoer som Immich støtter.")
-            count = "1 fil" if len(files) == 1 else f"{number(len(files))} filer"
-            where = f"og legges i albumet «{album[1]}»" if album else ""
-            if folder and not ask(self, f"Laste opp {count}?", f"De lastes opp til Immich {where}".rstrip() + ". Filene på "
-                                  "PC-en blir ikke endret, og bilder som finnes fra før lastes ikke opp på nytt.", "Last opp"):
+                return self.toast(tr("Fant ingen bilder eller videoer som Immich støtter."))
+            count = many(len(files), "Laste opp 1 fil?", "Laste opp {n} filer?")
+            where = (tr("De lastes opp til Immich og legges i albumet «{album}».", album=album[1]) if album
+                     else tr("De lastes opp til Immich."))
+            if folder and not ask(self, count, where + " " + tr(
+                                  "Filene på PC-en blir ikke endret, og bilder som finnes fra før lastes ikke opp på nytt."), tr("Last opp")):
                 return
             if not folder and len(files) < len(set(paths)):
-                self.toast(f"{len(set(paths)) - len(files)} av filene er ikke bilder eller videoer som Immich støtter.")
+                self.toast(tr("{files} av filene er ikke bilder eller videoer som Immich støtter.", files=len(set(paths)) - len(files)))
             self.uploads.add(c, files, album)
         self.tasks.run(find, found, self._failed)
 
@@ -2317,8 +2320,8 @@ class Window(QMainWindow):
         e.setDropAction(Qt.DropAction.CopyAction)       # never "move": Utforsker would delete the files
         e.accept()
         album = self._album_at(e.position().toPoint())
-        self._drop.setText("Skrivebeskyttet. Klikk på hengelåsen først" if self.conf["read_only"] else
-                           f"Slipp for å legge bildene i «{album[1]}»" if album else "Slipp for å laste opp til Immich")
+        self._drop.setText(tr("Skrivebeskyttet. Klikk på hengelåsen først") if self.conf["read_only"] else
+                           tr("Slipp for å legge bildene i «{album}»", album=album[1]) if album else tr("Slipp for å laste opp til Immich"))
         self._drop.setGeometry(self.width() // 2 - 260, self.height() // 2 - 70, 520, 140)
         self._drop.show()
         self._drop.raise_()
@@ -2391,7 +2394,7 @@ class Window(QMainWindow):
 
     def _tighten(self, level: int) -> None:
         self._tight = level
-        for b, text in ((self.b_show, "&Lysbilder"), (self.b_newest, "Til &nyeste"), (self.b_all, "&Velg alle")):
+        for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle"))):
             if bool(b.text()) != (level < 1):
                 b.shorten("" if level else text)
         self.view_count.setVisible(level < 2)
@@ -2426,7 +2429,7 @@ class Window(QMainWindow):
 
     def _show_uploaded(self, ident: str, name: str) -> None:
         if self.local:
-            return self.toast("Velg Immich øverst til venstre for å se bildet.")
+            return self.toast(tr("Velg Immich øverst til venstre for å se bildet."))
         c, asset = self.client, None
         if self.pages.currentWidget() is self.viewer:
             if not self.viewer.may_close(lambda: self._show_uploaded(ident, name)):
@@ -2440,7 +2443,7 @@ class Window(QMainWindow):
         self._visit(name, lambda: one_view(c, name, ident), asset, shown)
 
     def _failed(self, exc: Exception) -> None:
-        text = "Skrivebeskyttet: ingenting ble endret." if isinstance(exc, ReadOnlyError) else f"Noe gikk galt: {explain(exc)}"
+        text = tr("Skrivebeskyttet: ingenting ble endret.") if isinstance(exc, ReadOnlyError) else tr("Noe gikk galt: {why}", why=explain(exc))
         self.toast(text)
 
     def showEvent(self, e) -> None:
@@ -2456,17 +2459,17 @@ class Window(QMainWindow):
         asked, self._quit_asked = self._quit_asked, False
         e.ignore()
         if self.uploads.left and not asked and not ask(
-                self, "Avslutte opplastingen?", ("1 fil er" if self.uploads.left == 1 else f"{number(self.uploads.left)} filer er")
-                + " ikke lastet opp ennå.", "Avslutt"):
+                self, tr("Avslutte opplastingen?"), many(
+                    self.uploads.left, "1 fil er ikke lastet opp ennå.", "{n} filer er ikke lastet opp ennå."), tr("Avslutt")):
             return
         if self.pages.currentWidget() is self.viewer and not self.viewer.may_close(self._close_again):
             return
         if self.viewer.busy(self._close_again):
-            return self.toast("Lagrer endringene. Appen lukkes når det er gjort.")
+            return self.toast(tr("Lagrer endringene. Appen lukkes når det er gjort."))
         self.finder.stop(wait=2)
         self.counting.stop(wait=2)
         if self.duplicates.busy(self._close_again):
-            return self.toast("Rydder duplikater. Appen lukkes når det er gjort.")
+            return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
         place = self.viewer.full.before if self.viewer.full.on else self.saveGeometry()
         self.conf["window"] = bytes(place.toBase64()).decode()

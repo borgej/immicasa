@@ -12,28 +12,28 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractScrollArea, QDialog, QH
 
 from shiboken6 import isValid
 
+from core import language
+from core.language import many, tr, number
 from core import config
 from core.api import ReadOnlyError
-from core.library import file_size, number
+from core.library import file_size
 from core.duplicates import CHECK, SERIES, SURE, VIDEO, Copy, Group, from_immich, make_group
 from core.problems import explain
 from ui import glass, prefs, render
 from ui.dialogs import ask
 from ui.glass import SHADOW, Glass, Over
 from ui.glide import Glide
-from ui.theme import BODY, CAPTION, Button, Choice, font, paint_icon, theme
+from ui.theme import BODY, CAPTION, Button, Choice, ShortLabel, font, paint_icon, theme
 from ui.tiles import Tiles
 
 CELL, PICTURE, TEXT, PAD, TOP = config.DUP_CELL, config.DUP_PICTURE, 64, 12, 34
-KINDS = ((None, "Alle"), (SURE, "Sikre"), (CHECK, "Se over"), (VIDEO, "Video"), (SERIES, "Trolig ulike"))
-KEYS = "Enter rydder, piltastene flytter, 1–9 velger, B beholder alle, og mellomrom sammenligner"
-
-
-def count(n: int, one: str, many: str) -> str:
-    return f"{number(n)} {one if n == 1 else many}"
+KINDS = ((None, tr("Alle")), (SURE, tr("Sikre")), (CHECK, tr("Se over")), (VIDEO, tr("Video")), (SERIES, tr("Trolig ulike")))
+KEYS = tr("Enter rydder, piltastene flytter, 1–9 velger, B beholder alle, og mellomrom sammenligner")
 
 
 def moment(taken: str) -> str:
+    if language.english:
+        return f"{taken[:10]} {taken[11:19]}"
     return f"{taken[8:10]}.{taken[5:7]}.{taken[:4]} kl. {taken[11:19]}"
 
 
@@ -41,7 +41,7 @@ def badge(p: QPainter, at: QPointF, kept: bool) -> None:
     """In words as well as in colour."""
     t = theme()
     p.setFont(font(CAPTION, strong=True))
-    text = "Behold" if kept else "Papirkurv"
+    text = tr("Behold") if kept else tr("Papirkurv")
     r = QRectF(at.x(), at.y(), p.fontMetrics().horizontalAdvance(text) + 30, 22)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(t.accent if kept else QColor(0, 0, 0, 170))
@@ -74,7 +74,7 @@ class Wall(QAbstractScrollArea):
         self.viewport().setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setAccessibleName("Duplikater")
+        self.setAccessibleName(tr("Duplikater"))
         self.setFrameShape(QAbstractScrollArea.Shape.NoFrame)
         self.glide = Glide(self)
         self._tiles, self._small = Tiles(), glass.Small()
@@ -229,7 +229,7 @@ class Wall(QAbstractScrollArea):
         everyone = not g.trash
         p.setPen(t.accent)
         p.drawText(link, Qt.AlignmentFlag.AlignCenter,
-                   "Behold beste" if everyone else "Behold begge" if len(g.copies) == 2 else "Behold alle")
+                   tr("Behold beste") if everyone else tr("Behold begge") if len(g.copies) == 2 else tr("Behold alle"))
         paint_icon(p, "zoom_in", QRectF(self._glass(i)).adjusted(5, 5, -5, -5), t.text)
         for c, box in self._cells(i):
             if box.bottom() + TEXT > 0 and box.top() < self.viewport().height():
@@ -289,8 +289,8 @@ class Wall(QAbstractScrollArea):
         elif what == "compare":
             self.compare.emit(i)
         elif what is not None:
-            many = e.modifiers() & Qt.KeyboardModifier.ControlModifier
-            g.toggle(what.asset.id) if many else g.keep_only(what.asset.id)
+            several = e.modifiers() & Qt.KeyboardModifier.ControlModifier
+            g.toggle(what.asset.id) if several else g.keep_only(what.asset.id)
         self.touched()
 
     def touched(self) -> None:
@@ -302,10 +302,10 @@ class Wall(QAbstractScrollArea):
         if over != self._over:
             self._over = over
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if over else Qt.CursorShape.ArrowCursor)
-            tip = {"compare": "Sammenlign i stor visning (mellomrom)", "all": "Behold alle, eller bare de beste (B)"}.get(
+            tip = {"compare": tr("Sammenlign i stor visning (mellomrom)"), "all": tr("Behold alle, eller bare de beste (B)")}.get(
                 what if isinstance(what, str) else "")
             if isinstance(what, Copy):
-                tip = f"{what.name}\nKlikk for å beholde bare dette. Ctrl+klikk for å beholde flere"
+                tip = tr("{name}\nKlikk for å beholde bare dette. Ctrl+klikk for å beholde flere", name=what.name)
             QToolTip.showText(e.globalPosition().toPoint(), tip or "", self.viewport())
             self.viewport().update()
 
@@ -383,7 +383,7 @@ class Compare(QDialog):
 
     def __init__(self, page: "DuplicatesPage", index: int):
         super().__init__(page.window())
-        self.setWindowTitle("Sammenlign")
+        self.setWindowTitle(tr("Sammenlign"))
         self.resize(page.window().size() * 0.95)
         self.page, self.group, self.part = page, page.wall.groups[index], 0
         self.pictures: dict[str, QImage] = {}
@@ -441,7 +441,7 @@ class Compare(QDialog):
             else:
                 at = area
                 p.setPen(t.muted)
-                p.drawText(area, Qt.AlignmentFlag.AlignCenter, self.problems.get(c.asset.id, "Laster …"))
+                p.drawText(area, Qt.AlignmentFlag.AlignCenter, self.problems.get(c.asset.id, tr("Laster …")))
             p.setPen(QPen(t.accent if kept else t.line, 4 if kept else 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(at)
@@ -455,16 +455,16 @@ class Compare(QDialog):
             p.drawText(words.translated(0, 20), Qt.AlignmentFlag.AlignCenter, p.fontMetrics().elidedText(
                 f"{c.name}, {moment(c.asset.taken)}", Qt.TextElideMode.ElideMiddle, int(r.width())))
         p.drawText(QRectF(0, self.height() - 32, self.width(), 24), Qt.AlignmentFlag.AlignCenter,
-                   (f"Viser {len(self.copies)} av {len(g.copies)}. " if len(g.copies) > config.DUP_COMPARE else "") +
-                   "Klikk bildet du vil beholde. B beholder alle, piltastene går videre, og Esc lukker")
+                   (tr("Viser {shown} av {total}. ", shown=len(self.copies), total=len(g.copies)) if len(g.copies) > config.DUP_COMPARE else "") +
+                   tr("Klikk bildet du vil beholde. B beholder alle, piltastene går videre, og Esc lukker"))
 
     def mousePressEvent(self, e) -> None:
         if self.index < 0:
             return self.reject()
         for c, r in self._boxes():
             if r.contains(e.position()):
-                many = e.modifiers() & Qt.KeyboardModifier.ControlModifier
-                self.group.toggle(c.asset.id) if many else self.group.keep_only(c.asset.id)
+                several = e.modifiers() & Qt.KeyboardModifier.ControlModifier
+                self.group.toggle(c.asset.id) if several else self.group.keep_only(c.asset.id)
                 self.page.wall.touched()
                 self.update()
 
@@ -510,19 +510,19 @@ class DuplicatesPage(QWidget):
         self._done = self._total = 0
         self._then = None
 
-        title = QLabel("Duplikater")
+        title = QLabel(tr("Duplikater"))
         title.setProperty("title", True)
-        self.count = QLabel("")
+        self.count = ShortLabel()
         self.count.setProperty("muted", True)
         self.count.setContentsMargins(0, 7, 0, 0)
         self.kind = Choice()
         for _kind, label in KINDS:
             self.kind.addItem(label)
         self.kind.setMinimumWidth(150)
-        self.kind.setAccessibleName("Vis")
+        self.kind.setAccessibleName(tr("Vis"))
         self.kind.currentIndexChanged.connect(lambda _i: self._arrange(top=True))
-        self.b_all = Button("check", "R&ydd alle …", "Behold det beste i alle gruppene i listen", self.clear_all, "plain")
-        self.b_fetch = Button("reset", tip="Hent listen på nytt", slot=self.fetch)
+        self.b_all = Button("check", tr("R&ydd alle …"), tr("Behold det beste i alle gruppene i listen"), self.clear_all, "plain")
+        self.b_fetch = Button("reset", tip=tr("Hent listen på nytt"), slot=self.fetch)
         head = QHBoxLayout()
         head.setContentsMargins(*(SHADOW + n for n in (20, 5, 8, 5)))      # the last one is a bare icon with air of its own
         head.addStrut(config.HEAD)
@@ -537,14 +537,14 @@ class DuplicatesPage(QWidget):
         self.wall.compare.connect(self._compare)
         self.wall.enter.connect(self.clear_screen)
         self._offered: set[int] = set()         # the groups the button is about
-        self.status = QLabel("")
+        self.status = ShortLabel()
         self.status.setProperty("muted", True)
         self.bar = QProgressBar(textVisible=False)
         self.bar.setFixedSize(160, 4)
-        self.bar.setAccessibleName("Fremdrift")
-        self.b_stop = Button("stop", "St&opp", "Resten blir stående i listen", self.stop, "plain")
-        self.b_undo = Button("undo", "An&gre", "Hent tilbake det siste du ryddet (Ctrl+Z)", self.undo, "plain")
-        self.b_clear = Button("check", "&Rydd", "Behold de merkede og flytt resten til papirkurven (Enter)", self.clear_screen,
+        self.bar.setAccessibleName(tr("Fremdrift"))
+        self.b_stop = Button("stop", tr("St&opp"), tr("Resten blir stående i listen"), self.stop, "plain")
+        self.b_undo = Button("undo", tr("An&gre"), tr("Hent tilbake det siste du ryddet (Ctrl+Z)"), self.undo, "plain")
+        self.b_clear = Button("check", tr("&Rydd"), tr("Behold de merkede og flytt resten til papirkurven (Enter)"), self.clear_screen,
                               "primary")
         foot = QHBoxLayout()
         foot.setContentsMargins(*(SHADOW + n for n in (20, 8, 10, 8)))
@@ -590,7 +590,7 @@ class DuplicatesPage(QWidget):
             return
         self._turn += 1
         turn, c, self._loaded, self.groups = self._turn, self.client, True, []
-        self._arrange("Henter duplikatene Immich har funnet …", top=True)
+        self._arrange(tr("Henter duplikatene Immich har funnet …"), top=True)
         self.b_fetch.setEnabled(False)
 
         def done(groups):
@@ -601,7 +601,7 @@ class DuplicatesPage(QWidget):
         def failed(exc):
             if turn == self._turn:
                 self._loaded = False
-                self._arrange(f"Kunne ikke hente duplikatene: {explain(exc)}")
+                self._arrange(tr("Kunne ikke hente duplikatene: {why}", why=explain(exc)))
         self.tasks.run(lambda: from_immich(c.duplicates()), done, failed)
 
     def _arrange(self, message: str = "", top: bool = False) -> None:
@@ -611,12 +611,12 @@ class DuplicatesPage(QWidget):
         shown = [g for g in self.groups if kind in (None, g.kind)]
         if top:
             self.wall.current = 0
-        self.wall.show_groups(shown, message or ("Ingen duplikater igjen her." if self._loaded else ""))
+        self.wall.show_groups(shown, message or (tr("Ingen duplikater igjen her.") if self._loaded else ""))
         if top:
             self.wall.verticalScrollBar().setValue(0)
         extra = [c for g in shown for c in g.trash]
-        free = f", kan frigjøre {file_size(sum(c.size for c in extra))}" if extra else ""
-        self.count.setText(count(len(shown), "gruppe", "grupper") + free if shown else "")
+        free = tr(", kan frigjøre {size}", size=file_size(sum(c.size for c in extra))) if extra else ""
+        self.count.setText(many(len(shown), "1 gruppe", "{n} grupper") + free if shown else "")
         self._refresh()
 
     def _refresh(self) -> None:
@@ -625,8 +625,8 @@ class DuplicatesPage(QWidget):
             self._look.start()
         self._offered = {id(g) for g in now}
         extra = sum(len(g.trash) for g in now)
-        self.b_clear.setText((f"&Rydd {count(len(now), 'gruppe', 'grupper')}" +
-                              (f", fjern {count(extra, 'fil', 'filer')}" if extra else "")) if now else "&Rydd")
+        self.b_clear.setText((many(len(now), "&Rydd 1 gruppe", "&Rydd {n} grupper") +
+                              (many(extra, ", fjern 1 fil", ", fjern {n} filer") if extra else "")) if now else tr("&Rydd"))
         self.b_clear.setEnabled(bool(now) and not self._look.isActive())
         mixed = any(g.trash and len(g.keep) > 1 for g in now)
         self.b_all.setEnabled(bool(self.wall.groups))
@@ -637,10 +637,10 @@ class DuplicatesPage(QWidget):
         self.bar.setMaximum(self._total)
         self.bar.setValue(self._done)
         self.b_stop.setVisible(bool(self._outbox))
-        self.status.setText(f"Rydder {number(self._done)} av {number(self._total)}" if sending else
-                            f"Ryddet {count(len(self._last), 'gruppe', 'grupper')}" if self._last else
-                            "Hele gruppen må ses før den kan ryddes. Enter ruller videre" if self.wall.unseen() is not None else
-                            "Der flere beholdes, følger ikke album og stjerne med fra de som fjernes" if mixed else
+        self.status.setText(tr("Rydder {done} av {total}", done=number(self._done), total=number(self._total)) if sending else
+                            many(len(self._last), "Ryddet 1 gruppe", "Ryddet {n} grupper") if self._last else
+                            tr("Hele gruppen må ses før den kan ryddes. Enter ruller videre") if self.wall.unseen() is not None else
+                            tr("Der flere beholdes, følger ikke album og stjerne med fra de som fjernes") if mixed else
                             KEYS if self.wall.groups else "")
 
     def _compare(self, index: int) -> None:
@@ -670,7 +670,7 @@ class DuplicatesPage(QWidget):
     def _may(self) -> bool:
         if self.client and not self.client.read_only:
             return True
-        self.notice.emit("Skrivebeskyttet: klikk på hengelåsen for å rydde duplikater.")
+        self.notice.emit(tr("Skrivebeskyttet: klikk på hengelåsen for å rydde duplikater."))
         return False
 
     def _take(self, groups: list[Group]) -> None:
@@ -702,13 +702,13 @@ class DuplicatesPage(QWidget):
         if self._then or not groups or not self._may():
             return
         extra, unsure = sum(len(g.trash) for g in groups), sum(g.kind != SURE and bool(g.trash) for g in groups)
-        text = (f"{count(extra, 'fil', 'filer')} flyttes til papirkurven i Immich. Bildene som er merket «Behold», blir "
-                "igjen. Beholdes ett i gruppen, får det med seg album, stjerne og etiketter fra de andre."
-                if extra else "Ingen filer fjernes. Gruppene regnes ikke lenger som duplikater.")
+        text = (many(extra, "1 fil flyttes til papirkurven i Immich.", "{n} filer flyttes til papirkurven i Immich.") + " " +
+                tr("Bildene som er merket «Behold», blir igjen. Beholdes ett i gruppen, får det med seg album, stjerne og etiketter fra de andre.")
+                if extra else tr("Ingen filer fjernes. Gruppene regnes ikke lenger som duplikater."))
         if unsure:
-            text += (f" {count(unsure, 'gruppe', 'grupper')} er ikke sikre treff. Der kan det være ulike bilder, for "
-                     "eksempel bilder tatt rett etter hverandre.")
-        if ask(self, f"Rydde {count(len(groups), 'gruppe', 'grupper')}?", text, "Rydd alle") and turn == self._turn:
+            text += " " + many(unsure, "1 gruppe er ikke et sikkert treff.", "{n} grupper er ikke sikre treff.")
+            text += " " + tr("Der kan det være ulike bilder, for eksempel bilder tatt rett etter hverandre.")
+        if ask(self, many(len(groups), "Rydde 1 gruppe?", "Rydde {n} grupper?"), text, tr("Rydd alle")) and turn == self._turn:
             self._commit()
             self._outbox.extend(groups)
             self._total += len(groups)
@@ -749,7 +749,7 @@ class DuplicatesPage(QWidget):
 
         def work():
             if not c.features().get("trash"):   # Immich would delete them for good
-                raise ValueError("Papirkurven er slått av i Immich, så filene ville blitt slettet for godt.")
+                raise ValueError(tr("Papirkurven er slått av i Immich, så filene ville blitt slettet for godt."))
             # Immich would trash the last copy without a word if the one to keep has been deleted since.
             live = {g.id: g for g in from_immich(c.duplicates())}
             same = [g for g in batch if g.id in live and
@@ -771,12 +771,13 @@ class DuplicatesPage(QWidget):
             self.trashed.emit({x.asset.id for g in cleared for x in g.trash})
             words = []
             if refused:
-                words.append(f"Immich tok ikke imot {count(len(refused), 'gruppe', 'grupper')}. De står fortsatt i listen.")
+                words.append(many(len(refused), "Immich tok ikke imot 1 gruppe. Den står fortsatt i listen.",
+                                  "Immich tok ikke imot {n} grupper. De står fortsatt i listen."))
             if changed:
-                words.append(f"{count(len(changed), 'gruppe', 'grupper')} er endret i Immich og må ses på igjen.")
+                words.append(many(len(changed), "1 gruppe er endret i Immich og må ses på igjen.", "{n} grupper er endret i Immich og må ses på igjen."))
             if missing:
-                words.append(f"{count(missing, 'gruppe', 'grupper')} finnes ikke lenger i Immich, så valget ditt ble "
-                             "ikke brukt der.")
+                words.append(many(missing, "1 gruppe finnes ikke lenger i Immich, så valget ditt ble ikke brukt der.",
+                                  "{n} grupper finnes ikke lenger i Immich, så valget ditt ble ikke brukt der."))
             if refused or changed:
                 self._then = None
                 self._put_back(refused + changed)
@@ -792,8 +793,8 @@ class DuplicatesPage(QWidget):
             self._outbox.clear()
             self._then = None
             self._put_back(back)
-            self.notice.emit("Skrivebeskyttet: resten ble ikke ryddet." if isinstance(exc, ReadOnlyError) else
-                             f"Ikke ryddet: {explain(exc)}")
+            self.notice.emit(tr("Skrivebeskyttet: resten ble ikke ryddet.") if isinstance(exc, ReadOnlyError) else
+                             tr("Ikke ryddet: {why}", why=explain(exc)))
             self._next()
         self.tasks.run(work, done, failed)
         self._refresh()

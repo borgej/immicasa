@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QToolTip, QWidget
 
+from core.language import tr
 from core.library import SIZE, Section, is_month, pictures
 from ui.theme import CAPTION, font, theme
 
@@ -28,7 +29,7 @@ class Timeline(QWidget):
         self.setFixedWidth(WIDTH)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName("Tidslinje")
+        self.setAccessibleName(tr("Tidslinje"))
         self.sections: list[Section] = []
         self.current: Section | None = None
         self._hover = -1

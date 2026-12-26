@@ -10,13 +10,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
+from core.language import many, tr, number
 from core import config
 from core.api import NoAnswer
 from core.edits import Edits, original_size
-from core.library import Asset, number, pictures
+from core.library import Asset, pictures
 from core.problems import explain
 from core.rename import Folders, Wish, plan, problem
 from core.tone import Tone
@@ -26,9 +27,9 @@ from ui.dialogs import buttons
 from ui.effects import EFFECTS
 from ui.theme import Button, Check, Choice, Slider, font, theme
 
-AUTOS = (("Ingen endring", "", "close"), ("Forbedre", "lucky", "enhance"), ("Autokontrast", "contrast", "contrast"),
-         ("Autofarge", "colour", "colour"))
-TURNS = {0: "Ingen", 90: "90° mot høyre", 180: "Opp ned", 270: "90° mot venstre"}
+AUTOS = ((tr("Ingen endring"), "", "close"), (tr("Forbedre"), "lucky", "enhance"), (tr("Autokontrast"), "contrast", "contrast"),
+         (tr("Autofarge"), "colour", "colour"))
+TURNS = {0: tr("Ingen"), 90: tr("90° mot høyre"), 180: tr("Opp ned"), 270: tr("90° mot venstre")}
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,7 @@ def carry_out(client, assets: list[Asset], recipe: Recipe, progress, cancel) -> 
             return None
         info, before, size = _state(client, asset, names)
         if not all(size) and (kept_there or before):
-            raise ValueError("Immich vet ikke hvor stort bildet er ennå. Prøv igjen senere.")
+            raise ValueError(tr("Immich vet ikke hvor stort bildet er ennå. Prøv igjen senere."))
         edits = Edits.from_api(before, *size).turned(recipe.angle)
         if kept_there:
             client.set_edits(asset.id, edits.to_api(*size))
@@ -163,7 +164,7 @@ def take_back(client, before: list[Turn], progress, cancel) -> Result:
 
 
 def day_of(asset: Asset) -> str:
-    return f"Bildet fra {asset.taken[:16].replace('T', ' ')}"
+    return tr("Bildet fra {when}", when=asset.taken[:16].replace('T', ' '))
 
 
 def high(count: int) -> int:
@@ -186,7 +187,7 @@ class Samples(QWidget):
         self.after: list[QPixmap | None] = [None] * count
         self.side = config.SAMPLE_SIDE
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.setAccessibleName("Prøve på noen av bildene, før og etter")
+        self.setAccessibleName(tr("Prøve på noen av bildene, før og etter"))
 
     def sizeHint(self) -> QSize:
         side, gap = self.side, config.SAMPLE_GAP
@@ -195,7 +196,7 @@ class Samples(QWidget):
     def paintEvent(self, _e) -> None:
         p, t, side, gap = QPainter(self), theme(), self.side, config.SAMPLE_GAP
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        for row, (word, pictures) in enumerate((("Før", self.before), ("Etter", self.after))):
+        for row, (word, pictures) in enumerate(((tr("Før"), self.before), (tr("Etter"), self.after))):
             y = row * (side + gap)
             p.setPen(t.muted)
             p.drawText(QRectF(0, y, config.BATCH_WORDS, side), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, word)
@@ -220,15 +221,15 @@ class BatchDialog(Dialog):
         self._carried = carried
         videos, n = len(assets) - len(self.pictures), len(self.pictures)
         what = pictures(n)
-        self.setWindowTitle(f"Rediger {what}")
-        title = QLabel(f"Rediger {what}")
+        self.setWindowTitle(tr("Rediger {what}", what=what))
+        title = QLabel(tr("Rediger {what}", what=what))
         title.setProperty("title", True)
         chosen = spread(self.pictures, config.SAMPLES)
         self.samples = Samples(len(chosen))
         self._raw: list[QImage | None] = [None] * len(chosen)
 
-        self.b_left = Button("turn_left", tip="Roter mot venstre", slot=lambda: self._turn(-90))
-        self.b_right = Button("turn", tip="Roter mot høyre", slot=lambda: self._turn(90))
+        self.b_left = Button("turn_left", tip=tr("Roter mot venstre"), slot=lambda: self._turn(-90))
+        self.b_right = Button("turn", tip=tr("Roter mot høyre"), slot=lambda: self._turn(90))
         self.angle = QLabel(TURNS[0])
         self.angle.setProperty("muted", True)
         self.auto = Choice()
@@ -236,7 +237,7 @@ class BatchDialog(Dialog):
             self.auto.addItem(label, kind)
         self.auto.set_glyphs(*(glyph for _l, _k, glyph in AUTOS))
         self.look = Choice()
-        self.look.addItem("Ingen effekt", "")
+        self.look.addItem(tr("Ingen effekt"), "")
         for kind, (label, _draw) in EFFECTS.items():
             self.look.addItem(label, kind)
         self.look.set_glyphs("close", *["brush"] * len(EFFECTS))
@@ -249,15 +250,15 @@ class BatchDialog(Dialog):
         self.use = Check("")
         if carried:
             name = self.use.fontMetrics().elidedText(carried[0], Qt.TextElideMode.ElideMiddle, config.CARRIED_WIDTH)
-            self.use.setText(f"&Bruk redigeringen kopiert fra «{name.replace('&', '&&')}»")
+            self.use.setText(tr("&Bruk redigeringen kopiert fra «{name}»", name=name.replace('&', '&&')))
             self.use.setToolTip(carried[0])
         self.use.setVisible(bool(carried))
         self.note = QLabel("", wordWrap=True)
         self.note.setProperty("muted", True)
         self.note.setMinimumHeight(high(2))                    # so that nothing jumps
         self.note.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self._skipped = f"{'1 video' if videos == 1 else f'{number(videos)} videoer'} hoppes over." if videos else ""
-        self.ok, row = buttons(self, "&Lagre")
+        self._skipped = many(videos, "1 video hoppes over.", "{n} videoer hoppes over.") if videos else ""
+        self.ok, row = buttons(self, tr("&Lagre"))
 
         form = QGridLayout()
         form.setHorizontalSpacing(0)
@@ -272,8 +273,8 @@ class BatchDialog(Dialog):
         much = QHBoxLayout()
         much.addWidget(self.strength, 1)
         much.addWidget(self.percent)
-        for n, (label, part, buddy) in enumerate((("Roter", turn, None), ("L&ys og farge", self.auto, self.auto),
-                                                  ("&Effekt", self.look, self.look), ("&Styrke", much, self.strength))):
+        for n, (label, part, buddy) in enumerate(((tr("Roter"), turn, None), (tr("L&ys og farge"), self.auto, self.auto),
+                                                  (tr("&Effekt"), self.look, self.look), (tr("&Styrke"), much, self.strength))):
             words = QLabel(label)
             if buddy:                           # not the turning: Alt and a letter would turn at once
                 words.setBuddy(buddy)
@@ -365,17 +366,18 @@ class BatchDialog(Dialog):
         self.percent.setText(str(self.strength.value()) if look else "")
         self.angle.setText(TURNS[self.recipe.angle])
         for b in (self.b_left, self.b_right):
-            b.setAccessibleDescription(f"Valgt nå: {TURNS[self.recipe.angle]}")
+            b.setAccessibleDescription(tr("Valgt nå: {angle}", angle=TURNS[self.recipe.angle]))
         something, n = self.recipe != Recipe(), len(self.pictures)
         if not something:
-            text, action = f"Velg det som skal endres på {'bildet' if n == 1 else 'alle bildene'}.", "&Lagre"
+            text, action = many(n, "Velg det som skal endres på bildet.", "Velg det som skal endres på alle bildene."), tr("&Lagre")
         elif on_the_picture(self.client, self.recipe):
-            text = f"Roteringen lagres på {'bildet' if n == 1 else 'bildene'} i Immich. Originalfilen endres ikke, og du kan angre."
-            action = "&Lagre roteringen"
+            text = many(n, "Roteringen lagres på bildet i Immich. Originalfilen endres ikke, og du kan angre.",
+                        "Roteringen lagres på bildene i Immich. Originalfilen endres ikke, og du kan angre.")
+            action = tr("&Lagre roteringen")
         else:
-            place = "i samme mappe" if self.client.is_local else "i Immich"
-            text = f"Lagres som {'en ny kopi' if n == 1 else f'{number(n)} nye kopier'} {place}. {'Originalen' if n == 1 else 'Originalene'} er urørt."
-            action = "&Lagre kopien" if n == 1 else f"&Lagre {number(n)} kopier"
+            place = tr("i samme mappe") if self.client.is_local else tr("i Immich")
+            text = many(n, "Lagres som en ny kopi {place}. Originalen er urørt.", "Lagres som {n} nye kopier {place}. Originalene er urørt.", place=place)
+            action = many(n, "&Lagre kopien", "&Lagre {n} kopier")
         self.note.setText(" ".join(x for x in (text, self._skipped) if x))
         self.ok.setText(action)
         self.ok.setEnabled(something and n > 0)
@@ -398,17 +400,17 @@ class RenameDialog(Dialog):
         self.files, self.wish = files, Wish()
         self._folders = folders or Folders([p for p, _taken in files])
         one = len(files) == 1
-        self.setWindowTitle("Gi nytt navn")
-        title = QLabel("Gi nytt navn" if one else f"Gi {number(len(files))} filer nytt navn")
+        self.setWindowTitle(tr("Gi nytt navn"))
+        title = QLabel(many(1 if one else len(files), "Gi nytt navn", "Gi {n} filer nytt navn"))
         title.setProperty("title", True)
-        self.name = QLineEdit(Path(files[0][0]).stem if one else "", placeholderText="Skriv et navn, for eksempel Sommerferie")
-        self.name.setAccessibleName("Navn")
+        self.name = QLineEdit(Path(files[0][0]).stem if one else "", placeholderText=tr("Skriv et navn, for eksempel Sommerferie"))
+        self.name.setAccessibleName(tr("Navn"))
         self.name.setMinimumWidth(config.RENAME_WIDTH)
         self.name.selectAll()
-        self.date = Check("Sett &datoen bildet ble tatt foran")
+        self.date = Check(tr("Sett &datoen bildet ble tatt foran"))
         self.first = QSpinBox(minimum=1, maximum=99_999, value=1)
         self.first.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)       # the arrow keys and the wheel do it
-        words = QLabel("Første &nummer")
+        words = QLabel(tr("Første &nummer"))
         words.setBuddy(self.first)
         words.setVisible(not one)
         self.first.setVisible(not one)
@@ -422,10 +424,10 @@ class RenameDialog(Dialog):
         self.preview.setAlignment(Qt.AlignmentFlag.AlignTop)
         lines = min(len(files), config.NAMES_SHOWN) + (len(files) > config.NAMES_SHOWN)
         self.preview.setMinimumHeight(high(lines))
-        note = "Navnet på selve filen endres. Du kan angre med Ctrl+Z."
-        self.note = QLabel(note if one else "Nummereres etter når bildene er tatt. " + note, wordWrap=True)
+        note = tr("Navnet på selve filen endres. Du kan angre med Ctrl+Z.")
+        self.note = QLabel(note if one else tr("Nummereres etter når bildene er tatt. ") + note, wordWrap=True)
         self.note.setProperty("muted", True)
-        self.ok, row = buttons(self, "&Gi nytt navn")
+        self.ok, row = buttons(self, tr("&Gi nytt navn"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(14)
@@ -450,7 +452,7 @@ class RenameDialog(Dialog):
         if wrong:
             return self.preview.setText(wrong)
         if nothing:
-            return self.preview.setText("Skriv et navn, eller velg datoen.")
+            return self.preview.setText(tr("Skriv et navn, eller velg datoen."))
         few = plan(self.files[:config.NAMES_SHOWN], self.wish, self._folders)
         if len(few) == len(self.files) and all(a == b for a, b in few):
             self.ok.setEnabled(False)           # they are called that already
@@ -458,4 +460,4 @@ class RenameDialog(Dialog):
         lines = [f"{fits.elidedText(Path(a).name, Qt.TextElideMode.ElideMiddle, config.RENAME_WIDTH // 2 - 20)}  →  "
                  f"{fits.elidedText(Path(b).name, Qt.TextElideMode.ElideMiddle, config.RENAME_WIDTH // 2 - 20)}" for a, b in few]
         more = len(self.files) - len(few)
-        self.preview.setText("\n".join(lines + ([f"og {number(more)} til"] if more else [])))
+        self.preview.setText("\n".join(lines + ([tr("og {n} til", n=number(more))] if more else [])))

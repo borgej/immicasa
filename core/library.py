@@ -11,10 +11,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import wraps
 
+from core import language
+from core.language import decimal, many, tr
 from core import colours, config
 
-MONTHS = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september",
-          "oktober", "november", "desember"]
+MONTHS = [tr("januar"), tr("februar"), tr("mars"), tr("april"), tr("mai"), tr("juni"), tr("juli"), tr("august"), tr("september"),
+          tr("oktober"), tr("november"), tr("desember")]
 
 
 @dataclass(slots=True)
@@ -62,7 +64,7 @@ class View:
 
 
 NEWEST, OLDEST, NAME, NAME_DOWN, SIZE = "newest", "oldest", "name", "name_down", "size"
-SIZES = ((100 << 20, "Over 100 MB"), (20 << 20, "20–100 MB"), (5 << 20, "5–20 MB"), (1 << 20, "1–5 MB"), (0, "Under 1 MB"))
+SIZES = ((100 << 20, tr("Over 100 MB")), (20 << 20, tr("20–100 MB")), (5 << 20, tr("5–20 MB")), (1 << 20, tr("1–5 MB")), (0, tr("Under 1 MB")))
 
 
 def is_month(bucket: str) -> bool:
@@ -242,21 +244,22 @@ def day_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> V
 
 
 def pictures(n: int) -> str:
-    return "1 bilde" if n == 1 else f"{number(n)} bilder"
-
-
-def number(n: int) -> str:
-    return f"{n:,}".replace(",", "\u00a0")
+    return many(n, "1 bilde", "{n} bilder")
 
 
 def file_size(size: int) -> str:
     if size >= 1e9:
-        return f"{size / 1e9:.1f} GB".replace(".", ",")
-    return f"{size / 1e6:.1f} MB".replace(".", ",") if size >= 1e5 else f"{max(1, round(size / 1e3))} kB"
+        return decimal(f"{size / 1e9:.1f} GB")
+    return decimal(f"{size / 1e6:.1f} MB") if size >= 1e5 else f"{max(1, round(size / 1e3))} kB"
 
 
 def day_title(day: str) -> str:
-    return f"{int(day[8:10])}. {MONTHS[int(day[5:7]) - 1]} {day[:4]}"
+    return f"{int(day[8:10])}{'' if language.english else '.'} {MONTHS[int(day[5:7]) - 1]} {day[:4]}"
+
+
+def clock(time: str) -> str:
+    """'18:30' as it is written after a date."""
+    return time if language.english else f"kl. {time}"
 
 
 def _order(client, by: str, kind: str) -> dict:
@@ -278,7 +281,7 @@ def filter_view(client, title: str, by: str = NEWEST, kind: str = "", **filters)
         assets += [asset_from_dto(d) for d in result["items"]]
         page = int(result["nextPage"]) if result.get("nextPage") else None
     if page:
-        title += f" (de {config.FILTER_LIMIT} {'nyeste' if by == NEWEST else 'første'})"
+        title += tr(" (de {n} nyeste)" if by == NEWEST else " (de {n} første)", n=config.FILTER_LIMIT)
     if by not in (NEWEST, OLDEST):
         return View(title, [Section(title, len(assets), assets=assets)] if assets else [], filters=asked)
     months: dict[str, list[Asset]] = {}
@@ -298,7 +301,7 @@ def one_view(client, title: str, asset_id: str) -> View:
 def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMIT, by: str = NEWEST, kind: str = "",
                 **filters) -> View:
     if client.is_local:                 # every hit, month by month
-        return timeline_view(client, f"Søk: {query}", by=by, kind=kind, query=query, **filters)
+        return timeline_view(client, tr("Søk: {query}", query=query), by=by, kind=kind, query=query, **filters)
     assets: list[Asset] = []
     page: int | None = 1
     while page and len(assets) < limit:
@@ -307,7 +310,7 @@ def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMI
         page = int(result["nextPage"]) if result.get("nextPage") else None
         if smart:                       # ranked by likeness: later pages are mostly noise
             break
-    title = f"Søk: {query}"
+    title = tr("Søk: {query}", query=query)
     if page and not smart:
-        title += f" (de {len(assets)} første)"
+        title += tr(" (de {n} første)", n=len(assets))
     return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=smart)

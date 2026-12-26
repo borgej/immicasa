@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from core.language import tr
 from core.config import SAME_SHAPE, SMALLER_COPY
 from core.library import Asset, asset_from_dto
 
@@ -109,16 +110,16 @@ def pictures(copies: list[Copy]) -> list[list[Copy]]:
 def judge(copies: list[Copy], found: list[list[Copy]]) -> tuple[str, str]:
     first = copies[0]
     if not all(c.asset.is_image for c in copies):
-        return VIDEO, "Bare ett stillbilde sammenlignet"
+        return VIDEO, tr("Bare ett stillbilde sammenlignet")
     if len(found) == len(copies):
-        return SERIES, ("Trolig ulike bilder" if all(_one_shape(first, c) for c in copies) else "Ulikt utsnitt")
+        return SERIES, (tr("Trolig ulike bilder") if all(_one_shape(first, c) for c in copies) else tr("Ulikt utsnitt"))
     if len(found) > 1:
-        return CHECK, f"{len(found)} ulike bilder"
+        return CHECK, tr("{found} ulike bilder", found=len(found))
     if not all(_one_time(first, c) for c in copies):
-        return CHECK, "Ulike tidspunkt"
+        return CHECK, tr("Ulike tidspunkt")
     if len({_name(c)[0] for c in copies}) > 1:
-        return CHECK, "Ulike filnavn"
-    return SURE, "Samme navn, tid og utsnitt"
+        return CHECK, tr("Ulike filnavn")
+    return SURE, tr("Samme navn, tid og utsnitt")
 
 
 def make_group(ident: str, copies: list[Copy], order: int = 0) -> Group:

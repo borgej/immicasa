@@ -11,10 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
 
+from core.language import tr, number
 from core import colours
 from core.catalog import cut_off
 from core.config import COLOUR_BATCH, COLOUR_DOTS, COLOUR_LIST, COLOUR_POINTS, COLOUR_SOLID, COLOUR_TELL_S, COLOUR_WORKERS
-from core.library import Asset, number, pictures
+from core.library import Asset, pictures
 from core.scanner import IN_CLOUD
 from ui.theme import CAPTION, Choice, Rows, font, icon, paint_icon, theme
 
@@ -178,13 +179,13 @@ class ColourChoice(Choice):
         self.counts: dict[str, int | None] = dict.fromkeys(colours.NAMES)
         self._last = ""
         self.setItemDelegate(Counted(self))
-        self.addItem("Alle farger", "")
+        self.addItem(tr("Alle farger"), "")
         for name, word in colours.NAMES.items():
             self.addItem(word.capitalize(), name)
         self.setIconSize(QSize(20, 16))
         self.restyle()
-        self.setAccessibleName("Farge")
-        self.setToolTip("Vis bare bilder med en farge (Ctrl+Shift+F)")
+        self.setAccessibleName(tr("Farge"))
+        self.setToolTip(tr("Vis bare bilder med en farge (Ctrl+Shift+F)"))
         self.activated.connect(self._activated)
         self._from_list = False
 
@@ -251,5 +252,5 @@ class ColourChoice(Choice):
             self.setItemData(i, self.itemText(i) + ("" if n is None else f": {pictures(n)}"), Qt.ItemDataRole.AccessibleTextRole)
 
     def tell_left(self, left: int) -> None:
-        self.setItemData(0, f"{number(left)} igjen" if left else "", BESIDE)
-        self.setItemData(0, "Ser etter farger i bildene. Dette gjøres bare én gang." if left else None, Qt.ItemDataRole.ToolTipRole)
+        self.setItemData(0, tr("{left} igjen", left=number(left)) if left else "", BESIDE)
+        self.setItemData(0, tr("Ser etter farger i bildene. Dette gjøres bare én gang.") if left else None, Qt.ItemDataRole.ToolTipRole)

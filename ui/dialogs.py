@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QStyledItemDelegate, QVBoxLayout)
 
+from core.language import many, tr
 from core.config import FACE, LABELS_SHOWN
 from core.labels import rank, settle
 from core.people import key, tidy
@@ -33,18 +34,20 @@ def ask(parent, title: str, text: str, action: str) -> bool:
     """A question whose buttons say what they do. The letter of the first one is never that of «Avbryt»."""
     box = Message(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
     box.setInformativeText(text)
-    letter = next(i for i, x in enumerate(action) if x.isalpha() and x not in "Aa")
+    no = tr("&Avbryt")
+    taken = no[no.index("&") + 1].casefold()
+    letter = next(i for i, x in enumerate(action) if x.isalpha() and x.casefold() != taken)
     yes = box.addButton(f"{action[:letter]}&{action[letter:]}", QMessageBox.ButtonRole.AcceptRole)
     yes.setProperty("kind", "primary")
     yes.style().polish(yes)                     # it already has the look of an ordinary button
-    box.setDefaultButton(box.addButton("&Avbryt", QMessageBox.ButtonRole.RejectRole))
+    box.setDefaultButton(box.addButton(no, QMessageBox.ButtonRole.RejectRole))
     box.exec()
     box.deleteLater()
     return box.clickedButton() is yes
 
 
 def buttons(dialog: Dialog, ok: str) -> tuple[QPushButton, QHBoxLayout]:
-    yes, no, row = QPushButton(ok, autoDefault=False), QPushButton("&Avbryt"), QHBoxLayout()    # Enter on "Avbryt" cancels
+    yes, no, row = QPushButton(ok, autoDefault=False), QPushButton(tr("&Avbryt")), QHBoxLayout()    # Enter on "Avbryt" cancels
     yes.setProperty("kind", "primary")
     yes.setDefault(True)
     yes.clicked.connect(dialog.accept)
@@ -119,12 +122,12 @@ class PersonDialog(Dialog):
         super().__init__(parent)
         self.thumbs = thumbs
         self.choice: tuple[str | None, str] | None = None
-        self.setWindowTitle("Hvem er dette?")
+        self.setWindowTitle(tr("Hvem er dette?"))
         self.resize(380, 520)
-        self.name = QLineEdit(placeholderText="Søk, eller skriv et nytt navn", clearButtonEnabled=True)
-        self.name.setAccessibleName("Navn")
+        self.name = QLineEdit(placeholderText=tr("Søk, eller skriv et nytt navn"), clearButtonEnabled=True)
+        self.name.setAccessibleName(tr("Navn"))
         self.list = QListWidget()
-        self.list.setAccessibleName("Personer")
+        self.list.setAccessibleName(tr("Personer"))
         Glide(self.list)
         self.list.setIconSize(QSize(FACE + GAP, FACE))
         for p in people:
@@ -132,10 +135,10 @@ class PersonDialog(Dialog):
         self.new = QListWidgetItem("", self.list)       # last: those who exist come first
         for i in range(self.list.count()):
             self.list.item(i).setSizeHint(QSize(0, FACE + 12))
-        self.ok = QPushButton("&Velg", default=True)
+        self.ok = QPushButton(tr("&Velg"), default=True)
         self.ok.setProperty("kind", "primary")
         self.ok.clicked.connect(self._accept)
-        cancel = QPushButton("&Avbryt")
+        cancel = QPushButton(tr("&Avbryt"))
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -145,7 +148,7 @@ class PersonDialog(Dialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(12)
-        title = QLabel("Hvem er dette?")
+        title = QLabel(tr("Hvem er dette?"))
         title.setProperty("title", True)
         for w in (title, self.name, self.list):
             lay.addWidget(w)
@@ -194,7 +197,7 @@ class PersonDialog(Dialog):
             if fits is not None and (best is None or fits < best):
                 best, first = fits, item
             exact = exact or same
-        self.new.setText(f"Ny person: {text}")
+        self.new.setText(tr("Ny person: {name}", name=text))
         self.new.setHidden(not text or exact)
         # Without text nothing is chosen, so that Enter cannot name someone by accident.
         self.list.setCurrentItem((first or self.new) if text else None)
@@ -202,7 +205,7 @@ class PersonDialog(Dialog):
 
     def _choice_changed(self) -> None:
         self.ok.setEnabled(self._picked() is not None)
-        self.ok.setText("&Lag ny person" if self.list.currentItem() is self.new else "&Velg")
+        self.ok.setText(tr("&Lag ny person") if self.list.currentItem() is self.new else tr("&Velg"))
 
     def _picked(self) -> tuple[str | None, str] | None:
         item = self.list.currentItem()
@@ -240,7 +243,7 @@ def tick(state: Qt.CheckState) -> QIcon:
     return out
 
 
-ON = {Qt.CheckState.Checked: "på", Qt.CheckState.PartiallyChecked: "på noen av bildene", Qt.CheckState.Unchecked: "ikke på"}
+ON = {Qt.CheckState.Checked: tr("på"), Qt.CheckState.PartiallyChecked: tr("på noen av bildene"), Qt.CheckState.Unchecked: tr("ikke på")}
 
 
 class LabelDialog(Dialog):
@@ -254,15 +257,15 @@ class LabelDialog(Dialog):
         self.had: dict[str, int] = {}
         self.state: dict[str, bool] = {}        # what the user has said here
         self.add, self.remove = [], []
-        what = "bildet" if count == 1 else f"{count} bilder"
-        self.setWindowTitle(f"Etiketter på {what}")
+        words = many(count, "Etiketter på bildet", "Etiketter på {n} bilder")
+        self.setWindowTitle(words)
         self.resize(400, 540)
-        title = QLabel(f"Etiketter på {what}")
+        title = QLabel(words)
         title.setProperty("title", True)
-        self.name = QLineEdit(placeholderText="Skriv noen bokstaver og trykk Enter", clearButtonEnabled=True)
-        self.name.setAccessibleName("Etikett")
+        self.name = QLineEdit(placeholderText=tr("Skriv noen bokstaver og trykk Enter"), clearButtonEnabled=True)
+        self.name.setAccessibleName(tr("Etikett"))
         self.list = QListWidget()
-        self.list.setAccessibleName("Etiketter")
+        self.list.setAccessibleName(tr("Etiketter"))
         Glide(self.list)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -270,13 +273,13 @@ class LabelDialog(Dialog):
         self.list.setIconSize(QSize(18 + GAP, 18))
         self.ticks = {state: tick(state) for state in ON}
         self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)        # the arrow keys reach it from the text field
-        self.note = note or "Skråstrek gir nivåer: Ferie/Italia"
+        self.note = note or tr("Skråstrek gir nivåer: Ferie/Italia")
         self.hint = QLabel(self.note, wordWrap=True)
         self.hint.setProperty("muted", True)
-        self.ok = QPushButton("&Lagre", autoDefault=False)
+        self.ok = QPushButton(tr("&Lagre"), autoDefault=False)
         self.ok.setProperty("kind", "primary")
         self.ok.clicked.connect(self._accept)
-        cancel = QPushButton("&Avbryt", autoDefault=False)
+        cancel = QPushButton(tr("&Avbryt"), autoDefault=False)
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -324,7 +327,7 @@ class LabelDialog(Dialog):
             shown = sorted((x for x in everything if ranks[x] is not None), key=ranks.get)
         else:
             shown = sorted(everything, key=lambda x: self._on(x) == Qt.CheckState.Unchecked)
-        self.hint.setText(f"Viser {LABELS_SHOWN} av {len(shown)}. Skriv for å finne flere." if len(shown) > LABELS_SHOWN else
+        self.hint.setText(tr("Viser {shown} av {total}. Skriv for å finne flere.", shown=LABELS_SHOWN, total=len(shown)) if len(shown) > LABELS_SHOWN else
                           self.note)
         self.list.clear()
         for label in shown[:LABELS_SHOWN]:
@@ -333,7 +336,7 @@ class LabelDialog(Dialog):
             item.setToolTip(label)
             self._mark(item)
         if text and text not in everything:
-            item = QListWidgetItem(icon("tag", size=18, gap=GAP), f"Ny etikett: {text}", self.list)
+            item = QListWidgetItem(icon("tag", size=18, gap=GAP), tr("Ny etikett: {name}", name=text), self.list)
             item.setData(PERSON, text)
         for i in range(self.list.count()):
             self.list.item(i).setSizeHint(QSize(0, 34))

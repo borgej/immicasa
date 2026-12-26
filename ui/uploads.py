@@ -13,20 +13,20 @@ from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QProgressBar, QSizePolicy, QStyle,
                                QStyledItemDelegate, QVBoxLayout)
 
+from core.language import tr, number
 from core import config, transfer
 from core.api import ReadOnlyError
 from core.catalog import Catalog
 from core.problems import explain
 from ui import render
 from ui.glide import Glide
-from ui.sidebar import number
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, ShortLabel, font, icon, theme
 
 FILE = Qt.ItemDataRole.UserRole
 WAITING, SENDING, NEW, KNOWN, TRASHED, FAILED, STOPPED = "waiting", "sending", "new", "known", "trashed", "failed", "stopped"
-TEXTS = {WAITING: "Venter", SENDING: "Laster opp …", NEW: "Lastet opp", KNOWN: "Finnes fra før",
-         TRASHED: "Finnes fra før, i papirkurven", STOPPED: "Ikke lastet opp"}
+TEXTS = {WAITING: tr("Venter"), SENDING: tr("Laster opp …"), NEW: tr("Lastet opp"), KNOWN: tr("Finnes fra før"),
+         TRASHED: tr("Finnes fra før, i papirkurven"), STOPPED: tr("Ikke lastet opp")}
 GLYPH = {NEW: "check", KNOWN: "photos", TRASHED: "trash", FAILED: "close", STOPPED: "close"}
 
 
@@ -45,14 +45,14 @@ class File:
 
     @property
     def text(self) -> str:
-        return f"Feilet: {self.problem}" if self.state == FAILED else TEXTS[self.state]
+        return tr("Feilet: {problem}", problem=self.problem) if self.state == FAILED else TEXTS[self.state]
 
 
 def summary(files: list[File]) -> str:
     count = lambda *states: sum(f.state in states for f in files)
     parts = [f"{number(n)} {what}" for n, what in (
-        (count(NEW), "lastet opp"), (count(KNOWN, TRASHED), "fantes fra før"), (count(FAILED), "feilet"),
-        (count(STOPPED), "ikke lastet opp")) if n]
+        (count(NEW), tr("lastet opp")), (count(KNOWN, TRASHED), tr("fantes fra før")), (count(FAILED), tr("feilet")),
+        (count(STOPPED), tr("ikke lastet opp"))) if n]
     return ", ".join(parts)
 
 
@@ -115,7 +115,7 @@ class Files(QListWidget):
         self.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         Glide(self)
-        self.setAccessibleName("Filer som lastes opp")
+        self.setAccessibleName(tr("Filer som lastes opp"))
         self.itemClicked.connect(lambda item: self.chosen.emit(item.data(FILE)))
 
     def keyPressEvent(self, e) -> None:
@@ -142,12 +142,12 @@ class Uploads(QFrame):
         self.title.setProperty("heading", True)
         self.where = ShortLabel()
         self.where.setProperty("muted", True)
-        self.b_retry = Button("redo", "Prøv ig&jen", "Last opp dem som ikke ble lastet opp", self.retry, "plain")
-        self.b_stop = Button("stop", "Avbryt", "Stopp opplastingen", self.stop, "plain")
-        self.b_close = Button("close", tip="Lukk", slot=self.dismiss)
+        self.b_retry = Button("redo", tr("Prøv ig&jen"), tr("Last opp dem som ikke ble lastet opp"), self.retry, "plain")
+        self.b_stop = Button("stop", tr("Avbryt"), tr("Stopp opplastingen"), self.stop, "plain")
+        self.b_close = Button("close", tip=tr("Lukk"), slot=self.dismiss)
         self.bar = QProgressBar(textVisible=False)
         self.bar.setFixedHeight(4)
-        self.bar.setAccessibleName("Fremdrift")
+        self.bar.setAccessibleName(tr("Fremdrift"))
         self.list = Files()
         self.list.chosen.connect(lambda f: f.ident and self.opened.emit(f.ident, f.path.name))
         words = QVBoxLayout()
@@ -310,9 +310,9 @@ class Uploads(QFrame):
         self.bar.setMaximum(total)
         self.bar.setValue(total - left)
         self.bar.setVisible(bool(left))
-        self.title.setText(f"Laster opp {number(total - left + 1)} av {number(total)}" if left else summary(self.files))
+        self.title.setText(tr("Laster opp {now} av {total}", now=number(total - left + 1), total=number(total)) if left else summary(self.files))
         albums = {f.album[1] for f in self.files if f.album}
-        self.where.setText(f"I albumet «{albums.pop()}»" if len(albums) == 1 else "")
+        self.where.setText(tr("I albumet «{album}»", album=albums.pop()) if len(albums) == 1 else "")
         self.where.setVisible(bool(self.where.text()))
         self.b_stop.setVisible(bool(self._waiting))
         self.b_close.setVisible(not left)

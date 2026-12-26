@@ -13,6 +13,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSpacerItem, QStackedWidget,
                                QVBoxLayout, QWidget)
 
+from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
 from core.api import ImmichError
@@ -260,7 +261,7 @@ class Canvas(QWidget):
             p.setPen(QPen(QColor("white"), 1))
             p.drawRect(box)
         if self.marking:
-            text = "Dra en ramme rundt ansiktet. Esc avbryter."
+            text = tr("Dra en ramme rundt ansiktet. Esc avbryter.")
             p.setFont(font())
             box = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 32, 36)
             box.moveCenter(QPointF(self.free().center().x(), self.free().top() + 34))
@@ -447,8 +448,8 @@ class Canvas(QWidget):
 
 
 def trash_tip(in_trash: bool, local: bool = False) -> str:
-    return ("Flytt tilbake til biblioteket (Delete)" if in_trash else
-            f"Flytt til papirkurven i {'Windows' if local else 'Immich'} (Delete)")
+    return (tr("Flytt tilbake til biblioteket (Delete)") if in_trash else
+            tr("Flytt til papirkurven i Windows (Delete)" if local else "Flytt til papirkurven i Immich (Delete)"))
 
 
 class EffectTile(QAbstractButton):
@@ -495,8 +496,8 @@ class EffectTile(QAbstractButton):
         p.drawText(QRectF(0, self.PICTURE + 4, self.width(), 18), Qt.AlignmentFlag.AlignCenter, self.text())
 
 
-SHAPES = (("Fritt", None), ("Som bildet", 0.0), ("Kvadrat", 1.0), ("4:3", 4 / 3), ("10 × 15 (3:2)", 3 / 2),
-          ("13 × 18", 18 / 13), ("20 × 25", 25 / 20), ("A4", 2 ** 0.5), ("16:10", 16 / 10), ("16:9 (TV)", 16 / 9))
+SHAPES = ((tr("Fritt"), None), (tr("Som bildet"), 0.0), (tr("Kvadrat"), 1.0), ("4:3", 4 / 3), ("10 × 15 (3:2)", 3 / 2),
+          ("13 × 18", 18 / 13), ("20 × 25", 25 / 20), ("A4", 2 ** 0.5), ("16:10", 16 / 10), (tr("16:9 (TV)"), 16 / 9))
 
 
 def length(ms: int) -> str:
@@ -507,10 +508,10 @@ def length(ms: int) -> str:
 
 
 NO_PLAY = {                                     # Qt says it in English
-    QMediaPlayer.Error.ResourceError: "Filen finnes ikke lenger, eller den er skadet.",
-    QMediaPlayer.Error.FormatError: "Appen kjenner ikke formatet, eller filen er skadet.",
-    QMediaPlayer.Error.NetworkError: "Fikk ikke kontakt med serveren.",
-    QMediaPlayer.Error.AccessDeniedError: "Du har ikke tilgang til filen.",
+    QMediaPlayer.Error.ResourceError: tr("Filen finnes ikke lenger, eller den er skadet."),
+    QMediaPlayer.Error.FormatError: tr("Appen kjenner ikke formatet, eller filen er skadet."),
+    QMediaPlayer.Error.NetworkError: tr("Fikk ikke kontakt med serveren."),
+    QMediaPlayer.Error.AccessDeniedError: tr("Du har ikke tilgang til filen."),
 }
 
 
@@ -582,30 +583,30 @@ class Viewer(QWidget):
             for b in buttons:
                 row.addWidget(b)
             return row
-        back = button("back", "&Biblioteket", self.leave, "Tilbake til biblioteket")
-        self.b_crop = button("crop", "", self._crop_start, "Beskjær")
-        self.b_left = button("turn_left", "", lambda: self._apply(self.edits.turned(270)), "Roter mot venstre (Ctrl+Shift+R)")
-        self.b_right = button("turn", "", lambda: self._apply(self.edits.turned(90)), "Roter mot høyre (Ctrl+R)")
-        self.b_fliph = button("flip_h", "", lambda: self._apply(self.edits.flipped("horizontal")), "Speil sideveis")
-        self.b_flipv = button("flip_v", "", lambda: self._apply(self.edits.flipped("vertical")), "Speil opp ned")
-        self.b_undo = button("undo", "", self._undo_one, "Angre (Ctrl+Z)")
-        self.b_redo = button("redo", "", self._redo_one, "Gjør om (Ctrl+Y)")
-        self.b_reset = button("reset", "Or&iginal", self._original, "Tilbake til originalen")
+        back = button("back", tr("&Biblioteket"), self.leave, tr("Tilbake til biblioteket"))
+        self.b_crop = button("crop", "", self._crop_start, tr("Beskjær"))
+        self.b_left = button("turn_left", "", lambda: self._apply(self.edits.turned(270)), tr("Roter mot venstre (Ctrl+Shift+R)"))
+        self.b_right = button("turn", "", lambda: self._apply(self.edits.turned(90)), tr("Roter mot høyre (Ctrl+R)"))
+        self.b_fliph = button("flip_h", "", lambda: self._apply(self.edits.flipped("horizontal")), tr("Speil sideveis"))
+        self.b_flipv = button("flip_v", "", lambda: self._apply(self.edits.flipped("vertical")), tr("Speil opp ned"))
+        self.b_undo = button("undo", "", self._undo_one, tr("Angre (Ctrl+Z)"))
+        self.b_redo = button("redo", "", self._redo_one, tr("Gjør om (Ctrl+Y)"))
+        self.b_reset = button("reset", tr("Or&iginal"), self._original, tr("Tilbake til originalen"))
         self.autos = {}
         for kind, glyph, label, tip in (
-                ("lucky", "enhance", "F&orbedre", "Kontrast, farge og mellomtoner i ett, som «I'm Feeling Lucky» i Picasa"),
-                ("contrast", "contrast", "Auto&kontrast", "Bruker hele skalaen fra svart til hvitt"),
-                ("colour", "colour", "Autofar&ge", "Fjerner fargestikk, for eksempel gult lampelys")):
+                ("lucky", "enhance", tr("F&orbedre"), tr("Kontrast, farge og mellomtoner i ett, som «I'm Feeling Lucky» i Picasa")),
+                ("contrast", "contrast", tr("Auto&kontrast"), tr("Bruker hele skalaen fra svart til hvitt")),
+                ("colour", "colour", tr("Autofar&ge"), tr("Fjerner fargestikk, for eksempel gult lampelys"))):
             self.autos[kind] = button(glyph, label, lambda k=kind: self._auto(k), tip)
         self.looks = {kind: EffectTile(label, lambda k=kind: self._look(k)) for kind, (label, _f) in EFFECTS.items()}
         for b in self.autos.values():
             b.setCheckable(True)
-        self.b_carry = button("duplicates", "", self._carry, "Kopier lys, farge og effekt, så de kan brukes på flere bilder (Ctrl+Shift+C)")
+        self.b_carry = button("duplicates", "", self._carry, tr("Kopier lys, farge og effekt, så de kan brukes på flere bilder (Ctrl+Shift+C)"))
         carry = QAction(self, shortcut=QKeySequence("Ctrl+Shift+C"), shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         carry.triggered.connect(self._carry)
         self.addAction(carry)
-        self.b_copy = button("save", "L&agre som ny kopi", lambda: self._save_copy(),
-                             "Originalen blir ikke endret", "primary")
+        self.b_copy = button("save", tr("L&agre som ny kopi"), lambda: self._save_copy(),
+                             tr("Originalen blir ikke endret"), "primary")
         self.sliders: dict[str, Slider] = {}
         self.values: dict[str, QLabel] = {}
 
@@ -628,13 +629,13 @@ class Viewer(QWidget):
             col.addWidget(s)
             self.sliders[name], self.values[name] = s, value
             return col
-        straight = slider("straighten", "Rett opp", tip="Vipper bildet noen grader og beskjærer hjørnene")
-        fill = slider("fill", "Fyll-lys", 0, "Lysner skyggene uten å bleke resten")
-        lights = [slider("highlights", "Høylys", 0, "Gjør de lyse partiene lysere"),
-                  slider("shadows", "Skygger", 0, "Gjør de mørke partiene mørkere"),
-                  slider("brightness", "Lysstyrke"), slider("contrast", "Kontrast"),
-                  slider("gamma", "Gamma", tip="Lysner eller mørkner mellomtonene. Svart og hvitt står stille"),
-                  slider("warmth", "Fargetemperatur", tip="Kaldere til venstre, varmere til høyre")]
+        straight = slider("straighten", tr("Rett opp"), tip=tr("Vipper bildet noen grader og beskjærer hjørnene"))
+        fill = slider("fill", tr("Fyll-lys"), 0, tr("Lysner skyggene uten å bleke resten"))
+        lights = [slider("highlights", tr("Høylys"), 0, tr("Gjør de lyse partiene lysere")),
+                  slider("shadows", tr("Skygger"), 0, tr("Gjør de mørke partiene mørkere")),
+                  slider("brightness", tr("Lysstyrke")), slider("contrast", tr("Kontrast")),
+                  slider("gamma", tr("Gamma"), tip=tr("Lysner eller mørkner mellomtonene. Svart og hvitt står stille")),
+                  slider("warmth", tr("Fargetemperatur"), tip=tr("Kaldere til venstre, varmere til høyre"))]
         effects = QGridLayout()
         effects.setContentsMargins(2, 0, 0, 0)
         effects.setSpacing(4)
@@ -643,25 +644,25 @@ class Viewer(QWidget):
         self.strength_box = QWidget()
         sb = QVBoxLayout(self.strength_box)
         sb.setContentsMargins(0, 0, 0, 0)
-        sb.addLayout(slider("strength", "Styrke", 0))
+        sb.addLayout(slider("strength", tr("Styrke"), 0))
         self._tiles_due = QTimer(self, singleShot=True, interval=TILES_MS)
         self._tiles_due.timeout.connect(self._draw_tiles)
         self._redraw = QTimer(self, singleShot=True, interval=0)     # many slider steps, one drawing
         self._redraw.timeout.connect(self._draw_tone)
-        self.b_save = button("save", "L&agre endringer", self._save, "Originalen beholdes i Immich", "primary")
+        self.b_save = button("save", tr("L&agre endringer"), self._save, tr("Originalen beholdes i Immich"), "primary")
         self.tools = [self.b_crop, self.b_left, self.b_right, self.b_fliph, self.b_flipv]
         self.crop_bar = QWidget()
         self.shape = Choice()
         self.shape.addItems([label for label, _v in SHAPES])
-        self.shape.setAccessibleName("Format")
+        self.shape.setAccessibleName(tr("Format"))
         self.shape.activated.connect(self._shape_chosen)
         crop_lay = QVBoxLayout(self.crop_bar)
         crop_lay.setContentsMargins(12, 4, 12, 4)
         crop_lay.addWidget(self.shape)
         cb = QHBoxLayout()
         crop_lay.addLayout(cb)
-        cb.addWidget(button("check", "Br&uk", self._crop_done, "Enter", "primary"), 1)
-        cb.addWidget(button("close", "A&vbryt", self._crop_cancel, "Esc", "plain"), 1)
+        cb.addWidget(button("check", tr("Br&uk"), self._crop_done, "Enter", "primary"), 1)
+        cb.addWidget(button("close", tr("A&vbryt"), self._crop_cancel, "Esc", "plain"), 1)
         self.undo_bar = QWidget()
         ub = QHBoxLayout(self.undo_bar)
         ub.setContentsMargins(0, 0, 0, 0)
@@ -680,8 +681,8 @@ class Viewer(QWidget):
         self.faces.linked.connect(self._follow)
         self.faces.named.connect(self._name_face)
         self.faces.removed.connect(self._remove_face)
-        self.b_label = button("tag", "Endre &etiketter", lambda: self.labels_wanted.emit(self.asset))
-        self.b_person = button("add_person", "&Legg til person", self._mark_start)
+        self.b_label = button("tag", tr("Endre &etiketter"), lambda: self.labels_wanted.emit(self.asset))
+        self.b_person = button("add_person", tr("&Legg til person"), self._mark_start)
         for b in (self.b_label, self.b_person):
             b.setProperty("flush", True)        # the icon lines up with those above it
 
@@ -722,13 +723,13 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.tabs = [page(pair("Beskjær", self.b_crop), self.crop_bar, pair("Roter", self.b_left, self.b_right),
-                          pair("Speil", self.b_fliph, self.b_flipv), 8, straight, 8, *map(left, self.autos.values()), 8, fill),
+        self.tabs = [page(pair(tr("Beskjær"), self.b_crop), self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
+                          pair(tr("Speil"), self.b_fliph, self.b_flipv), 8, straight, 8, *map(left, self.autos.values()), 8, fill),
                      page(4, *(x for light in lights for x in (light, 4))), page(4, effects, 4, self.strength_box)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
         tab_row.setSpacing(2)
-        for n, (glyph, label) in enumerate((("tools", "E&nkelt"), ("sun", "L&ys"), ("brush", "E&ffekter"))):
+        for n, (glyph, label) in enumerate((("tools", tr("E&nkelt")), ("sun", tr("L&ys")), ("brush", tr("E&ffekter")))):
             b = button(glyph, label, lambda n=n: self._open_tab(n))
             b.setProperty("tab", True)
             b.setCheckable(True)
@@ -736,7 +737,7 @@ class Viewer(QWidget):
             tab_row.addWidget(b, 1)
         self.side = panel(tab_row, 6, *self.tabs, 10, self.undo_bar, self.b_save, self.b_copy, self.hint)
         self._open_tab(0)
-        self.people_title, self.about_title = heading("Personer"), heading("Om bildet")
+        self.people_title, self.about_title = heading(tr("Personer")), heading(tr("Om bildet"))
         self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
                            left(self.b_person))
 
@@ -759,12 +760,12 @@ class Viewer(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.canvas)
         self.stack.addWidget(self.video)
-        self.caption = QLineEdit(placeholderText="Skriv en bildetekst", alignment=Qt.AlignmentFlag.AlignCenter)
-        self.caption.setAccessibleName("Bildetekst")
+        self.caption = QLineEdit(placeholderText=tr("Skriv en bildetekst"), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.caption.setAccessibleName(tr("Bildetekst"))
         self.caption.editingFinished.connect(self._save_caption)
-        self.b_play = button("pause", "", self._toggle_play, "Spill av eller pause")
+        self.b_play = button("pause", "", self._toggle_play, tr("Spill av eller pause"))
         self.seek = Slider(Qt.Orientation.Horizontal)
-        self.seek.setAccessibleName("Sted i videoen")
+        self.seek.setAccessibleName(tr("Sted i videoen"))
         self.seek.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys still browse after a click on it
         self.seek.setMinimumWidth(SEEK_LEAST)
         self.clock = QLabel()
@@ -774,16 +775,16 @@ class Viewer(QWidget):
         self.seek.actionTriggered.connect(      # dragged, clicked, or moved with the keys; not when the video moves it
             lambda _how: self.player and self.player.setPosition(self.seek.sliderPosition()))
         self.volume = Volume()
-        self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), "Stjerne (mellomrom)")
-        self.b_trash = button("trash", "&Papirkurv", lambda: self.trash_wanted.emit(self.asset),
-                              "Flytt til papirkurven i Immich (Delete)")
-        self.b_before = button("compare", "", lambda: None, "Hold inne for å se bildet før endringene")
+        self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), tr("Stjerne (mellomrom)"))
+        self.b_trash = button("trash", tr("&Papirkurv"), lambda: self.trash_wanted.emit(self.asset),
+                              tr("Flytt til papirkurven i Immich (Delete)"))
+        self.b_before = button("compare", "", lambda: None, tr("Hold inne for å se bildet før endringene"))
         self.b_before.pressed.connect(lambda: self.canvas.set_image(prefs.shown(self._plain), keep_zoom=True))
         self.b_before.released.connect(self._draw_tone)
-        self.b_slides = button("slides", "", self.slideshow_wanted.emit, "Lysbilder (Ctrl+4)")
-        self.b_full = button("full", "", self.toggle_full, "Fullskjerm (F11)")
+        self.b_slides = button("slides", "", self.slideshow_wanted.emit, tr("Lysbilder (Ctrl+4)"))
+        self.b_full = button("full", "", self.toggle_full, tr("Fullskjerm (F11)"))
         self.b_about = button("info", "", self._show_about,
-                              "Vis eller skjul panelet om bildet (I)")
+                              tr("Vis eller skjul panelet om bildet (I)"))
         self.b_about.setCheckable(True)
         self.b_about.setChecked(True)
         self.bottom_bar = QWidget()
@@ -791,20 +792,20 @@ class Viewer(QWidget):
         bar = QHBoxLayout(self.bottom_bar)
         bar.setContentsMargins(12, 8, 12, 10)
         bar.setSpacing(4)
-        for w in (button("left", "", lambda: self.step(-1), "Forrige (venstre pil)"),
-                  button("right", "", lambda: self.step(1), "Neste (høyre pil)"), self.b_play):
+        for w in (button("left", "", lambda: self.step(-1), tr("Forrige (venstre pil)")),
+                  button("right", "", lambda: self.step(1), tr("Neste (høyre pil)")), self.b_play):
             bar.addWidget(w)
         bar.addWidget(self.seek, 2)
         bar.addSpacing(4)
         bar.addWidget(self.clock)
         bar.addWidget(self.volume)
         bar.addWidget(self.caption, 1)
-        self.b_out, self.b_in = (button("zoom_out", "", lambda: self.canvas.zoom(1 / BUTTON_ZOOM), "Zoom ut"),
-                                 button("zoom_in", "", lambda: self.canvas.zoom(BUTTON_ZOOM), "Zoom inn"))
+        self.b_out, self.b_in = (button("zoom_out", "", lambda: self.canvas.zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
+                                 button("zoom_in", "", lambda: self.canvas.zoom(BUTTON_ZOOM), tr("Zoom inn")))
         for w in (self.b_out, self.b_in,
                   self.b_slides, self.b_full, self.b_before, self.b_star, self.b_trash, self.b_about):
             bar.addWidget(w)
-        self.b_edit = button("edit", "&Rediger", self.toggle_editing, "Vis redigeringsverktøyene (E)", "primary")
+        self.b_edit = button("edit", tr("&Rediger"), self.toggle_editing, tr("Vis redigeringsverktøyene (E)"), "primary")
         self.room = QWidget()                           # where nothing lies over the picture
         self.room.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.top_bar = TopBar(back, self.film, self.b_edit, self.room)
@@ -886,7 +887,7 @@ class Viewer(QWidget):
         self.b_about.setChecked(False)
         self.canvas.dark = True
         self.b_full.set_glyph("full_end")
-        self.b_full.setToolTip("Avslutt fullskjerm (F11 eller Esc)")
+        self.b_full.setToolTip(tr("Avslutt fullskjerm (F11 eller Esc)"))
         self._outer.setContentsMargins(0, 0, 0, 0)
         self.full.enter()
         self._lay_picture()
@@ -900,7 +901,7 @@ class Viewer(QWidget):
         self.full.leave()
         self._lay_picture()
         self.b_full.set_glyph("full")
-        self.b_full.setToolTip("Fullskjerm (F11)")
+        self.b_full.setToolTip(tr("Fullskjerm (F11)"))
         self.b_about.setChecked(self._about_was)
         self._show_about()
         self.setFocus()
@@ -922,7 +923,7 @@ class Viewer(QWidget):
         self.caption.setVisible(not video or self.bottom_bar.width() >= CAPTION_ROOM or self.caption.hasFocus())
         roomy = not video or self.bottom_bar.width() >= BAR_ROOM
         self.b_slides.setVisible(roomy)
-        words = "&Gjenopprett" if self.in_trash else "&Papirkurv"
+        words = tr("&Gjenopprett") if self.in_trash else tr("&Papirkurv")
         said = words if self.bottom_bar.width() >= BAR_ROOM else ""
         if self.b_trash.text() != said:
             self.b_trash.shorten(said)
@@ -943,12 +944,12 @@ class Viewer(QWidget):
         self.side.setVisible(on)
         self.between.setVisible(on and self.b_about.isChecked())
         self.b_before.setVisible(on)
-        self.b_edit.setText("Fer&dig" if on else "&Rediger")
+        self.b_edit.setText(tr("Fer&dig") if on else tr("&Rediger"))
         self.b_edit.setProperty("kind", "plain" if on else "primary")    # "Lagre" is the one that matters then
         self.b_edit.style().polish(self.b_edit)
         self.b_edit.glyph = "check" if on else "edit"
         self.b_edit.restyle()
-        self.b_edit.setToolTip("Tilbake til visning (E eller Esc)" if on else "Vis redigeringsverktøyene (E)")
+        self.b_edit.setToolTip(tr("Tilbake til visning (E eller Esc)") if on else tr("Vis redigeringsverktøyene (E)"))
         self._tiles_due.start()
 
     def toggle_editing(self) -> None:
@@ -1070,8 +1071,8 @@ class Viewer(QWidget):
     def refresh_star(self) -> None:
         on = bool(self.asset and self.asset.favorite)
         self.b_star.set_glyph("star_fill" if on else "star")
-        self.b_star.setAccessibleName("Fjern stjerne" if on else "Sett stjerne")
-        self.b_star.setToolTip(f"{self.b_star.accessibleName()} (mellomrom)")
+        self.b_star.setAccessibleName(tr("Fjern stjerne") if on else tr("Sett stjerne"))
+        self.b_star.setToolTip(tr("{what} (mellomrom)", what=self.b_star.accessibleName()))
 
     def refresh_labels(self, ids: set[str]) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
@@ -1134,7 +1135,7 @@ class Viewer(QWidget):
         self.faces.set_picture(None)
         self.histogram.show_pixels(b"")
         self.faces.show_faces([], False)
-        self.canvas.message = "Laster …"
+        self.canvas.message = tr("Laster …")
         self._detail_due.stop()
         self.canvas.set_image(None, prefs.keep_zoom)
         self.canvas.whole = None
@@ -1166,7 +1167,7 @@ class Viewer(QWidget):
 
         def failed(exc):
             if ticket == self._ticket:
-                self.canvas.message = f"Kunne ikke hente bildet: {explain(exc)}"
+                self.canvas.message = tr("Kunne ikke hente bildet: {why}", why=explain(exc))
                 self.named.emit("")
                 self.canvas.update()
 
@@ -1271,7 +1272,7 @@ class Viewer(QWidget):
 
     def _play_error(self, code, _text: str) -> None:
         self.canvas.set_image(None)
-        self.canvas.message = f"Kunne ikke spille av videoen: {NO_PLAY.get(code, NO_PLAY[QMediaPlayer.Error.FormatError])}"
+        self.canvas.message = tr("Kunne ikke spille av videoen: {why}", why=NO_PLAY.get(code, NO_PLAY[QMediaPlayer.Error.FormatError]))
         self.stack.setCurrentWidget(self.canvas)
 
     def _tell_time(self) -> None:
@@ -1320,7 +1321,7 @@ class Viewer(QWidget):
                max(1, round(mark.height() * h)))
         name = choice[1]
         self._change_people(lambda: c.add_face(a.id, self._person_id(choice), box, (w, h)),
-                            f"La til {name} i bildet.")
+                            tr("La til {name} i bildet.", name=name))
 
     def _name_face(self, face: dict) -> None:
         c, person, ticket = self.client, face.get("person") or {}, self._ticket
@@ -1339,22 +1340,22 @@ class Viewer(QWidget):
                         self._new_people[key(name)] = person["id"]
                 if ident:                       # someone got this name a moment ago, or is hidden
                     c.move_face(face["id"], ident)
-            return self._change_people(give_name, f"Ansiktet er nå {name}.")
+            return self._change_people(give_name, tr("Ansiktet er nå {name}.", name=name))
         self._change_people(lambda: c.move_face(face["id"], self._person_id(choice)),
-                            f"Ansiktet er nå {name}.")
+                            tr("Ansiktet er nå {name}.", name=name))
 
     def _remove_face(self, face: dict) -> None:
         c, name = self.client, (face.get("person") or {}).get("name") or "ansiktet"
-        if ask(self, f"Fjerne {name} fra bildet?", "Bare koblingen mellom ansiktet og dette bildet fjernes. "
-               "Bildet blir ikke endret.", "Fjern fra bildet"):
-            self._change_people(lambda: c.remove_face(face["id"]), f"Fjernet {name} fra bildet.")
+        if ask(self, tr("Fjerne {name} fra bildet?", name=name), tr("Bare koblingen mellom ansiktet og dette bildet fjernes. "
+               "Bildet blir ikke endret."), tr("Fjern fra bildet")):
+            self._change_people(lambda: c.remove_face(face["id"]), tr("Fjernet {name} fra bildet.", name=name))
 
     def _fetch_faces(self) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
         self.faces.show_faces([], False)        # the old boxes no longer fit
         self.tasks.run(lambda: c.faces(a.id),
                        lambda faces: ticket == self._ticket and self.faces.show_faces(faces, self.writable),
-                       lambda exc: self.notice.emit(f"Kunne ikke hente ansiktene: {explain(exc)}"))
+                       lambda exc: self.notice.emit(tr("Kunne ikke hente ansiktene: {why}", why=explain(exc))))
 
     def _point_at(self, box: QRectF | None) -> None:
         same = self.edits == self.saved and not self.tone.straighten and self.canvas.crop is None
@@ -1383,8 +1384,8 @@ class Viewer(QWidget):
             self.notice.emit(text)
             self.stored.emit()
             self.people_changed.emit()
-        self.tasks.run(work, done, lambda exc: Message.warning(self, "Ikke lagret",
-                                                                  f"Endringen ble ikke lagret: {explain(exc)}"))
+        self.tasks.run(work, done, lambda exc: Message.warning(self, tr("Ikke lagret"),
+                                                                  tr("Endringen ble ikke lagret: {why}", why=explain(exc))))
 
     # ---- light and colour
     def _present(self, image: QImage, keep_zoom: bool = False) -> None:
@@ -1431,7 +1432,7 @@ class Viewer(QWidget):
             slider.blockSignals(True)
             slider.setValue(v)
             slider.blockSignals(False)
-            self.values[name].setText(f"{v / 100 * STRAIGHTEN:+.1f}°".replace(".", ",") if v and name == "straighten"
+            self.values[name].setText(decimal(f"{v / 100 * STRAIGHTEN:+.1f}°") if v and name == "straighten"
                                       else f"{v:+d}" if v else "0")
         for kind, b in self.autos.items():
             b.setChecked(tone.auto == kind)
@@ -1530,11 +1531,11 @@ class Viewer(QWidget):
                 self._set_editing(True)
                 return self._save_failed(exc)
             # The user has moved on, so the changes only exist here.
-            if ask(self, "Kopien ble ikke lagret", f"«{info['originalFileName']}»: {explain(exc)}", "Prøv igjen"):
+            if ask(self, tr("Kopien ble ikke lagret"), f"{tr('«{name}»', name=info['originalFileName'])}: {explain(exc)}", tr("Prøv igjen")):
                 self._send_copy(c, info, state, ticket)
             elif not self._copies:
                 self._when_copied = []
-        self.notice.emit("Lagrer kopien i full størrelse …")
+        self.notice.emit(tr("Lagrer kopien i full størrelse …"))
         self.tasks.run(lambda: str(render.save_copy(c, info, *state)), done, failed)
 
     @property
@@ -1613,19 +1614,19 @@ class Viewer(QWidget):
             w.setEnabled(ready and not cropping)
         can_mark = ready and self.writable and known and not (bent or cropping or self.in_trash)
         self.b_person.setEnabled(can_mark)
-        self.b_person.setToolTip(LOCKED if not self.writable else "Lagre eller angre endringene først" if bent else
-                                 "Dra en ramme rundt et ansikt og si hvem det er")
+        self.b_person.setToolTip(LOCKED if not self.writable else tr("Lagre eller angre endringene først") if bent else
+                                 tr("Dra en ramme rundt et ansikt og si hvem det er"))
         self.b_label.setEnabled(self.writable and known and not self.in_trash)
-        self.b_label.setToolTip("Legg til eller fjern etiketter (T)" if self.writable else LOCKED)
+        self.b_label.setToolTip(tr("Legg til eller fjern etiketter (T)") if self.writable else LOCKED)
         if self.canvas.marking and not can_mark:
             self.canvas.set_marking(False)
         self.refresh_star()
         self.b_trash.set_glyph("reset" if self.in_trash else "trash")
         self.b_trash.setToolTip(trash_tip(self.in_trash, self.local))
-        self.hint.setText("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre." if (dirty or lit) and not self.writable
-                          else "Lagres som en ny fil i samme mappe. Originalen blir ikke endret." if copy and self.local and not cropping
-                          else "Immich kan ikke lagre slike endringer på selve bildet, så du får en ny kopi." if lit and not cropping
-                          else "Dra i rammen for å velge utsnitt." if cropping else "")
+        self.hint.setText(tr("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre.") if (dirty or lit) and not self.writable
+                          else tr("Lagres som en ny fil i samme mappe. Originalen blir ikke endret.") if copy and self.local and not cropping
+                          else tr("Immich kan ikke lagre slike endringer på selve bildet, så du får en ny kopi.") if lit and not cropping
+                          else tr("Dra i rammen for å velge utsnitt.") if cropping else "")
         self.hint.setVisible(bool(self.hint.text()))
         self.caption.setReadOnly(not self.writable)
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
@@ -1635,7 +1636,7 @@ class Viewer(QWidget):
         self.seek.setVisible(video)
         self.volume.setVisible(video)
         self.clock.setVisible(video)
-        self.about_title.setText("Om videoen" if video else "Om bildet")
+        self.about_title.setText(tr("Om videoen") if video else tr("Om bildet"))
         self._make_room()
         for w in (self.b_out, self.b_in, self.histogram):       # nothing to zoom or measure in a video yet
             w.setVisible(not video)
@@ -1662,7 +1663,7 @@ class Viewer(QWidget):
                 self.edits = self.saved
                 self._forget()
                 self._refresh()
-                self.hint.setText(f"Kunne ikke hente originalen: {explain(exc)}")
+                self.hint.setText(tr("Kunne ikke hente originalen: {why}", why=explain(exc)))
                 self.hint.show()
         self.tasks.run(lambda: render.decode(c.thumbnail(a.id, "preview", edited=False)), done, failed)
 
@@ -1740,7 +1741,7 @@ class Viewer(QWidget):
 
     def _save_failed(self, exc) -> None:
         self._refresh()
-        Message.warning(self, "Ikke lagret", f"Endringene ble ikke lagret: {explain(exc)}")
+        Message.warning(self, tr("Ikke lagret"), tr("Endringene ble ikke lagret: {why}", why=explain(exc)))
 
     def _save_caption(self) -> None:
         if not (self.asset and self.info and self.writable and self.caption.isModified()):
@@ -1781,13 +1782,13 @@ class Viewer(QWidget):
 
     def _ask_save(self):
         B = QMessageBox.StandardButton
-        box = Message(QMessageBox.Icon.Question, "Lagre endringene?", "Bildet har endringer som ikke er lagret." +
-                          (" Du får en ny fil i samme mappe, og originalen blir ikke endret." if self.local else
-                           " Lys, farge og oppretting lagres i en ny kopi, og originalen blir ikke endret." if self.tone != Tone() else ""),
+        box = Message(QMessageBox.Icon.Question, tr("Lagre endringene?"), tr("Bildet har endringer som ikke er lagret.") +
+                          (tr(" Du får en ny fil i samme mappe, og originalen blir ikke endret.") if self.local else
+                           tr(" Lys, farge og oppretting lagres i en ny kopi, og originalen blir ikke endret.") if self.tone != Tone() else ""),
                           B.Save | B.Discard | B.Cancel, parent=self)
-        box.button(B.Save).setText("&Lagre")
-        box.button(B.Discard).setText("&Forkast")
-        box.button(B.Cancel).setText("&Avbryt")
+        box.button(B.Save).setText(tr("&Lagre"))
+        box.button(B.Discard).setText(tr("&Forkast"))
+        box.button(B.Cancel).setText(tr("&Avbryt"))
         answer = box.exec()
         box.deleteLater()
         return answer

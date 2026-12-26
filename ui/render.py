@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPainter, QTransform
 
+from core.language import tr
 from core import config, exif, tone
 from core.api import ImmichError
 from core.edits import FULL, Edits, original_size
@@ -27,7 +28,7 @@ def decode(data: bytes) -> QImage:
     """The right way up. Raises ValueError for formats Qt cannot read."""
     image = unpacked(data)
     if image.isNull():
-        raise ValueError("ukjent bildeformat")
+        raise ValueError(tr("ukjent bildeformat"))
     angle, mirror = TURNS[exif.orientation(data)]
     if angle or mirror < 0:
         image = turned(image, QTransform().rotate(angle) * QTransform().scale(mirror, 1))
@@ -48,7 +49,7 @@ def unpacked(data: bytes) -> QImage:
             image = in_file(fh.name)
     except OSError as exc:                      # the disk is full; or another program has the file open, and it stays behind
         if image is None:                       # no other way: a QBuffer needs Python while Qt has its lock, and stops everything too
-            raise ValueError("det er ikke plass til midlertidige filer på disken") from exc
+            raise ValueError(tr("det er ikke plass til midlertidige filer på disken")) from exc
     return image
 
 
@@ -168,9 +169,9 @@ def full_size(client, info: dict) -> tuple[QImage, bytes]:
             image = None
         if image is None or image.width() < 0.95 * size[0]:
             if client.is_local:
-                raise ValueError("Windows kan ikke vise dette bildet i full størrelse.")
-            raise ValueError("Bildet finnes ikke i full størrelse i et format som kan redigeres. Slå på "
-                             "bilder i full størrelse i Immich, under Administrasjon og Bildeinnstillinger.") from None
+                raise ValueError(tr("Windows kan ikke vise dette bildet i full størrelse."))
+            raise ValueError(tr("Bildet finnes ikke i full størrelse i et format som kan redigeres. Slå på "
+                             "bilder i full størrelse i Immich, under Administrasjon og Bildeinnstillinger.")) from None
     return image, data
 
 
@@ -205,12 +206,12 @@ class Copy:
 
     def __str__(self) -> str:
         if self.binned:
-            return f"Den samme kopien lå i papirkurven og er hentet tilbake: «{self.name}»."
+            return tr("Den samme kopien lå i papirkurven og er hentet tilbake: «{name}».", name=self.name)
         if self.known:
-            return f"Den samme kopien finnes allerede i biblioteket: «{self.name}»."
+            return tr("Den samme kopien finnes allerede i biblioteket: «{name}».", name=self.name)
         if self.lacks:
-            return f"Lagret «{self.name}», men album, stjerne, dato eller bildetekst fulgte ikke med: {self.lacks}"
-        return f"Lagret som ny kopi: «{self.name}». Originalen er urørt."
+            return tr("Lagret «{name}», men album, stjerne, dato eller bildetekst fulgte ikke med: {lacks}", name=self.name, lacks=self.lacks)
+        return tr("Lagret som ny kopi: «{name}». Originalen er urørt.", name=self.name)
 
 
 def save_copy(client, info: dict, edits: Edits, t: tone.Tone) -> Copy:
@@ -223,11 +224,11 @@ def save_copy(client, info: dict, edits: Edits, t: tone.Tone) -> Copy:
     buffer = QBuffer(out)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG" if see_through else "JPG", -1 if see_through else config.COPY_QUALITY):
-        raise ValueError("Kopien kunne ikke lages.")
+        raise ValueError(tr("Kopien kunne ikke lages."))
     copy = bytes(out)
     carried = exif.carry(data, copy, image.width(), image.height())
     copy = carried or copy
-    name = Path(info["originalFileName"]).stem + (" (redigert).png" if see_through else " (redigert).jpg")
+    name = Path(info["originalFileName"]).stem + (tr(" (redigert).png") if see_through else tr(" (redigert).jpg"))
     new, known = client.store_copy(info, name, copy, "image/png" if see_through else "image/jpeg")
     if known and client.asset(new).get("isTrashed"):
         client.restore_assets([new])

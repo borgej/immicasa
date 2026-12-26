@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from core.language import tr
 from core import config
 
 # Immich uses POST for searches because the query is a JSON body. They change nothing.
@@ -34,14 +35,14 @@ class NoAnswer(ImmichError):
 
 
 def _unreachable(exc: httpx.HTTPError) -> ImmichError:
-    return NoAnswer("Serveren brukte for lang tid på å svare." if isinstance(exc, httpx.TimeoutException) else
-                    "Får ikke kontakt med serveren.")
+    return NoAnswer(tr("Serveren brukte for lang tid på å svare.") if isinstance(exc, httpx.TimeoutException) else
+                    tr("Får ikke kontakt med serveren."))
 
 
 def _refused(status: int, detail: str = "") -> ImmichError:
     """detail: what Immich itself says, in English."""
-    text = {401: "Serveren godtar ikke API-nøkkelen", 403: "API-nøkkelen har ikke lov til dette"}.get(
-        status, "Serveren sa nei" if status < 500 else "Det skjedde en feil på serveren")
+    text = {401: tr("Serveren godtar ikke API-nøkkelen"), 403: tr("API-nøkkelen har ikke lov til dette")}.get(
+        status, tr("Serveren sa nei") if status < 500 else tr("Det skjedde en feil på serveren"))
     return ImmichError(f"{text} ({detail or f'HTTP {status}'}).", status)
 
 
@@ -49,7 +50,7 @@ def _json(r: httpx.Response) -> Any:
     try:
         return r.json()
     except ValueError as exc:                   # a web page, from a router or from a login in front of the server
-        raise ImmichError("Adressen svarer, men det er ikke Immich.") from exc
+        raise ImmichError(tr("Adressen svarer, men det er ikke Immich.")) from exc
 
 
 def is_key(text: str) -> bool:
@@ -69,7 +70,7 @@ def normalize_server(url: str) -> str:
         server = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
         httpx.URL(server).host.encode("idna")   # stricter, also about the port and letters other than a to z
     except (ValueError, httpx.InvalidURL):      # UnicodeError is a ValueError too
-        raise ValueError("Adressen til serveren er ikke gyldig.") from None
+        raise ValueError(tr("Adressen til serveren er ikke gyldig.")) from None
     return server
 
 
@@ -96,7 +97,7 @@ class ImmichClient:
 
     def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         if self.read_only and not is_read(method, path):
-            raise ReadOnlyError("Skrivebeskyttet: ingenting ble endret.")
+            raise ReadOnlyError(tr("Skrivebeskyttet: ingenting ble endret."))
         try:
             r = self._http.request(method, path, **kwargs)
         except httpx.HTTPError as exc:
@@ -119,7 +120,7 @@ class ImmichClient:
     def me(self) -> dict:
         me = self._get("/users/me")
         if not isinstance(me, dict) or "id" not in me:
-            raise ImmichError("Adressen svarer, men det er ikke Immich.")
+            raise ImmichError(tr("Adressen svarer, men det er ikke Immich."))
         return me
 
     def version(self) -> dict: return self._get("/server/version")

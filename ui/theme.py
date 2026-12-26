@@ -211,10 +211,10 @@ class ShortLabel(QLabel):
         return QSize(40, super().minimumSizeHint().height())
 
     def paintEvent(self, _e) -> None:
-        p = QPainter(self)
-        p.setPen(theme().text)
-        text = self.fontMetrics().elidedText(self.text(), self.mode, self.width())
-        p.drawText(self.rect(), Qt.AlignmentFlag.AlignVCenter, text)
+        p, room = QPainter(self), self.contentsRect()
+        p.setPen(self.palette().color(self.foregroundRole()) if self.property("muted") else theme().text)
+        text = self.fontMetrics().elidedText(self.text(), self.mode, room.width())
+        p.drawText(room, Qt.AlignmentFlag.AlignVCenter, text)
 
 
 class Check(QCheckBox):

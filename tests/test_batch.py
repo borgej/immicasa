@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QPushButton
 from core import rename
 from core.catalog import ident
 from core.edits import Edits
+from core.language import tr
 from core.library import Asset
 from core.problems import explain
 from core.api import ImmichError
@@ -512,7 +513,7 @@ def test_enter_on_cancel_cancels(win):  # noqa: F811
     for d in (BatchDialog(win, win.client, win.tasks, items), RenameDialog(win, [(win.paths[0], "")]), SettingsDialog(win, win.conf)):
         d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         d.show()
-        no = next(b for b in d.findChildren(QPushButton) if b.text() == "&Avbryt")
+        no = next(b for b in d.findChildren(QPushButton) if b.text() == tr("&Avbryt"))
         said = []
         d.accepted.connect(lambda: said.append("ja"))
         d.rejected.connect(lambda: said.append("nei"))
@@ -522,6 +523,45 @@ def test_enter_on_cancel_cancels(win):  # noqa: F811
         QTest.keyClick(no, Qt.Key.Key_Return)
         assert said == ["nei"]
         d.deleteLater()
+
+
+def test_dialogs_have_a_letter_for_each_choice(win):  # noqa: F811
+    from PySide6.QtGui import QKeySequence as Q
+    from PySide6.QtWidgets import QAbstractButton, QLabel
+    from ui.dialogs import LabelDialog, PersonDialog
+    from ui.folders import FolderDialog, Welcome
+    from ui.settings_dialog import SettingsDialog
+    open_local(win)
+    items = win.box.loaded_assets()
+    for d in (BatchDialog(win, win.client, win.tasks, items, ("a.jpg", Tone(look="sepia"))), RenameDialog(win, [(win.paths[0], "")]),
+              SettingsDialog(win, win.conf), LabelDialog(win, 2, ["Ferie"], []), PersonDialog(win, [], win.thumbs),
+              window_module.ConnectDialog("", win), Welcome(win), FolderDialog(win, {}, win.tasks)):
+        d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        d.show()
+        texts = [b.text() for b in d.findChildren(QAbstractButton) if b.isVisible()] + [x.text() for x in d.findChildren(QLabel) if x.buddy()]
+        keys = [k for k in (Q.mnemonic(x).toString() for x in texts) if k]
+        assert len(set(keys)) == len(keys) and (keys or isinstance(d, Welcome)), (type(d).__name__, texts)
+        d.deleteLater()
+
+
+@pytest.mark.parametrize("action", ["Rydd alle", "Avslutt", "Flytt til papirkurven", "Last opp", "Prøv igjen", "Fjern fra bildet", "Tillat endringer"])
+def test_a_question_has_a_letter_for_each_answer(win, monkeypatch, action):  # noqa: F811
+    from PySide6.QtGui import QKeySequence as Q
+    from ui import dialogs
+    seen = []
+    monkeypatch.setattr(dialogs.Message, "exec", lambda self: seen.extend(Q.mnemonic(b.text()).toString() for b in self.buttons()))
+    dialogs.ask(win, "Sikker?", "", tr(action))
+    assert len(seen) == 2 and all(seen) and seen[0] != seen[1]
+
+
+def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  # noqa: F811
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QKeySequence as Q
+    open_local(win)
+    seen = []
+    monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
+    win._context_menu(QPoint())
+    assert len(seen) == 10 and all(seen) and len(set(seen)) == 10, seen
 
 
 def test_words_for_one_and_a_long_name(win, monkeypatch):  # noqa: F811

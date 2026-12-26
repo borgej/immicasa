@@ -7,8 +7,9 @@ from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QHBoxLayout, QWidget)
 
+from core.language import tr, number
 from core.config import HEAD
-from core.library import number, pictures
+from core.library import pictures
 from ui.glass import SHADOW, Glass, Over
 from ui.glide import Glide
 from ui.theme import CAPTION, Choice, font, paint_icon, theme
@@ -22,7 +23,7 @@ ARROW = 20                                      # kept free on every row, so tha
 class Sidebar(QTreeWidget):
     def __init__(self):
         super().__init__(headerHidden=True, indentation=INDENT)
-        self.setAccessibleName("Kilder")
+        self.setAccessibleName(tr("Kilder"))
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setMinimumWidth(200)
@@ -195,23 +196,23 @@ class PeoplePage(QWidget):
         self.setProperty("canvas", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.thumbs = thumbs
-        title = QLabel("Personer")
+        title = QLabel(tr("Personer"))
         title.setProperty("title", True)
         self.count = QLabel("")
         self.count.setProperty("muted", True)
         self.count.setContentsMargins(0, 7, 0, 0)
-        self.filter = QLineEdit(placeholderText="Finn person", clearButtonEnabled=True)
+        self.filter = QLineEdit(placeholderText=tr("Finn person"), clearButtonEnabled=True)
         self.filter.setFixedWidth(240)
-        self.filter.setAccessibleName("Finn person")
+        self.filter.setAccessibleName(tr("Finn person"))
         self.filter.textChanged.connect(self._filter)
         self.people: list[dict] = []                # as the server sorts them: most pictures first, after favourites
         self.counts: dict[str, int] = {}
         self._counts_old = True
         self.order = Choice()
-        self.order.addItems(["Flest bilder", "Navn"])
+        self.order.addItems([tr("Flest bilder"), tr("Navn")])
         self.order.set_glyphs("photos", "letters")
         self.order.setMinimumWidth(160)
-        self.order.setAccessibleName("Sorter etter")
+        self.order.setAccessibleName(tr("Sorter etter"))
         self.order.setCurrentIndex(int(by == "name"))
         self.order.currentIndexChanged.connect(self._reorder)
         self.list = Faces()
@@ -222,7 +223,7 @@ class PeoplePage(QWidget):
         self.list.setMouseTracking(True)
         Glide(self.list)
         self.list.setItemDelegate(_FaceDelegate(thumbs, self.list))
-        self.list.setAccessibleName("Personer")
+        self.list.setAccessibleName(tr("Personer"))
         self.list.itemClicked.connect(self._choose)
         self.list.itemActivated.connect(self._choose)
         thumbs.ready.connect(lambda key: key.startswith("person-") and self.list.viewport().update())
@@ -246,7 +247,7 @@ class PeoplePage(QWidget):
 
     def fill(self, people: list[dict]) -> None:
         self.people, self._counts_old = people, True
-        self.count.setText(f"{number(len(people))} med navn")
+        self.count.setText(tr("{n} med navn", n=number(len(people))))
         self._arrange()
         if self.isVisible():
             self.fetch_faces()

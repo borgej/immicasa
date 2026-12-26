@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from core import colours
 from core.colours import BITS, asked, found, in_words, name_of
 
 
@@ -49,3 +50,9 @@ def test_it_is_quick():
     for _ in range(50):
         found(points)
     assert (time.perf_counter() - began) / 50 < .01
+
+
+def test_colours_are_understood_in_english_too():
+    assert asked("colour:blue") == asked("color: Blue") == asked("blue") == BITS["blue"]
+    assert asked("svart-hvitt") == asked("svart hvitt") == BITS["mono"]
+    assert colours.word("colour:blue") == colours.word("farge:blå") == BITS["blue"] and not colours.word("blue")

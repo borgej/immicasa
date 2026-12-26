@@ -5,10 +5,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from core import settings
-from ui.theme import set_mode
-from ui.window import Window
-from ui.words import Words
+from core import language, settings
+
+language.use(settings.load()["language"])       # first of all: many texts are read when the modules below are loaded
+
+from ui.theme import set_mode                   # noqa: E402
+from ui.window import Window                    # noqa: E402
+from ui.words import Words                      # noqa: E402
 
 
 def main() -> int:
@@ -17,9 +20,10 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("ImmiCasa")
     app.setStyle("Fusion")
-    words = Words(app)
-    app.installTranslator(words)
-    app.translate("QShortcut", "Space")         # PySide looks once for a method in Words, and needs Python for that: get it done
+    if not language.english:                    # Qt's own words are English
+        words = Words(app)
+        app.installTranslator(words)
+        app.translate("QShortcut", "Space")     # PySide looks once for a method in Words, and needs Python for that: get it done
     set_mode(settings.load()["theme"])
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     window = Window(QIcon(str(base / "ImmiCasa.ico")))

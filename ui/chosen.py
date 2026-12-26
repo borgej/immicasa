@@ -8,9 +8,10 @@ from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtGui import QFontMetrics, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from core.language import many, tr, number
 from core.api import ImmichError
 from core.config import CHOSEN_FEW, CHOSEN_LEAST, CHOSEN_MOST, KIND_PAGE
-from core.library import Asset, day_title, file_size, number
+from core.library import Asset, day_title, file_size, clock, pictures
 from ui.tasks import Tasks
 from ui.theme import CAPTION, font, theme
 
@@ -152,9 +153,9 @@ def _moved(day: str, n: int) -> str:
 
 
 def in_words(images: int, videos: int) -> str:
-    parts = [f"{number(images)} {'bilde' if images == 1 else 'bilder'}"] * bool(images)
-    parts += [f"{number(videos)} {'video' if videos == 1 else 'videoer'}"] * bool(videos)
-    return " og ".join(parts)
+    parts = [pictures(images)] * bool(images)
+    parts += [many(videos, "1 video", "{n} videoer")] * bool(videos)
+    return tr(" og ").join(parts)
 
 
 class Chosen(QWidget):
@@ -180,13 +181,13 @@ class Chosen(QWidget):
     def show_chosen(self, assets: list[Asset], held: int, sizes: Sizes) -> None:
         images = sum(a.is_image for a in assets)
         words = in_words(images, len(assets) - images)
-        kept = f", {number(held)} holdt" if held else ""
+        kept = tr(", {held} holdt", held=number(held)) if held else ""
         single, self._single = self._single, len(assets) == 1
         if self._single:
             info = sizes.facts()
             if info:
                 when, wide, high = info["localDateTime"], info.get("width"), info.get("height")
-                facts = [f"{day_title(when[:10])} kl. {when[11:16]}", f"{wide} × {high}" if wide and high else "",
+                facts = [f"{day_title(when[:10])} {clock(when[11:16])}", f"{wide} × {high}" if wide and high else "",
                          file_size(sizes.total()[0]) if sizes.total()[0] else ""]
                 self.show_text(info["originalFileName"], ", ".join(x for x in facts if x) + kept)
             elif sizes.total()[2] or not single or not self.title or not self.isVisible():
@@ -195,9 +196,9 @@ class Chosen(QWidget):
         much, waiting, lost = sizes.total()
         if waiting:
             share = 100 * (len(assets) - waiting) // max(1, len(assets))
-            detail = "Regner ut størrelsen …" + (f" {share} %" if share else "")
+            detail = tr("Regner ut størrelsen …") + (f" {share} %" if share else "")
         else:
-            detail = f"{'Minst ' if lost else ''}{file_size(much)} til sammen" if much else ""
+            detail = tr("Minst {size} til sammen" if lost else "{size} til sammen", size=file_size(much)) if much else ""
         self.show_text(words + kept, detail)
 
     def sizeHint(self) -> QSize:

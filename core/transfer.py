@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Event
 from typing import BinaryIO
 
+from core.language import tr
 from core.api import ImmichError
 from core.labels import sidecar
 from core.problems import explain
@@ -23,7 +24,7 @@ Progress = Callable[[int, int, str], None]      # done, total, file name
 
 def safe_name(name: str) -> str:
     """A file name from the server, stripped of anything that could leave the folder."""
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or "bilde"
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(". ") or tr("bilde")
     return "_" + name if re.match(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\.|$)", name) else name
 
 
@@ -74,8 +75,8 @@ def find_media(paths: list[str], extensions: set[str]) -> list[Path]:
 class NotInAlbum(ValueError):
     """The picture is safe in Immich, but the album, or a label, did not take it."""
 
-    def __init__(self, ident: str, why: str, what: str = "men ikke i albumet"):
-        super().__init__(f"ligger i Immich, {what}: {why}")
+    def __init__(self, ident: str, why: str, what: str = tr("men ikke i albumet")):
+        super().__init__(tr("ligger i Immich, {what}: {why}", what=what, why=why))
         self.ident = ident
 
 
@@ -87,7 +88,7 @@ class Stoppable:
 
     def read(self, size: int = -1) -> bytes:
         if self._cancel.is_set():
-            raise OSError("avbrutt")
+            raise OSError(tr("avbrutt"))
         return self._fh.read(size)
 
     def __getattr__(self, name):
@@ -111,7 +112,7 @@ def send(client, path: Path, album_id: str | None = None, cancel: Event | None =
         try:
             client.change_labels([asset["id"]], extra[0], [])
         except ImmichError as exc:
-            raise NotInAlbum(asset["id"], explain(exc), "men uten etikettene") from None
+            raise NotInAlbum(asset["id"], explain(exc), tr("men uten etikettene")) from None
     if album_id:
         try:
             refused = [r for r in client.add_to_album(album_id, [asset["id"]])
@@ -119,5 +120,5 @@ def send(client, path: Path, album_id: str | None = None, cancel: Event | None =
         except ImmichError as exc:
             raise NotInAlbum(asset["id"], explain(exc)) from None
         if refused:
-            raise NotInAlbum(asset["id"], "serveren sa nei")
+            raise NotInAlbum(asset["id"], tr("serveren sa nei"))
     return "known" if known else "new", asset["id"]

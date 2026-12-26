@@ -15,12 +15,12 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractScrollArea
 
+from core.language import tr, number
 from core.config import (ARRIVED_MS, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
                          SCREENS_AHEAD, SCREENS_BEHIND, SETTLE_MS, THUMBS_IN_MEMORY)
 from core.library import Asset, Section, View, is_month
 from ui import glass
 from ui.glide import Glide
-from ui.sidebar import number
 from ui.theme import CAPTION, font, paint_icon, theme
 from ui.tiles import Tiles
 
@@ -69,7 +69,7 @@ class Lightbox(QAbstractScrollArea):
         self.glide = Glide(self)
         self._tiles, self._small = Tiles(), glass.Small()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("Bilder")
+        self.setAccessibleName(tr("Bilder"))
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self._settle = QTimer(self, singleShot=True, interval=SETTLE_MS)
@@ -606,7 +606,7 @@ class Lightbox(QAbstractScrollArea):
         x = p.fontMetrics().horizontalAdvance(s.title) + 10
         p.setFont(font(CAPTION))
         p.setPen(t.muted)
-        text = "Velg alle" if self._hover == (si, None) and s.assets else number(s.count)
+        text = tr("Velg alle") if self._hover == (si, None) and s.assets else number(s.count)
         p.drawText(box.adjusted(x, 2, 0, 0), Qt.AlignmentFlag.AlignVCenter, text)
 
     def _paint_cell(self, p: QPainter, r: QRect, a: Asset | None, pos: tuple[int, int]) -> None:
@@ -687,7 +687,7 @@ class Lightbox(QAbstractScrollArea):
             end = hi[1] + 1 if si == hi[0] else len(s.assets)
             self.selected.update((x.id, x) for x in s.assets[start:end])
         if missing:
-            self.notice.emit("Noen måneder i utvalget er ikke lastet ennå og ble ikke med. Bla gjennom dem først.")
+            self.notice.emit(tr("Noen måneder i utvalget er ikke lastet ennå og ble ikke med. Bla gjennom dem først."))
 
     def _select_section(self, si: int, add: bool) -> None:
         s = self._sections()[si]

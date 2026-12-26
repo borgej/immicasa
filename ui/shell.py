@@ -12,6 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice, Qt
 from PySide6.QtGui import QImage
 
+from core.language import tr
 from core import config
 from core.scanner import IN_CLOUD
 from ui.film import first_picture
@@ -100,8 +101,7 @@ def draw(path: str, size: str) -> bytes:
             return fh.read()
     image = _drawn(path, config.PREVIEW_SIDE if size == "preview" else config.FULL_SIDE)
     if image.isNull():
-        raise ValueError(f"Windows kan ikke vise {Path(path).suffix.upper().lstrip('.')}-filer. Støtte for flere formater kan "
-                         "hentes i Microsoft Store.")
+        raise ValueError(tr("Windows kan ikke vise {kind}-filer. Støtte for flere formater kan hentes i Microsoft Store.", kind=Path(path).suffix.upper().lstrip('.')))
     return packed(image, "BMP")                 # quick to make and to read
 
 

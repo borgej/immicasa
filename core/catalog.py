@@ -19,6 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import BinaryIO
 
+from core.language import many, tr
 from core import colours, config, metadata, rename
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES
 from core.shared import Shared
@@ -493,7 +494,7 @@ class Catalog:
     def _row(self, asset_id: str) -> sqlite3.Row:
         r = self.db.execute("SELECT * FROM files LEFT JOIN marks ON file = id WHERE id = ?", (asset_id,)).fetchone()
         if r is None:
-            raise ValueError("Bildet er ikke lenger i biblioteket.")
+            raise ValueError(tr("Bildet er ikke lenger i biblioteket."))
         return r
 
     def path(self, asset_id: str) -> str:
@@ -600,8 +601,9 @@ class Catalog:
     @staticmethod
     def _tell_missing(ids: list[str], here: list[str], what: str) -> None:
         if len(here) < len(ids):
-            which, them = (f"{len(ids) - len(here)} av {len(ids)} bilder", "dem") if len(ids) > 1 else ("Bildet", "det")
-            raise ValueError(f"{which} er flyttet eller slettet i mellomtiden, og {what}. Velg {them} på nytt og prøv igjen.")
+            raise ValueError(many(len(ids), "Bildet er flyttet eller slettet i mellomtiden, og {what}. Velg det på nytt og prøv igjen.",
+                                  "{some} av {n} bilder er flyttet eller slettet i mellomtiden, og {what}. Velg dem på nytt og prøv igjen.",
+                                  some=len(ids) - len(here), what=what))
 
     def update_assets(self, ids: list[str], **changes) -> None:
         with self.write() as db:
@@ -612,7 +614,7 @@ class Catalog:
             if "description" in changes:
                 db.executemany("UPDATE marks SET note = ? WHERE file = ?", [(changes["description"], i) for i in ids])
                 self._find_words(db, ids)
-        self._tell_missing(every, ids, "ble ikke endret")
+        self._tell_missing(every, ids, tr("ble ikke endret"))
 
     def labels_of(self, ids: list[str]) -> dict[str, int]:
         """The labels on these pictures, and on how many of them each is."""
@@ -629,7 +631,7 @@ class Catalog:
             db.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)",
                            [(i, t, on) for i in here for on, tags in ((1, add), (0, remove)) for t in tags])
             self._apply_labels(db, here)
-        self._tell_missing(ids, here, "fikk ikke etikettene")
+        self._tell_missing(ids, here, tr("fikk ikke etikettene"))
 
     def sidecar(self, asset_id: str) -> tuple[list[str], str | None] | None:
         """All labels, and the caption written here, for a picture on its way to Immich. None if the file says it all."""
@@ -668,11 +670,9 @@ class Catalog:
                     kept[i] = r["path"]
             self.store([], gone)
         if kept:
-            first = f"«{Path(next(iter(kept.values()))).name}»"
-            raise Refused(f"{first} kunne ikke legges i papirkurven, og er ikke slettet. Er den i bruk, eller er ikke disken "
-                          "koblet til?" if len(ids) == 1 else
-                          f"{len(kept)} av {len(ids)} filer kunne ikke legges i papirkurven, for eksempel "
-                          f"{first}. De er ikke slettet. Er disken koblet til?", list(kept))
+            first = tr("«{name}»", name=Path(next(iter(kept.values()))).name)
+            raise Refused(tr("{first} kunne ikke legges i papirkurven, og er ikke slettet. Er den i bruk, eller er ikke disken koblet til?", first=first) if len(ids) == 1 else
+                          tr("{kept} av {ids} filer kunne ikke legges i papirkurven, for eksempel {first}. De er ikke slettet. Er disken koblet til?", kept=len(kept), ids=len(ids), first=first), list(kept))
 
     def listed(self, ids: list[str]) -> list[tuple[str, str, str]]:
         """Id, path and time taken, oldest first. Without those that are gone."""
@@ -687,8 +687,8 @@ class Catalog:
                 files = [(self.path(i), new) for i, new in wanted]
                 folders = rename.Folders([path for path, _new in files])
                 if not all(folders.free(path, new) for path, new in files):
-                    raise ValueError("Noen filer fikk tilbake et eldre navn akkurat nå, og da er ikke alle de nye navnene ledige. "
-                                     "Prøv en gang til.")
+                    raise ValueError(tr("Noen filer fikk tilbake et eldre navn akkurat nå, og da er ikke alle de nye navnene ledige. "
+                                     "Prøv en gang til."))
             job = self._write_down(wanted)
             at = {r["n"]: r["now"] for r in job}
             there = {path: n for n, path in at.items()}

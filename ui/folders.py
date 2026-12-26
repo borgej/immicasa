@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, Signal
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QRadioButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from core.language import tr
 from core import scanner
 from core.catalog import ALWAYS, NEVER, ONCE, Catalog
 from core.library import pictures
@@ -20,9 +21,9 @@ from ui.glide import Glide
 from ui.theme import Button, ShortLabel, font, icon, theme
 
 PATH, LISTED = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
-MODES = ((ALWAYS, "Søk alltid", "Nye bilder dukker opp av seg selv"),
-         (ONCE, "Søk én gang", "Bildene hentes inn nå, og mappen sjekkes ikke igjen"),
-         (NEVER, "Ikke ta med", "Mappen og alt under den holdes utenfor"))
+MODES = ((ALWAYS, tr("Søk alltid"), tr("Nye bilder dukker opp av seg selv")),
+         (ONCE, tr("Søk én gang"), tr("Bildene hentes inn nå, og mappen sjekkes ikke igjen")),
+         (NEVER, tr("Ikke ta med"), tr("Mappen og alt under den holdes utenfor")))
 WORDS = {m: words for m, words, _ in MODES}
 
 
@@ -44,8 +45,8 @@ class Switch(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        for source, glyph, text, tip in (("local", "pc", "&Denne PC-en", "Bilder i mapper på denne PC-en"),
-                                         ("immich", "server", "Immi&ch", "Bilder på Immich-serveren")):
+        for source, glyph, text, tip in (("local", "pc", tr("Lokale &filer"), tr("Bilder i mapper på denne PC-en")),
+                                         ("immich", "server", tr("Immi&ch"), tr("Bilder på Immich-serveren"))):
             b = Whole(glyph, text, tip)
             b.setCheckable(True)
             b.clicked.connect(lambda _c=False, s=source: self.wanted.emit(s))
@@ -139,13 +140,13 @@ class SearchStrip(QWidget):
         words.addWidget(self.text)
         words.addWidget(self.where)
         lay.addLayout(words, 1)
-        lay.addWidget(Button("close", tip="Stopp søket", slot=stop))
+        lay.addWidget(Button("close", tip=tr("Stopp søket"), slot=stop))
         self.hide()
 
     def tell(self, seen: int, folder: str) -> None:
         """No folder: it waits for another window, which is giving files new names."""
-        self.text.setText(f"Leter: {pictures(seen)}" if folder or seen else "Venter med å lete")
-        self.where.setText(folder or ("" if seen else "Et annet ImmiCasa-vindu gir filer nye navn"))
+        self.text.setText(tr("Leter: {seen}", seen=pictures(seen)) if folder or seen else tr("Venter med å lete"))
+        self.where.setText(folder or ("" if seen else tr("Et annet ImmiCasa-vindu gir filer nye navn")))
         self.show()
 
 
@@ -156,13 +157,13 @@ class Welcome(Dialog):
         super().__init__(parent)
         self.choice = ""
         self._marks: list[tuple[QLabel, str]] = []
-        self.setWindowTitle("Velkommen til ImmiCasa")
+        self.setWindowTitle(tr("Velkommen til ImmiCasa"))
         self.setMinimumWidth(520)
         logo = QLabel()
         logo.setPixmap(parent.windowIcon().pixmap(56, 56))
-        title = QLabel("Hvor er bildene dine?")
+        title = QLabel(tr("Hvor er bildene dine?"))
         title.setProperty("title", True)
-        note = QLabel("Du kan legge til den andre når som helst, og bytte mellom dem øverst til venstre.", wordWrap=True)
+        note = QLabel(tr("Du kan legge til den andre når som helst, og bytte mellom dem øverst til venstre."), wordWrap=True)
         note.setProperty("muted", True)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 28)
@@ -171,8 +172,8 @@ class Welcome(Dialog):
             lay.addWidget(w)
         lay.addSpacing(8)
         for source, glyph, name, words in (
-                ("local", "pc", "På denne PC-en", "Du velger mappene. Bildene blir liggende der de er."),
-                ("immich", "server", "På en Immich-server", "Du trenger adressen til serveren og en API-nøkkel.")):
+                ("local", "pc", tr("På denne PC-en"), tr("Du velger mappene. Bildene blir liggende der de er.")),
+                ("immich", "server", tr("På en Immich-server"), tr("Du trenger adressen til serveren og en API-nøkkel."))):
             b = QPushButton()
             b.setProperty("kind", "card")
             b.setAccessibleName(name)
@@ -209,8 +210,8 @@ class Welcome(Dialog):
 def disks() -> list[tuple[str, str]]:
     """(path, name) of the usual places for pictures, and then every disk."""
     S, found = QStandardPaths.StandardLocation, []
-    for place, name in ((S.PicturesLocation, "Bilder"), (S.DesktopLocation, "Skrivebord"),
-                        (S.DownloadLocation, "Nedlastinger"), (S.DocumentsLocation, "Dokumenter")):
+    for place, name in ((S.PicturesLocation, tr("Bilder")), (S.DesktopLocation, tr("Skrivebord")),
+                        (S.DownloadLocation, tr("Nedlastinger")), (S.DocumentsLocation, tr("Dokumenter"))):
         path = os.path.normpath(QStandardPaths.writableLocation(place) or "")
         if path != "." and path not in [p for p, _ in found]:
             found.append((path, name))
@@ -240,18 +241,18 @@ class FolderDialog(Dialog):
         super().__init__(parent)
         self.tasks = tasks
         self.modes = dict(modes)
-        self.setWindowTitle("Mapper på PC-en")
+        self.setWindowTitle(tr("Mapper på PC-en"))
         self.resize(860, 620)
-        title = QLabel("Hvilke mapper skal være med?")
+        title = QLabel(tr("Hvilke mapper skal være med?"))
         title.setProperty("title", True)
-        note = QLabel("Bildene flyttes ikke og endres ikke. Undermapper følger mappen de ligger i, til du velger noe annet.",
+        note = QLabel(tr("Bildene flyttes ikke og endres ikke. Undermapper følger mappen de ligger i, til du velger noe annet."),
                       wordWrap=True)
         note.setProperty("muted", True)
         self.tree = QTreeWidget(columnCount=2)
         self.tree.setHeaderHidden(True)
         Glide(self.tree)
         self.tree.setProperty("framed", True)
-        self.tree.setAccessibleName("Mapper")
+        self.tree.setAccessibleName(tr("Mapper"))
         self.tree.setUniformRowHeights(True)
         self.tree.setIconSize(QSize(16, 16))
         self.tree.header().setStretchLastSection(False)
@@ -267,7 +268,7 @@ class FolderDialog(Dialog):
         side.addWidget(self.name)
         side.addSpacing(6)
         for mode, words, more in MODES:
-            r = QRadioButton({ONCE: "Søk é&n gang"}.get(mode, "&" + words))
+            r = QRadioButton({ONCE: tr("Søk é&n gang")}.get(mode, "&" + words))
             r.clicked.connect(lambda _c=False, m=mode: self._set(m))
             r.setAccessibleDescription(more)
             self.group.addButton(r)
@@ -278,18 +279,18 @@ class FolderDialog(Dialog):
             side.addWidget(r)
             side.addWidget(text)
         side.addSpacing(10)
-        head = QLabel("Disse er med")
+        head = QLabel(tr("Disse er med"))
         head.setProperty("heading", True)
         side.addWidget(head)
         self.included = QListWidget()
         self.included.setProperty("framed", True)
         Glide(self.included)
         self.included.setIconSize(QSize(16, 16))
-        self.included.setAccessibleName("Mapper som er med")
+        self.included.setAccessibleName(tr("Mapper som er med"))
         self.included.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.included.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.included.itemClicked.connect(lambda i: self.show_folder(i.data(PATH)))
-        self.b_remove = Button("close", "&Fjern fra listen", kind="plain")
+        self.b_remove = Button("close", tr("&Fjern fra listen"), kind="plain")
         self.b_remove.clicked.connect(self._remove)
         self.included.currentItemChanged.connect(lambda *_: self.b_remove.setEnabled(self.included.currentItem() is not None))
         side.addWidget(self.included, 1)
@@ -302,10 +303,10 @@ class FolderDialog(Dialog):
         middle.setSpacing(24)
         middle.addWidget(self.tree, 1)
         middle.addWidget(right)
-        ok = QPushButton("&Lagre og søk", default=True)
+        ok = QPushButton(tr("&Lagre og søk"), default=True)
         ok.setProperty("kind", "primary")
         ok.clicked.connect(self.accept)
-        cancel = QPushButton("&Avbryt")
+        cancel = QPushButton(tr("&Avbryt"))
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -341,7 +342,7 @@ class FolderDialog(Dialog):
         if item.data(0, LISTED):
             return
         item.setData(0, LISTED, True)
-        wait = QTreeWidgetItem(item, ["Henter …"])
+        wait = QTreeWidgetItem(item, [tr("Henter …")])
         wait.setFlags(Qt.ItemFlag.NoItemFlags)
         path = item.data(0, PATH)
 
@@ -358,7 +359,7 @@ class FolderDialog(Dialog):
 
         def failed(_exc):
             try:
-                wait.setText(0, "Mappen kan ikke åpnes")
+                wait.setText(0, tr("Mappen kan ikke åpnes"))
                 item.setData(0, LISTED, False)
             except RuntimeError:
                 pass
@@ -402,7 +403,7 @@ class FolderDialog(Dialog):
 
     def _chosen(self) -> None:
         path = self._path()
-        self.name.setText(path or "Velg en mappe")
+        self.name.setText(path or tr("Velg en mappe"))
         for mode, r in self.radios.items():
             r.setEnabled(bool(path))
             if path and mode == Catalog.mode_of(path, self.modes):

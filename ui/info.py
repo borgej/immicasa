@@ -8,13 +8,14 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from core.language import decimal, tr
 from core.config import FACE, FACT_WIDTH
-from core.library import day_title, file_size
+from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
 from ui.theme import Button, ShortLabel, field, font, mark, paint_icon, round_pixmap, theme
 
-LOCKED = "Klikk hengelåsen i biblioteket for å tillate endringer"
+LOCKED = tr("Klikk hengelåsen i biblioteket for å tillate endringer")
 
 
 class Link(QPushButton):
@@ -53,8 +54,8 @@ class Histogram(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedHeight(72)
-        self.setAccessibleName("Histogram")
-        self.setToolTip("Histogram: mørke toner til venstre, lyse til høyre")
+        self.setAccessibleName(tr("Histogram"))
+        self.setToolTip(tr("Histogram: mørke toner til venstre, lyse til høyre"))
         self.bars: list[list[int]] = []
 
     def show_pixels(self, rgbx: bytes) -> None:
@@ -105,11 +106,11 @@ class Facts(QWidget):
             words = QVBoxLayout()
             words.setSpacing(1)
             if link and link[0] == "map":
-                button = Link(text, lambda at=link[1]: self._maps(at), "Åpne stedet i et kart i nettleseren")
+                button = Link(text, lambda at=link[1]: self._maps(at), tr("Åpne stedet i et kart i nettleseren"))
                 button.setObjectName("maps")
                 words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
             elif link:
-                words.addWidget(Link(text, lambda to=link: self.linked.emit(to), f"Vis alle bilder: {text}"), 0,
+                words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tr("Vis alle bilder: {what}", what=text)), 0,
                                 Qt.AlignmentFlag.AlignLeft)
             elif glyph == "file":               # one long word cannot wrap
                 label = ShortLabel(text, Qt.TextElideMode.ElideMiddle)
@@ -130,7 +131,7 @@ class Facts(QWidget):
         for name, address in map_pages(*at):
             mark(menu.addAction(name, lambda to=address: QDesktopServices.openUrl(QUrl(to))), "globe")
         menu.addSeparator()
-        mark(menu.addAction("&Kopier koordinatene",
+        mark(menu.addAction(tr("&Kopier koordinatene"),
                             lambda: QGuiApplication.clipboard().setText("{:.6f}, {:.6f}".format(*at))), "duplicates")
         button = self.findChild(QPushButton, "maps")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
@@ -158,15 +159,15 @@ class _FaceRow(QWidget):
         width = FACT_WIDTH - 40
         if self.name:
             line.addWidget(Link(self.name, lambda: panel.linked.emit(("person", person["id"], self.name)),
-                                f"Vis alle bilder av {self.name}", width))
+                                tr("Vis alle bilder av {name}", name=self.name), width))
         elif panel.writable:
-            line.addWidget(Link("Hvem er dette?", lambda: panel.named.emit(face), "Sett navn på ansiktet", width))
+            line.addWidget(Link(tr("Hvem er dette?"), lambda: panel.named.emit(face), tr("Sett navn på ansiktet"), width))
         else:
-            unknown = QLabel("Ukjent")
+            unknown = QLabel(tr("Ukjent"))
             unknown.setProperty("muted", True)
             line.addWidget(unknown)
         line.addStretch()
-        more = Button("more", tip=f"Valg for {self.name or 'ansiktet'}")
+        more = Button("more", tip=(tr("Valg for {name}", name=self.name) if self.name else tr("Valg for ansiktet")))
         more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         more.setEnabled(panel.writable)
         if not panel.writable:
@@ -177,9 +178,9 @@ class _FaceRow(QWidget):
 
     def _menu(self, button) -> None:
         menu = Menu(self)
-        mark(menu.addAction("&Dette er en annen …" if self.name else "&Hvem er dette? …",
+        mark(menu.addAction(tr("&Dette er en annen …") if self.name else tr("&Hvem er dette? …"),
                             lambda: self.panel.named.emit(self.face)), "people" if self.name else "add_person")
-        mark(menu.addAction("&Fjern fra bildet …", lambda: self.panel.removed.emit(self.face)), "close")
+        mark(menu.addAction(tr("&Fjern fra bildet …"), lambda: self.panel.removed.emit(self.face)), "close")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()
 
@@ -266,10 +267,10 @@ def map_pages(lat: float, lon: float) -> tuple[tuple[str, str], ...]:
     """Only the position is in the address, never anything about the picture."""
     at = f"{lat:.6f},{lon:.6f}"
     sides = f"{abs(lat):.6f}_{'N' if lat >= 0 else 'S'}_{abs(lon):.6f}_{'E' if lon >= 0 else 'W'}"
-    return (("&Google Maps", f"https://www.google.com/maps/search/?api=1&query={at}"),
-            ("&OpenStreetMap", f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=16/{lat:.6f}/{lon:.6f}"),
-            ("Google &Earth", f"https://earth.google.com/web/search/{at}"),
-            ("Geo&Hack", f"https://geohack.toolforge.org/geohack.php?params={sides}"))
+    return ((tr("&Google Maps"), f"https://www.google.com/maps/search/?api=1&query={at}"),
+            (tr("&OpenStreetMap"), f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=16/{lat:.6f}/{lon:.6f}"),
+            (tr("Google &Earth"), f"https://earth.google.com/web/search/{at}"),
+            (tr("Geo&Hack"), f"https://geohack.toolforge.org/geohack.php?params={sides}"))
 
 
 def describe(d: dict) -> list[tuple]:
@@ -281,15 +282,15 @@ def describe(d: dict) -> list[tuple]:
     if x.get("fileSizeInByte"):
         much = x["fileSizeInByte"]
         size += ", " * bool(size) + file_size(much)
-    facts: list[tuple] = [("year", day, f"kl. {when[11:16]}", ("day", when[:10], day)),
+    facts: list[tuple] = [("year", day, clock(when[11:16]), ("day", when[:10], day)),
                           ("file", d["originalFileName"], size, None)]
     if d.get("folder"):
         name = d["folder"].rstrip("\\").rsplit("\\", 1)[-1]
         facts.append(("folder", name, "", ("folder", d["folder"], name)))
     make, model = x.get("make") or "", x.get("model") or ""
     camera = (model if model.startswith(make) else f"{make} {model}").strip()
-    shot = [f"f/{x['fNumber']:g}".replace(".", ",") if x.get("fNumber") else "", f"{x['exposureTime']} s" if x.get("exposureTime") else "",
-            f"ISO {x['iso']}" if x.get("iso") else "", f"{x['focalLength']:g} mm".replace(".", ",") if x.get("focalLength") else ""]
+    shot = [decimal(f"f/{x['fNumber']:g}") if x.get("fNumber") else "", f"{x['exposureTime']} s" if x.get("exposureTime") else "",
+            f"ISO {x['iso']}" if x.get("iso") else "", decimal(f"{x['focalLength']:g} mm") if x.get("focalLength") else ""]
     shot_text = "   ".join(s for s in shot if s)
     if camera or shot_text:
         link = ("filter", {k: x[k] for k in ("make", "model") if x.get(k)}, camera) if camera else None
@@ -300,8 +301,8 @@ def describe(d: dict) -> list[tuple]:
         facts.append(("place", place, x.get("country") or "" if x.get("city") else "", link))
     lat, lon = x.get("latitude"), x.get("longitude")
     if lat is not None and lon is not None and (lat or lon):    # 0, 0 is a camera that did not know
-        where = f"{abs(lat):.4f}° {'N' if lat >= 0 else 'S'}, {abs(lon):.4f}° {'Ø' if lon >= 0 else 'V'}".replace(".", ",")
-        facts.append(("globe", "Vis i kart", where, ("map", (lat, lon), "")))
+        where = f"{decimal(f'{abs(lat):.4f}')}° {'N' if lat >= 0 else 'S'}, {decimal(f'{abs(lon):.4f}')}° {tr('Ø') if lon >= 0 else tr('V')}"
+        facts.append(("globe", tr("Vis i kart"), where, ("map", (lat, lon), "")))
     for tag in d.get("tags") or []:
         facts.append(("tag", tag["value"], "", ("tag", tag["id"], tag["value"])))
     return facts
