@@ -9,7 +9,7 @@ import time
 from ctypes import POINTER, Structure, c_int, c_void_p, c_wchar_p, wintypes
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QRect, Qt
 from PySide6.QtGui import QImage
 
 from core.language import tr
@@ -80,13 +80,35 @@ def _small(path: str, side: int) -> QImage:
     return _drawn(path, side)
 
 
+def drawn(path: str, side: int) -> QImage:
+    """The whole picture, about this large. Null when nobody can draw it."""
+    image = reduced(path, side) if Path(path).suffix.lower() in config.READABLE else QImage()
+    return _drawn(path, side) if image.isNull() else image
+
+
+def _face(path: str, box: tuple[float, float, float, float]) -> bytes:
+    """One face, with a little around it. box: left, top, right and bottom in fractions of the picture."""
+    image = drawn(path, config.FACE_SIDE)
+    if image.isNull():
+        return b""
+    w, h = image.width(), image.height()
+    side = max(1.0, config.FACE_ROOM * max((box[2] - box[0]) * w, (box[3] - box[1]) * h))
+    area = QRect(round((box[0] + box[2]) / 2 * w - side / 2), round((box[1] + box[3]) / 2 * h - side / 2), round(side), round(side))
+    cut = image.copy(area.intersected(image.rect()))
+    if max(cut.width(), cut.height()) > config.THUMB_SIDE:
+        cut = cut.scaled(config.THUMB_SIDE, config.THUMB_SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return packed(cut, "JPG", config.THUMB_QUALITY)
+
+
 def _drawn(path: str, side: int) -> QImage:
     image = picture(path, side)
     return first_picture(path) if image.isNull() and Path(path).suffix.lower() in config.VIDEOS else image
 
 
-def draw(path: str, size: str) -> bytes:
+def draw(path: str, size: str | tuple) -> bytes:
     """What the library on this PC shows: small ones as JPEG, large ones as the file itself when Qt can read it."""
+    if isinstance(size, tuple):
+        return _face(path, size)
     if size == "thumbnail":
         image = _small(path, config.THUMB_SIDE)
         if image.isNull():

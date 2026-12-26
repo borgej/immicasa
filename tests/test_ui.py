@@ -598,6 +598,7 @@ def face(ident="f1", who=None):
 
 
 def test_people_in_the_side_list(win):
+    win.conf["people_by"] = "name"
     win.fake.people = [person("a", "Åse"), person("b", "bo"), person("c", "Carl"), person("d", "")]
     win.reload()
     top = lambda: next(i for _p, i in win.tree._all(win.tree.invisibleRootItem()) if i.data(0, window_module.ROLE) == ("people",))
@@ -662,7 +663,7 @@ def test_faces_can_be_added_named_and_removed(win, monkeypatch):
     monkeypatch.setattr(viewer_module, "ask", lambda *a: True)
     win.fake.faces = [face(who=person("u", ""))]
     v = viewing(win, writable=True)
-    monkeypatch.setattr(v, "_ask_person", lambda: (None, "Kari"))
+    monkeypatch.setattr(v, "_ask_person", lambda _box: (None, "Kari"))
     v.b_person.click()
     assert v.canvas.marking
     v.canvas.marked.emit(QRectF(.1, .2, .5, .4))
@@ -674,11 +675,11 @@ def test_faces_can_be_added_named_and_removed(win, monkeypatch):
     v._name_face(win.fake.faces[0])             # Kari was just made, so this is her
     win.until(lambda: len(win.fake.writes) == 3)
     assert win.fake.writes.pop() == ("PUT", "/faces/new", {"id": "f1"})
-    monkeypatch.setattr(v, "_ask_person", lambda: (None, "Siri"))
+    monkeypatch.setattr(v, "_ask_person", lambda _box: (None, "Siri"))
     v._name_face(win.fake.faces[0])
     win.until(lambda: len(win.fake.writes) == 3)
     assert win.fake.writes[2] == ("PATCH", "/people/u", {"name": "Siri"})
-    monkeypatch.setattr(v, "_ask_person", lambda: ("b", "Bo"))
+    monkeypatch.setattr(v, "_ask_person", lambda _box: ("b", "Bo"))
     v._name_face(win.fake.faces[0])
     win.until(lambda: len(win.fake.writes) == 4)
     assert win.fake.writes[3] == ("PUT", "/faces/b", {"id": "f1"})
@@ -856,7 +857,7 @@ def test_a_new_face_after_a_saved_turn_uses_the_turned_picture(win, monkeypatch)
     v.b_save.click()
     win.until(lambda: v.saved.angle == 90)
     assert (v._plain.width(), v._plain.height()) == (300, 400)
-    monkeypatch.setattr(v, "_ask_person", lambda: ("b", "Bo"))
+    monkeypatch.setattr(v, "_ask_person", lambda _box: ("b", "Bo"))
     v._marked(QRectF(.1, .2, .5, .4))
     win.until(lambda: win.fake.writes[-1][1] == "/faces")
     sent = win.fake.writes[-1][2]
@@ -963,7 +964,7 @@ def test_person_dialogs_are_thrown_away(win, monkeypatch):
     from ui.dialogs import PersonDialog
     monkeypatch.setattr(PersonDialog, "exec", lambda self: 0)
     for _ in range(3):
-        win.viewer._ask_person()
+        win.viewer._ask_person(None)
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert not win.viewer.findChildren(PersonDialog)
 
@@ -993,7 +994,7 @@ def test_the_server_is_asked_before_a_person_is_made(win, monkeypatch):
     win.fake.faces = [face(who=person("u", ""))]
     v = viewing(win, writable=True)
     win.fake.people = [{**person("h", "Kari"), "isHidden": True}]       # not in the list on screen
-    monkeypatch.setattr(v, "_ask_person", lambda: (None, "kari"))
+    monkeypatch.setattr(v, "_ask_person", lambda _box: (None, "kari"))
     v._marked(QRectF(.1, .2, .5, .4))
     win.until(lambda: len(win.fake.writes) == 1)
     assert win.fake.writes[0][1] == "/faces" and win.fake.writes[0][2]["personId"] == "h"
@@ -1996,3 +1997,20 @@ def test_menus_have_a_letter_for_each_choice(win):
         keys = [Q.mnemonic(a.text()).toString() for a in m.actions() if not a.isSeparator()]
         assert all(keys) and len(set(keys)) == len(keys), [a.text() for a in m.actions()]
         assert not any(a.icon().isNull() for a in m.actions() if not a.isSeparator())
+
+
+def test_people_in_the_list_with_their_numbers(win):
+    win.fake.people = [person("a", "Åse"), person("b", "Bo"), person("c", "Carl")]
+    win.fake.counts = {"a": 2, "b": 5, "c": 9}
+    win.reload(tree_only=True)
+    top = lambda: win._item_for(win.tree.invisibleRootItem(), ("people",))
+    shown = lambda: [(i.text(0), i.data(0, window_module.COUNT)) for i in map(top().child, range(top().childCount()))]
+    win.until(lambda: shown() == [("Carl", 9), ("Bo", 5), ("Åse", 2)])
+    top().setExpanded(True)
+    win.tree.setCurrentItem(top().child(0))
+    chosen = win.tree.currentItem()
+    win.people.sort_by("name")
+    assert [n for n, _c in shown()] == ["Bo", "Carl", "Åse"] and win.tree.currentItem() is chosen and top().isExpanded()
+    dialog = window_module.SettingsDialog(win, win.conf)
+    assert dialog.people_by.currentData() == "name"
+    dialog.close()

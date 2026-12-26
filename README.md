@@ -13,7 +13,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
 - **Video in another light.** Turn, zoom, and change light, colour and effects while a video plays. The file is not changed.
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
-- **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces (Immich), and new names for many files with undo.
+- **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
 - **Clean up duplicates** that Immich has found, with the best picture suggested.
@@ -44,7 +44,7 @@ The same tools work on a video while it plays. There they only change what you s
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file.
-- The app talks to your Immich server and nothing else. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
+- The app talks to your Immich server and nothing else, except when you turn on face recognition: then a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The model (InsightFace buffalo_l) is for non-commercial use only. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
 ## Getting started
 
@@ -80,7 +80,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
+Retouching and more effects, duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

@@ -1,5 +1,9 @@
+import multiprocessing
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()            # the process that finds faces ends here, and needs nothing of what is below
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon

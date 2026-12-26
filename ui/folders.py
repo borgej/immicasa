@@ -8,7 +8,7 @@ import string
 import threading
 
 from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QHeaderView, QSizePolicy, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QRadioButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from core.language import tr
@@ -126,6 +126,8 @@ class SearchStrip(QWidget):
         self.text = ShortLabel()
         self.where = ShortLabel(mode=Qt.TextElideMode.ElideMiddle)
         self.where.setFont(font(12))
+        for label in (self.text, self.where):   # from the left, and as wide as there is room for
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.line = ActivityLine(self)
         self.line.show()                        # inside this one; on its own it would be a window
         both = QVBoxLayout(self)

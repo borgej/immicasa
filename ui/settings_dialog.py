@@ -55,6 +55,13 @@ class SettingsDialog(Dialog):
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
+        self.people_by = self._choice((("count", tr("Flest bilder")), ("name", tr("Navn"))), conf["people_by"])
+        self.people_by.set_glyphs("photos", "letters")
+        self.people_by.setAccessibleName(tr("Rekkefølgen på personer"))
+        self.faces = Check(tr("F&inn ansikter i bildene"), checked=bool(conf["faces"]))
+        self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
+        self.faces_immich.setEnabled(self.faces.isChecked() and bool(conf["server"]))
+        self.faces.toggled.connect(lambda on: self.faces_immich.setEnabled(on and bool(conf["server"])))
         self.glass = self._choice(GLASSES, conf["glass"])
         self.glass.set_glyphs("pc", "album", "close")
         self.glass.setAccessibleName(tr("Glass"))
@@ -111,6 +118,8 @@ class SettingsDialog(Dialog):
                 (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
                 (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                (0, tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
+                 ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_immich))),
                 (1, tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
                  "andre typer i en .xmp-fil ved siden av. Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til."),
                  (("", self.in_files),)),
@@ -185,5 +194,5 @@ class SettingsDialog(Dialog):
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
-                "second_screen": self.second_screen.isChecked(),
+                "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100}

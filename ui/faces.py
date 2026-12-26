@@ -1,0 +1,455 @@
+"""Finding faces in the pictures on the PC, and knowing them again. The work is done in another process (core/engine.py); this
+feeds it, writes down what it finds, and says how far it has come."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import threading
+import time
+from collections import Counter, deque
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+
+from core import parts, settings
+from core.catalog import cut_off
+from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_GROUP, FACE_HINT, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+                         FACE_TRY)
+from core.engine import Engine, Stopped
+from core.language import many, number, tr
+from core.library import file_size, pictures
+from core.scanner import IN_CLOUD
+from ui import shell
+from ui.colour_bar import _give_way
+from ui.dialogs import buttons
+from ui.folders import ActivityLine, ShortLabel
+from ui.glass import Dialog
+from ui.render import unpacked
+from ui.theme import Button, Check, font, icon, theme
+
+OFF, FETCHING, WORKING, ASKING, PAUSED, DONE = "off", "fetching", "working", "asking", "paused", "done"
+CRASHES = 5                                     # so many times the other process may go away before we stop
+
+
+def pixels_of(image: QImage) -> tuple[bytes, int, int]:
+    """Red, green and blue for each pixel, without anything between the lines."""
+    if max(image.width(), image.height()) > FACE_SIDE * 1.5:
+        image = image.scaled(FACE_SIDE, FACE_SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    image = image.convertToFormat(QImage.Format.Format_RGB888)
+    wide, high, line = image.width(), image.height(), image.bytesPerLine()
+    data = bytes(image.constBits())
+    if line != wide * 3:
+        data = b"".join(data[y * line:y * line + wide * 3] for y in range(high))
+    return data, wide, high
+
+
+def pixels(path: str) -> tuple[bytes, int, int] | None:
+    """None when nobody can draw it."""
+    image = shell.drawn(path, FACE_SIDE)
+    return None if image.isNull() else pixels_of(image)
+
+
+class Recognition(QObject):
+    """All of it, as the window sees it."""
+    changed = Signal()                          # `state` or `facts`
+    found = Signal()                            # there are more persons, or more pictures of them
+    failed = Signal(object)                     # why it stopped
+    _said = Signal(object, str, object)
+
+    def __init__(self, conf: dict, parent=None):
+        super().__init__(parent)
+        self.conf, self.folder = conf, settings.data_dir() / "faces"
+        self.state, self.facts, self.fetched = OFF, {"left": 0, "seen": 0, "faces": 0, "loose": 0}, 0
+        self.engine: Engine | None = None
+        self._catalog = self._friends = None
+        self._thread: threading.Thread | None = None
+        self._cancel = threading.Event()
+        self._again = False                     # someone got a name: strangers may be known now
+        self._met = False
+        self._said.connect(self._pass_on)
+
+    @property
+    def ready(self) -> bool:
+        return parts.ready(self.folder)
+
+    @property
+    def running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive() and not self._cancel.is_set())
+
+    def _keep(self, **values) -> None:
+        self.conf.update(values)
+        settings.save(self.conf)
+
+    def _now(self, state: str) -> None:
+        self.state = state
+        self.changed.emit()
+
+    # ---- what the user does
+    def turn_on(self) -> None:
+        self._keep(faces="try" if self.conf["faces"] != "on" else "on", faces_paused=False)
+        self.start(self._catalog, self._friends)
+
+    def turn_off(self, remove: bool) -> None:
+        """The names, and who is in which picture, stay."""
+        self._keep(faces="", faces_paused=False)
+        self.stop()
+        before, engine, self.engine = self._thread, self.engine, None
+
+        def end() -> None:
+            if engine:
+                engine.close()
+            if before:
+                before.join()                   # it may be unpacking what is to be removed
+            if remove:
+                parts.remove(self.folder)
+        self._thread = threading.Thread(target=end, daemon=True)        # the next start waits for it
+        self._thread.start()
+        self._now(OFF)
+
+    def go_on(self) -> None:
+        """All of the pictures, or on with it after a pause."""
+        self._keep(faces="on" if self.state == ASKING else self.conf["faces"], faces_paused=False)
+        self.start(self._catalog, self._friends)
+
+    def pause(self) -> None:
+        self._keep(faces_paused=True)
+        self.stop()
+        self._now(PAUSED)
+
+    def named(self) -> None:
+        self._again = True
+        self.start(self._catalog, self._friends)
+
+    # ---- the work
+    def start(self, catalog, friends=None) -> None:
+        """friends() gives the client for Immich, or None. Does nothing unless the user has turned it on."""
+        self._catalog, self._friends = catalog, friends
+        if catalog is None or self.running:
+            return
+        if not self.conf["faces"]:
+            return self._now(OFF)
+        if self.conf["faces_paused"]:
+            return self._now(PAUSED)
+        before, cancel = self._thread, threading.Event()
+        self._cancel = cancel
+        self._now(WORKING if self.ready else FETCHING)
+
+        def work() -> None:
+            try:
+                if before:
+                    before.join()               # the one that was stopped may be in the middle of a picture
+                if not self.ready and not self._fetch(cancel):
+                    return
+                self._say(cancel, "over", self._look_through(cancel, catalog, friends))
+            except Exception as exc:
+                self._say(cancel, "failed", exc)
+            finally:
+                catalog.leave()
+        self._thread = threading.Thread(target=work, daemon=True)
+        self._thread.start()
+
+    def stop(self, wait: float = 0) -> None:
+        self._cancel.set()
+        if wait and self._thread:
+            self._thread.join(wait)
+
+    def close(self) -> None:
+        self.stop()
+        if self.engine:
+            self.engine.close()
+        if self._thread:
+            self._thread.join(2)
+
+    def _say(self, cancel, what: str, value) -> None:
+        try:
+            self._said.emit(cancel, what, value)
+        except RuntimeError:                    # the window closed meanwhile
+            pass
+
+    def _pass_on(self, cancel, what: str, value) -> None:
+        if cancel is not self._cancel or cancel.is_set():
+            return
+        if what == "fetched":
+            self.fetched = value
+            self.changed.emit()
+        elif what == "facts":
+            self.facts = value
+            self._now(WORKING)
+        elif what == "found":
+            self.found.emit()
+        elif what == "over":
+            cancel.set()
+            if value == DONE and self.conf["faces"] == "try":
+                self._keep(faces="on")
+            self._now(value)
+            if self._again:
+                self.start(self._catalog, self._friends)
+        else:
+            cancel.set()
+            self._keep(faces_paused=True)       # not again and again: the user presses when it can be tried
+            self._now(PAUSED)
+            self.failed.emit(value)
+
+    def _fetch(self, cancel) -> bool:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(self.folder).free < parts.ROOM:
+            raise ValueError(tr("Det er ikke nok plass på disken. Det trengs {size}.", size=file_size(parts.ROOM)))
+        told = 0.0
+
+        def tell(n: int) -> None:
+            nonlocal told
+            if time.monotonic() - told > 0.2:
+                told = time.monotonic()
+                self._say(cancel, "fetched", n)
+        try:
+            return parts.fetch(self.folder, tell, cancel.is_set)
+        except parts.Damaged as exc:
+            raise ValueError(tr("Nedlastingen ble skadet på veien. Prøv en gang til.")) from exc
+
+    def _running_engine(self) -> Engine:
+        if self.engine is None:
+            self.engine = Engine(self.folder, self.folder / parts.LIBRARIES)
+        return self.engine
+
+    def _look_through(self, cancel, catalog, friends) -> str:
+        """How it ended: DONE, or ASKING when the user is to say whether to go on."""
+        engine = self._running_engine()
+        if friends and not self._met:
+            self._meet(cancel, engine, catalog, friends)
+        engine.ask("ready")                     # if that fails, no picture is to blame
+        passed: set[str] = set()                # pictures that could not be opened now
+        away: set[str] = set()                  # and folders that are not there
+        crashed: Counter = Counter()
+        trying, seen = self.conf["faces"] == "try", catalog.face_facts()["seen"]
+        told, new, next_sort = 0.0, 0, FACE_SORT_EVERY
+
+        def draw(row):
+            """The pixels, None for one nobody can draw, or False when it could not be opened now."""
+            path = ""
+            try:
+                if cancel.is_set():
+                    return False
+                path = catalog.path(row[0])
+                if any(path.startswith(f.rstrip("\\") + "\\") for f in list(away)) or os.stat(path).st_file_attributes & IN_CLOUD:
+                    return False
+                return pixels(path)
+            except Exception:                   # not only OSError: it may have left the library
+                if path and (folder := cut_off(path)):
+                    away.add(folder)
+                return False
+        with ThreadPoolExecutor(2, thread_name_prefix="faces", initializer=_give_way) as pool:
+            # Once more when the list is empty: new pictures may have been found meanwhile
+            while not cancel.is_set() and (rows := deque(r for r in catalog.without_faces() if r[0] not in passed)):
+                waiting: deque = deque()        # the next ones are drawn while this one is looked at
+                while (rows or waiting) and not cancel.is_set() and not (trying and seen + new >= FACE_TRY):
+                    while rows and len(waiting) < FACE_AHEAD:
+                        row = rows.popleft()
+                        waiting.append((row, pool.submit(draw, row)))
+                    row, drawn = waiting.popleft()
+                    data = drawn.result()
+                    if data is False:
+                        passed.add(row[0])
+                        continue
+                    try:
+                        faces = engine.ask("look", *data, FACE_SURE, FACE_SMALL) if data else []
+                    except ValueError:
+                        passed.add(row[0])
+                        continue
+                    except Stopped:
+                        if cancel.is_set():
+                            break
+                        crashed[row[0]] += 1
+                        if crashed.total() >= CRASHES:
+                            raise
+                        if crashed[row[0]] < 2:
+                            rows.append(row)    # another chance
+                            continue
+                        faces = []
+                    catalog.set_faces(*row, faces)
+                    new += 1
+                    if time.monotonic() - told > COLOUR_TELL_S:
+                        told = time.monotonic()
+                        self._say(cancel, "facts", catalog.face_facts())
+                    if new >= next_sort:
+                        next_sort = new * 2     # each time takes longer, and there is less news
+                        self._sort(cancel, engine, catalog)
+                if trying and seen + new >= FACE_TRY:
+                    break
+        if cancel.is_set():
+            return PAUSED
+        self._sort(cancel, engine, catalog)
+        facts = catalog.face_facts()
+        self._say(cancel, "facts", facts)
+        return ASKING if trying and facts["left"] > len(passed) else DONE
+
+    def _sort(self, cancel, engine: Engine, catalog) -> None:
+        """Faces like somebody known get the same person, and those that are like each other become a new one."""
+        again, self._again = self._again, False
+        loose, fresh, known = catalog.to_sort()
+        if not loose or not (fresh or again) or cancel.is_set():
+            return
+        try:
+            asked = loose if again else loose[:fresh]
+            which, much = engine.ask("nearest", b"".join(p for _i, p in asked), b"".join(p for _i, p in known))
+            belong = {face: known[w][0] for (face, _p), w, m in zip(asked, which, much) if m >= FACE_SAME}
+            rest = [(n, face, p) for n, (face, p) in enumerate(loose) if face not in belong]
+            alike = engine.ask("groups", b"".join(p for _n, _f, p in rest), sum(n < fresh for n, _f, _p in rest), FACE_SAME, FACE_GROUP)
+        except Stopped:
+            self._again = again
+            raise
+        catalog.set_sorted([f for f, _p in loose[:fresh]], belong, [[rest[i][1] for i in g] for g in alike])
+        if belong or alike:
+            self._say(cancel, "found", None)
+
+    def _meet(self, cancel, engine: Engine, catalog, friends) -> None:
+        """Those who have a name in Immich are known here too, by the face Immich shows. Only read from the server."""
+        client = None
+        try:
+            client = friends()
+            if client is None:
+                return
+            known, met = [p for p in client.people() if p["name"]], catalog.met()
+            for p in known:
+                if cancel.is_set():
+                    return
+                face = None
+                if p["id"] not in met:
+                    image = unpacked(client.person_thumbnail(p["id"]))
+                    if not image.isNull():
+                        seen = engine.ask("look", *pixels_of(image), FACE_SURE, FACE_SMALL)
+                        face = max(seen, key=lambda f: f[0][2] - f[0][0])[2] if seen else None
+                catalog.meet([(p["id"], p["name"], face)])
+                self._again = self._again or face is not None
+            self._met = True
+        except Stopped:
+            raise
+        except Exception:                       # the server is not there: another time
+            pass
+        finally:
+            if client:
+                client.close()
+
+    # ---- who can this be?
+    def hint(self, catalog, image: QImage, box: QRectF) -> tuple[bytes | None, list[tuple[str, str]]]:
+        """The print of the face in the frame, and those it is most like, as (id, name) in the library on the PC. Not on the GUI thread."""
+        if not self.conf["faces"] or not self.ready or catalog is None:
+            return None, []
+        engine = self._running_engine()
+        print_ = engine.ask("read", *pixels_of(image), (box.left(), box.top(), box.right(), box.bottom()))
+        known = catalog.known_faces() if print_ else []
+        if not known:
+            return print_, []
+        best: dict[str, float] = {}
+        for (person, _p), much in zip(known, engine.ask("nearest", b"".join(p for _i, p in known), print_)[1]):
+            best[person] = max(much, best.get(person, 0))
+        names = {p["id"]: p["name"] for p in catalog.everyone()}
+        near = sorted((p for p, much in best.items() if much >= FACE_HINT and p in names), key=lambda p: -best[p])
+        return print_, [(p, names[p]) for p in near[:3]]
+
+
+def words(r: Recognition) -> tuple[str, str]:
+    """What is going on, and how far it has come."""
+    left, seen = r.facts["left"], r.facts["seen"]
+    if r.state == FETCHING:
+        return tr("Laster ned ansiktsgjenkjenning"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(parts.SIZE))
+    if r.state == WORKING:
+        return tr("Finner ansikter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
+    if r.state == ASKING:
+        return tr("Prøvd på {seen}", seen=pictures(seen)), many(r.facts["faces"], "Fant 1 ansikt", "Fant {n} ansikter")
+    if r.state == PAUSED:
+        return tr("Ansiktsgjenkjenning er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+    return "", ""
+
+
+class FaceStrip(QWidget):
+    """Below the list of sources while faces are being looked for, or when the user is to say whether to go on."""
+
+    def __init__(self, work: Recognition):
+        super().__init__()
+        self.work = work
+        self.text, self.more = ShortLabel(), ShortLabel()
+        self.more.setFont(font(12))
+        for label in (self.text, self.more):    # from the left, and as wide as there is room for
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.line = ActivityLine(self)
+        self.line.show()
+        self.pause = Button("pause", tip=tr("Sett på pause"), slot=work.pause)
+        self.go = Button("play", tip=tr("Fortsett"), slot=work.go_on)
+        both = QVBoxLayout(self)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.setSpacing(0)
+        both.addWidget(self.line)
+        lay = QHBoxLayout()
+        lay.setContentsMargins(16, 8, 8, 10)
+        both.addLayout(lay)
+        said = QVBoxLayout()
+        said.setSpacing(1)
+        said.addWidget(self.text)
+        said.addWidget(self.more)
+        lay.addLayout(said, 1)
+        lay.addWidget(self.pause)
+        lay.addWidget(self.go)
+        self.hide()
+
+    def tell(self, local: bool) -> None:
+        state = self.work.state
+        text, more = words(self.work)
+        self.text.setText(text)
+        self.more.setText(more)
+        busy = state in (FETCHING, WORKING)
+        self.line.setVisible(busy)
+        self.pause.setVisible(busy)
+        self.go.setVisible(state in (ASKING, PAUSED))
+        # A quick look at some new pictures is not worth mentioning
+        self.setVisible(local and (state in (FETCHING, ASKING, PAUSED) or state == WORKING and self.work.facts["left"] > 0))
+
+
+class StartDialog(Dialog):
+    """What it is, what is fetched and from where, before anything is done."""
+
+    def __init__(self, parent, server: bool, fetched: bool, conf: dict):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Ansiktsgjenkjenning"))
+        self.setFixedWidth(520)
+        self._marks: list[tuple[QLabel, str]] = []
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(14)
+        title = QLabel(tr("Finn personer i bildene på PC-en"))
+        title.setProperty("title", True)
+        lay.addWidget(title)
+        for glyph, head, text in (
+                ("people", tr("Samler ansikter som ligner"), tr("Du gir dem navn, og ImmiCasa kjenner dem igjen i nye bilder.")),
+                ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ansiktene sendes ikke til noen. Du kan sette arbeidet på pause når du vil.")),
+                *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(parts.SIZE)), tr("Modellen InsightFace buffalo_l fra huggingface.co, "
+                   "som er bare for ikke-kommersiell bruk, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))]),
+                ("photos", tr("Prøver på {n} først", n=pictures(FACE_TRY)), tr("Så ser du om det er nyttig før resten av bildene blir gått gjennom."))):
+            row = QHBoxLayout()
+            row.setSpacing(16)
+            mark = QLabel()
+            self._marks.append((mark, glyph))
+            name, more = QLabel(head), QLabel(text, wordWrap=True)
+            name.setProperty("heading", True)
+            more.setProperty("muted", True)
+            both = QVBoxLayout()
+            both.setSpacing(2)
+            both.addWidget(name)
+            both.addWidget(more)
+            both.addStretch()
+            row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+            row.addLayout(both, 1)
+            lay.addLayout(row)
+        self.immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"] and server)
+        self.immich.setVisible(server)
+        lay.addWidget(self.immich)
+        lay.addSpacing(4)
+        self.ok, row = buttons(self, tr("&Start") if fetched else tr("&Last ned og start"))
+        lay.addLayout(row)
+        self.restyle()
+
+    def restyle(self) -> None:
+        for mark, glyph in self._marks:
+            mark.setPixmap(icon(glyph, theme().accent, 24).pixmap(QSize(24, 24)))

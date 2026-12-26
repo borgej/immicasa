@@ -114,6 +114,14 @@ class Thumbnails(QObject):
         """The display gamma changed. Whoever shows pictures asks for them again."""
         self._memory.clear()
 
+    def forget_faces(self) -> None:
+        """Someone got another name, or is known from more pictures."""
+        for key in [k for k in self._memory if k.startswith("person-")]:
+            del self._memory[key]
+        with self._cond:
+            for key in [k for k in self._failed if k.startswith("person-")]:
+                del self._failed[key]
+
     def forget_failures(self) -> None:
         with self._cond:
             self._failed.clear()
@@ -153,12 +161,15 @@ class Thumbnails(QObject):
     def fetch(self, client, key: str, kind: str, ident: str) -> QImage:
         """From the disk, or from the client. Any thread may ask."""
         path = self._dir / key[:2] / key
-        if path.exists():
+        by_hand = kind == "person" and client.is_local      # another picture may show them better tomorrow
+        if path.exists() and not by_hand:
             image = in_file(str(path))
             if not image.isNull():
                 return image
         data = client.person_thumbnail(ident) if kind == "person" else client.thumbnail(ident)
         image = QImage()
+        if data and by_hand:
+            return unpacked(data)
         if data:
             tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
             try:

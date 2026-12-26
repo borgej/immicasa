@@ -22,24 +22,26 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
 from shiboken6 import isValid
 
 from core.language import many, tr, number
-from core import colours, config, credentials, settings, transfer
+from core import colours, config, credentials, parts, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
-from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
+from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
+from core.people import find, in_order
 from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
 from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import ColourChoice, Counting
-from ui.dialogs import LabelDialog, ask, pick
+from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
+from ui.dialogs import LabelDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui import batch, film, prefs, shell
 from ui.settings_dialog import SettingsDialog
-from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar
+from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
 from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
@@ -240,6 +242,8 @@ class Window(QMainWindow):
         self.held: OrderedDict[str, Asset] = OrderedDict()
         self.albums: list[dict] = []
         self._labels: list[str] = []
+        self._person_counts: dict[str, int] = {}        # how many pictures there are of each
+        self._counts_due = False
         self._recent_labels: list[str] = []
         self.relay: VideoRelay | None = None
         self.show_window: Slideshow | None = None
@@ -254,6 +258,10 @@ class Window(QMainWindow):
         self._as_shown = dict(PLAIN)            # the order, kind and colour of what is on screen
         self._entire = None                     # (a view of Immich, the same with every picture loaded)
         self.counting = Counting(self)
+        self.recognition = Recognition(self.conf, self)
+        self.recognition.changed.connect(self._faces_changed)
+        self.recognition.found.connect(self._persons_changed)
+        self.recognition.failed.connect(self._faces_stopped)
         self._writing_words = self._more_words = False
         self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
         self._closing = threading.Event()
@@ -358,6 +366,8 @@ class Window(QMainWindow):
         column.setSpacing(0)
         column.addWidget(self.tree, 1)
         column.addWidget(self.search_strip)
+        self.face_strip = FaceStrip(self.recognition)
+        column.addWidget(self.face_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
         self.tree.itemClicked.connect(self._clicked_again)
         self.box = Lightbox(self.thumbs)
@@ -479,6 +489,9 @@ class Window(QMainWindow):
         self.people.counts_wanted.connect(self._count_people)
         self.people.sorted_by.connect(self._sort_people)
         self.people.chosen.connect(self._open_person)
+        self.people.naming.connect(self._name_person)
+        self.people.hiding.connect(self._hide_person)
+        self.people.pressed.connect(self._faces_pressed)
         self.middle = QStackedWidget()
         self.middle.setMinimumWidth(MIDDLE_LEAST)
         self.library = library
@@ -533,7 +546,8 @@ class Window(QMainWindow):
         self.viewer.notice.connect(self.toast)
         self.viewer.stored.connect(self._something_else)
         self.viewer.stored.connect(self.write_words)
-        self.viewer.people_changed.connect(lambda: self.reload(tree_only=True))
+        self.viewer.people_changed.connect(self._persons_named)
+        self.viewer.likeness = lambda image, box: self.recognition.hint(self.catalog, image, box)
         self.viewer.carried.connect(self._carry)
         self.viewer.replaced.connect(lambda result: self._replaced(self.client, [result]))
         self.viewer.copied.connect(lambda: QTimer.singleShot(REDRAW_MS, self._copy_arrived))
@@ -778,11 +792,133 @@ class Window(QMainWindow):
         def work():
             with ThreadPoolExecutor(4) as pool:
                 return dict(zip(ids, pool.map(c.person_count, ids)))
-        self.tasks.run(work, lambda counts: c is self.client and self.people.set_counts(counts), self._failed, quiet=True)
+
+        def done(counts) -> None:
+            if c is self.client:
+                self._person_counts = counts
+                self.people.set_counts(counts)
+                self._order_people()
+        self._counts_due = False
+        self.tasks.run(work, done, self._failed, quiet=True)
+
+    def _order_people(self) -> None:
+        """The persons in the list of sources, with their numbers. What is unfolded and chosen there stays."""
+        node = self._item_for(self.tree.invisibleRootItem(), ("people",))
+        if node is None:
+            return
+        chosen, bar = self.tree.currentItem(), self.tree.verticalScrollBar()
+        place = bar.value()
+        self.tree.blockSignals(True)
+        items = {i.data(0, ROLE)[1]: i for i in node.takeChildren()}
+        for ident, item in items.items():
+            item.setData(0, COUNT, self._person_counts.get(ident))
+        people = [p for p in self.viewer.people if p["id"] in items]
+        node.addChildren([items[p["id"]] for p in in_order(people, self.conf["people_by"], self._person_counts)])
+        self.tree.setCurrentItem(chosen)
+        self.tree.blockSignals(False)
+        bar.setValue(place)
+
+    # ---- persons on the PC
+    def _look_for_faces(self) -> None:
+        if self.local:
+            self.recognition.start(self.catalog, self._friends)
+
+    def _friends(self) -> ImmichClient | None:
+        """For reading who has a name in Immich. Runs in the background, also when only the pictures on the PC are in use."""
+        server = self.conf["server"]
+        key = credentials.load_key(server) if server and self.conf["faces_immich"] else None
+        return ImmichClient(server, key, True) if key else None
+
+    def _faces_changed(self) -> None:
+        work = self.recognition
+        self.face_strip.tell(self.local)
+        text = tr("ImmiCasa kan finne ansiktene i bildene dine og samle dem person for person. Alt skjer på denne PC-en.")
+        self.people.tell(*{
+            OFF: (text, tr("Slå på …"), tr("Hvem er på bildene?")),
+            FETCHING: (tr("Laster ned det som trengs. Det skjer bare én gang."), "", tr("Gjør klar")),
+            WORKING: ("", "", ""),
+            ASKING: (many(work.facts["left"], "Slik ble de første bildene. 1 bilde gjenstår.", "Slik ble de første bildene. {n} bilder gjenstår."),
+                     tr("Ta resten"), tr("Fant ingen som er med på flere bilder")),
+            PAUSED: (tr("Ansiktsgjenkjenning er satt på pause."), tr("Fortsett"), tr("Satt på pause")),
+            DONE: ("", "", "")}[work.state])
+        if not self.people.people and work.state in (WORKING, DONE):
+            self.people.tell(tr("Ansiktene dukker opp her etter hvert. De som er med på minst tre bilder, blir samlet.") if work.state == WORKING else
+                             tr("Den som er med på minst tre bilder, dukker opp her. Du kan også åpne et bilde og velge «Legg til person»."), "",
+                             tr("Finner ansikter") if work.state == WORKING else tr("Ingen personer ennå"))
+
+    def _faces_pressed(self) -> None:
+        self.start_faces() if self.recognition.state == OFF else self.recognition.go_on()
+
+    def start_faces(self) -> bool:
+        work = self.recognition
+        if not parts.usable():
+            self.toast(tr("Ansiktsgjenkjenning virker bare i den ferdige appen, eller med Python 3.13."))
+            return False
+        dialog = StartDialog(self, bool(self.conf["server"]), work.ready, self.conf)
+        yes = bool(dialog.exec())
+        if yes:
+            if self.conf["server"]:
+                self.conf["faces_immich"] = dialog.immich.isChecked()
+            work.turn_on()
+            self._look_for_faces()
+        dialog.deleteLater()
+        return yes
+
+    def _faces_stopped(self, exc: Exception) -> None:
+        self.toast(tr("Ansiktsgjenkjenningen stoppet: {why}", why=explain(exc)))
+
+    def _persons_changed(self) -> None:
+        """More faces have a person, or the persons other names."""
+        if self.local:
+            self.thumbs.forget_faces()
+            self.reload(tree_only=True)
+
+    def _persons_named(self) -> None:
+        """By the user: strangers may be known now."""
+        if self.local:
+            self.recognition.named()
+            self._persons_changed()
+        else:
+            self._counts_due = True
+            self.reload(tree_only=True)
+
+    def _name_person(self, ident: str, name: str) -> None:
+        c, everyone = self.client, [p for p in self.viewer.people if p["id"] != ident]
+        dialog = PersonDialog(self, everyone, self.thumbs)
+        if name:
+            dialog.name.setText(name)
+            dialog.name.selectAll()
+        dialog.exec()
+        choice = dialog.choice
+        dialog.deleteLater()
+        if not choice or c is not self.client:
+            return
+        other, new = choice
+        if other is None:                       # it may be someone who is hidden, and not in the list
+            same = find([p for p in c.everyone() if p["id"] != ident], new)
+            other = same and same["id"]
+        if other and name and not ask(self, tr("Er de samme person?"), tr("Alle bildene av {name} blir bilder av {other}. Det kan ikke angres.",
+                                                                          name=name, other=new), tr("Slå sammen")):
+            return
+        self.tasks.run(lambda: c.join(ident, other) if other else c.name_person(ident, new), lambda _: self._persons_named(), self._failed)
+
+    def _hide_person(self, ident: str, hidden: bool) -> None:
+        c = self.client
+        self.tasks.run(lambda: c.hide_person(ident, hidden), lambda _: self._persons_changed(), self._failed)
+
+    def _use_faces(self, on: bool) -> None:
+        """The switch in the settings."""
+        if on and not self.conf["faces"]:
+            self.start_faces()
+        elif not on and self.conf["faces"]:
+            self.recognition.turn_off(self.recognition.ready and ask(
+                self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
+                "Navnene, og hvem som er på bildene, blir liggende.", size=file_size(parts.ROOM)), tr("Fjern"), tr("&Behold")))
 
     def _sort_people(self, by: str) -> None:
         self.conf["people_by"] = by
         settings.save(self.conf)
+        self._order_people()
 
     def open_settings(self) -> None:
         dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
@@ -798,6 +934,8 @@ class Window(QMainWindow):
                 self.viewer.canvas.zoom(0)
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
+            self.people.sort_by(self.conf["people_by"])
+            self._use_faces(dialog.faces.isChecked())
         else:
             self._show_gamma(before)
         dialog.deleteLater()
@@ -961,10 +1099,11 @@ class Window(QMainWindow):
                 self.order.addItem(label, by)
             self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
         self.order.setCurrentIndex(max(0, self.order.findData(self.conf["sort"])))
-        self.search.setPlaceholderText(tr("Søk etter filnavn, mappe eller etikett") if local else
+        self.search.setPlaceholderText(tr("Søk etter filnavn, mappe, etikett eller person") if local else
                                        tr("Søk etter motiv, for eksempel barn på stranden"))
         if not local:
             self.search_strip.hide()
+        self._faces_changed()
         self._refresh_actions()
 
     # ---- the order, and pictures or videos
@@ -1111,7 +1250,7 @@ class Window(QMainWindow):
         if self._opening:
             return
         self._opening = True
-        QTimer.singleShot(OPENING_MS, lambda: self._opening and self.client and self.toast(tr("Åpner biblioteket …")))
+        QTimer.singleShot(OPENING_MS, lambda: self._opening and self.client and set(self._when_open) != {"faces"} and self.toast(tr("Åpner biblioteket …")))
 
         def opened(catalog):
             self._opening, jobs = False, self._when_open
@@ -1123,7 +1262,10 @@ class Window(QMainWindow):
                     jobs[what](catalog)
 
         def failed(exc):
+            jobs = self._when_open
             self._opening, self._when_open = False, {}
+            if set(jobs) == {"faces"}:          # the user has not asked for it, and only misses the suggestions
+                return
             if self.client or self._connecting:         # Immich was chosen meanwhile
                 return self._failed(exc)
             self._could_not(tr("Kunne ikke åpne biblioteket: {why}", why=explain(exc)), self.open_local)
@@ -1212,6 +1354,7 @@ class Window(QMainWindow):
         self.search_strip.hide()
         self._news.stop()
         self._look_for_colours()
+        self._look_for_faces()
         self.write_words(quiet=True)            # what was not done when the app was closed
         if problem:
             self._failed(problem)
@@ -1350,6 +1493,7 @@ class Window(QMainWindow):
         if self._regret:                        # it was about the other library
             self._end_toast()
         self._regret, self._due, self._gone, self._starred = None, False, {}, {}
+        self._person_counts = {}
         self.kind.setCurrentIndex(0)
         self.colours.tell_left(0)
         self.search.clear()
@@ -1364,6 +1508,8 @@ class Window(QMainWindow):
         self._show_source()
         self._as_shown = self._arranged()
         self.reload()
+        if self._online and self.conf["faces"]:         # the faces known on the PC are suggested for pictures in Immich too
+            self._with_library("faces", lambda _catalog: None)
 
     def _toggle_read_only(self, on: bool) -> None:
         if not on:
@@ -1416,7 +1562,12 @@ class Window(QMainWindow):
         def work():
             # The years in the list need the months, whatever is shown.
             plain = order == PLAIN
-            return (timeline_view(c, tr("Alle bilder")), c.albums(), c.people(), c.tags(), c.folder_tree(),
+            people = c.people()
+            if c.is_local:                      # also those who are hidden, and names without a picture
+                people = c.people(hidden=True)
+                seen = {p["id"] for p in people}
+                people += [p | {"count": 0} for p in c.everyone() if p["id"] not in seen]
+            return (timeline_view(c, tr("Alle bilder")), c.albums(), people, c.tags(), c.folder_tree(),
                     None if plain else timeline_view(c, tr("Alle bilder"), **order))
         self.tasks.run(work, done, failed)
 
@@ -1472,15 +1623,19 @@ class Window(QMainWindow):
         add(root, tr("Alle bilder"), ("timeline", tr("Alle bilder"), {}), view.total, "photos")
         add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
         add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
-        named = [p for p in people if p["name"] and not p["isHidden"]]
-        self.people.fill(named)
-        self.viewer.people = named
+        self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
+        named = [p for p in self.viewer.people if p.get("count") != 0]
+        self.people.fill([p for p in people if p["count"]] if self.local else named, self.local)
+        self._faces_changed()
         if folders:
             self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
-        if not self.local:
-            node = add(root, tr("Personer"), ("people",), len(named), "people", "pink")
-            for p in sorted(named, key=lambda p: p["name"].casefold()):
-                add(node, p["name"], ("person", p["id"]))
+        node = add(root, tr("Personer"), ("people",), len(named) or None, "people", "pink")
+        if self.local:
+            self._person_counts = {p["id"]: p["count"] for p in named}
+        elif any(p["id"] not in self._person_counts for p in named) or self._counts_due:
+            QTimer.singleShot(0, self, lambda: self._count_people([p["id"] for p in named]))
+        for p in in_order(named, self.conf["people_by"], self._person_counts):
+            add(node, p["name"], ("person", p["id"]), self._person_counts.get(p["id"]))
         if self.albums:
             node = add(root, tr("Album"), glyph="album", color="yellow")
             for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
@@ -2659,6 +2814,7 @@ class Window(QMainWindow):
             return self.toast(tr("Lagrer endringene. Appen lukkes når det er gjort."))
         self.finder.stop(wait=2)
         self.counting.stop(wait=2)
+        self.recognition.stop()
         if self.duplicates.busy(self._close_again):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
@@ -2670,6 +2826,7 @@ class Window(QMainWindow):
         self._closing.set()                     # the rest of the words wait for the next time
         film.stop()
         try:
+            self.recognition.close()
             self.sizes.set_client(None)
             self.uploads.abandon()
             self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)

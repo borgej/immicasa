@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
+from contextlib import suppress
 from dataclasses import replace
 
 from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
@@ -12,6 +13,8 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
+
+from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
@@ -32,7 +35,7 @@ from ui.dialogs import PersonDialog, ask
 from ui.effects import EFFECTS, with_effect
 from ui.glide import Glide
 from ui.screen import Screen
-from ui.info import LOCKED, Facts, Histogram, People, describe
+from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
 
@@ -550,6 +553,8 @@ class Viewer(QWidget):
         self.tone = Tone()
         self._new_people: dict[str, str] = {}   # made here: name -> id
         self.people: list[dict] = []            # everyone with a name
+        self._print: list = []                  # of the face in the frame, once it is known
+        self.likeness = None                    # (picture, frame) -> the print of the face, and names it is like. Set by the window
         self._copying: tuple | None = None      # the state now being saved as a copy
         self._saves = 0                         # how many are on their way, also for pictures left behind
         self._saving: Edits | None = None       # the edits now being stored
@@ -1114,8 +1119,6 @@ class Viewer(QWidget):
     def set_client(self, client, relay) -> None:
         self.client, self.relay = client, relay
         self.ahead.set_client(client)
-        for w in (self.people_title, self.faces, self.b_person):        # not on this PC yet
-            w.setVisible(not client.is_local)
         self._new_people = {}
 
     def open(self, pos: tuple[int, int]) -> None:
@@ -1374,15 +1377,23 @@ class Viewer(QWidget):
         self.canvas.set_marking(not self.canvas.marking)
         self.setFocus()
 
-    def _ask_person(self) -> tuple[str | None, str] | None:
-        dialog = PersonDialog(self, self.people, self.film.thumbs)
+    def _ask_person(self, box: QRectF) -> tuple[str | None, str] | None:
+        dialog, picture = PersonDialog(self, self.people, self.film.thumbs), self._plain
+        self._print = print_ = []               # of this frame, and no other
+
+        def know(answer) -> None:
+            print_[:], near = [answer[0]], answer[1]
+            if near and isValid(dialog):
+                dialog.suggest([name for _id, name in near])
+        if self.likeness and picture is not None:
+            self.tasks.run(lambda: self.likeness(picture, box), know, lambda _exc: None, quiet=True)      # it is only a hint
         dialog.exec()
         dialog.deleteLater()
         return dialog.choice
 
     def _marked(self, mark: QRectF) -> None:
         a, c, picture, ticket = self.asset, self.client, self._plain, self._ticket
-        choice = self._ask_person()
+        choice = self._ask_person(mark)
         if ticket != self._ticket:
             return
         self.canvas.set_marking(False)
@@ -1391,13 +1402,20 @@ class Viewer(QWidget):
         w, h = picture.width(), picture.height()
         box = (round(mark.x() * w), round(mark.y() * h), max(1, round(mark.width() * w)),
                max(1, round(mark.height() * h)))
-        name = choice[1]
-        self._change_people(lambda: c.add_face(a.id, self._person_id(choice), box, (w, h)),
+        name, print_ = choice[1], self._print
+
+        def add() -> None:
+            person, more = self._person_id(choice), ()
+            if c.is_local:
+                with suppress(Exception):       # the user was quicker than the hint. Without it they are only known in this picture
+                    more = print_ or [self.likeness(picture, mark)[0]]
+            c.add_face(a.id, person, box, (w, h), *more)
+        self._change_people(add,
                             tr("La til {name} i bildet.", name=name))
 
     def _name_face(self, face: dict) -> None:
         c, person, ticket = self.client, face.get("person") or {}, self._ticket
-        choice = self._ask_person()
+        choice = self._ask_person(face_box(face))
         if not choice or ticket != self._ticket:
             return
         ident, name = choice
@@ -1410,7 +1428,9 @@ class Viewer(QWidget):
                     if ident is None:
                         c.name_person(person["id"], name)
                         self._new_people[key(name)] = person["id"]
-                if ident:                       # someone got this name a moment ago, or is hidden
+                if ident and c.is_local:
+                    c.join(person["id"], ident)
+                elif ident:                     # someone got this name a moment ago, or is hidden
                     c.move_face(face["id"], ident)
             return self._change_people(give_name, tr("Ansiktet er nå {name}.", name=name))
         self._change_people(lambda: c.move_face(face["id"], self._person_id(choice)),

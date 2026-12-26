@@ -1,0 +1,241 @@
+"""Faces in the window, with pictures on this PC. The other process is played by a small one that sees colours."""
+
+import math
+import sys
+import time
+from array import array
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+import ui.faces as faces_module
+import ui.window as window_module
+from core.catalog import ALWAYS
+from core.engine import Stopped
+from test_faces import who
+from test_ui import app  # noqa: F401 (a fixture)
+from test_ui_local import picture, win  # noqa: F401 (a fixture)
+from ui.faces import ASKING, DONE, OFF, PAUSED
+
+RED, BLUE = "#cc2020", "#2020cc"
+
+
+class Eyes:
+    """A red picture has one person in it, a blue one another, and others nobody."""
+    wait, broken = 0.0, 0
+
+    def __init__(self, *_a):
+        self.closed = False
+
+    def ask(self, name, *given):
+        time.sleep(self.wait)
+        if self.closed or name != "ready" and type(self).broken:
+            type(self).broken -= bool(type(self).broken)
+            raise Stopped("gone")
+        if name == "ready":
+            return True
+        rows = lambda b: [array("f", b[i:i + 2048]) for i in range(0, len(b), 2048)]
+        like = lambda a, b: math.sumprod(a, b)
+        if name in ("look", "read"):
+            r, _g, b = given[0][:3]
+            print_ = who(1) if r > 150 else who(2) if b > 180 else None
+            return print_ if name == "read" else [((.2, .2, .5, .6), .9, print_)] if print_ else []
+        if name == "nearest":
+            some, known = map(rows, given)
+            best = [max(((like(a, k), n) for n, k in enumerate(known)), default=(-1.0, -1)) for a in some]
+            return [n for _m, n in best], [m for m, _n in best]
+        prints, _fresh, same, least = rows(given[0]), *given[1:]
+        out = []
+        for i in range(len(prints)):
+            group = [j for j in range(len(prints)) if like(prints[i], prints[j]) >= same]
+            if len(group) >= least and group not in out:
+                out.append(group)
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def lib(win, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(faces_module, "Engine", Eyes)
+    monkeypatch.setattr(faces_module.parts, "ready", lambda folder: True)
+    monkeypatch.setattr(Eyes, "wait", 0.0)
+    monkeypatch.setattr(Eyes, "broken", 0)
+    for n in range(4):
+        picture(win.pictures / "Folk" / f"r{n}.png", RED)
+    for n in range(3):
+        picture(win.pictures / "Folk" / f"b{n}.png", BLUE)
+    win._library().set_modes({str(win.pictures): ALWAYS})
+    win.open_source("local")
+    win.until(lambda: not win.finder.running and len(win.box.loaded_assets()) == 11)
+    return win
+
+
+def turn_on(w, state=DONE):
+    w.recognition.turn_on()
+    w._look_for_faces()
+    w.until(lambda: w.recognition.state == state and len(w.people.people) == 2)
+
+
+def names(w):
+    return [w.people.list.item(i).text() for i in range(w.people.list.count())]
+
+
+def answer(monkeypatch, module, *choice):
+    class Answer(module.PersonDialog):
+        def exec(self):
+            self.choice = choice
+            return 1
+    monkeypatch.setattr(module, "PersonDialog", Answer)
+
+
+def test_nothing_happens_until_it_is_turned_on(lib):
+    assert lib.recognition.state == OFF and lib.recognition.engine is None
+    lib._show_people()
+    assert not lib.people.invite.isHidden() and lib.people.invite.act.text() == "Slå på …" and lib.face_strip.isHidden()
+
+
+def test_a_name_goes_to_all_that_are_alike(lib, monkeypatch):
+    turn_on(lib)
+    assert lib.conf["faces"] == "on" and names(lib) == ["", ""] and lib.people.invite.isHidden()
+    first = lib.people.people[0]
+    assert first["count"] == 4
+    answer(monkeypatch, window_module, None, "Ane")
+    lib._name_person(first["id"], "")
+    lib.until(lambda: names(lib) == ["Ane", ""])
+    node = lib._item_for(lib.tree.invisibleRootItem(), ("person", first["id"]))
+    lib.tree.setCurrentItem(node)
+    lib.until(lambda: len(lib.box.loaded_assets()) == 4)
+    # A new picture of her is found without help
+    picture(lib.pictures / "Folk" / "r9.png", RED, w=500)
+    lib.find_pictures()
+    lib.until(lambda: lib.catalog.person_count(first["id"]) == 5)
+
+
+def test_the_same_name_makes_them_one(lib, monkeypatch):
+    turn_on(lib)
+    a, b = (p["id"] for p in lib.people.people)
+    answer(monkeypatch, window_module, None, "Ane")
+    lib._name_person(a, "")
+    lib.until(lambda: "Ane" in names(lib))
+    answer(monkeypatch, window_module, a, "Ane")
+    lib._name_person(b, "")
+    lib.until(lambda: names(lib) == ["Ane"] and lib.people.people[0]["count"] == 7)
+
+
+def test_hidden_and_shown_again(lib):
+    turn_on(lib)
+    a = lib.people.people[0]["id"]
+    lib._hide_person(a, True)
+    lib.until(lambda: lib.people.list.count() == 1)
+    assert not lib.people.hidden.isHidden()
+    lib.people.hidden.setChecked(True)
+    assert lib.people.list.count() == 2
+    lib._hide_person(a, False)
+    lib.until(lambda: lib.people.hidden.isHidden() and lib.people.list.count() == 2)
+
+
+def test_some_are_tried_first(lib, monkeypatch):
+    monkeypatch.setattr(faces_module, "FACE_TRY", 8)
+    monkeypatch.setattr(faces_module, "FACE_AHEAD", 2)
+    lib.recognition.turn_on()
+    lib._look_for_faces()
+    lib.until(lambda: lib.recognition.state == ASKING)
+    assert lib.catalog.face_facts()["seen"] == 8 and not lib.face_strip.isHidden() and lib.conf["faces"] == "try"
+    lib.recognition.go_on()
+    lib.until(lambda: lib.recognition.state == DONE and lib.catalog.face_facts()["left"] == 0)
+    assert lib.conf["faces"] == "on" and lib.face_strip.isHidden()
+
+
+def test_pause_and_on(lib, monkeypatch):
+    monkeypatch.setattr(Eyes, "wait", .05)
+    lib.recognition.turn_on()
+    lib._look_for_faces()
+    lib.until(lambda: lib.catalog.face_facts()["seen"] > 0)
+    lib.recognition.pause()
+    assert lib.recognition.state == PAUSED and lib.conf["faces_paused"]
+    lib.find_pictures()
+    lib.until(lambda: not lib.finder.running)
+    assert lib.recognition.state == PAUSED and not lib.recognition.running
+    lib.recognition.go_on()
+    lib.until(lambda: lib.recognition.state == DONE and len(lib.people.people) == 2)
+
+
+def test_a_process_that_dies_a_few_times_and_for_good(lib, monkeypatch):
+    monkeypatch.setattr(Eyes, "broken", 2)
+    turn_on(lib)
+    assert lib.catalog.face_facts()["left"] == 0
+    monkeypatch.setattr(Eyes, "broken", 99)
+    told = []
+    monkeypatch.setattr(lib, "toast", lambda text, *a: told.append(text))
+    lib.catalog.forget_faces()
+    lib._look_for_faces()
+    lib.until(lambda: lib.recognition.state == PAUSED)
+    assert told and lib.conf["faces_paused"]
+
+
+def test_naming_in_the_viewer(lib, monkeypatch):
+    import ui.viewer as viewer_module
+    turn_on(lib)
+    asset = next(a for a in lib.box.loaded_assets() if lib.catalog.path(a.id).endswith("r0.png"))
+    lib.box.go_to(lib.box.find(asset.id))
+    lib._open_viewer()
+    lib.until(lambda: lib.viewer.asset and lib.viewer.asset.id == asset.id and lib.viewer.faces.faces and lib.viewer._plain is not None)
+    assert not lib.viewer.b_person.isHidden()
+    answer(monkeypatch, viewer_module, None, "Ane")
+    lib.viewer._name_face(lib.viewer.faces.faces[0])
+    lib.until(lambda: [p["count"] for p in lib.people.people if p["name"] == "Ane"] == [4])
+    # Who is this? The dialog is told while it is open
+    said = []
+
+    class Look(viewer_module.PersonDialog):
+        def suggest(self, near):
+            super().suggest(near)
+            said.append((near, self.list.item(0).text()))
+
+        def exec(self):
+            lib.until(lambda: said)
+            return 0
+    monkeypatch.setattr(viewer_module, "PersonDialog", Look)
+    lib.viewer._name_face(lib.viewer.faces.faces[0])
+    assert said == [(["Ane"], "Ane")]
+
+
+def test_turned_off_the_names_stay(lib, monkeypatch):
+    turn_on(lib)
+    a = lib.people.people[0]["id"]
+    lib.catalog.name_person(a, "Ane")
+    removed = []
+    monkeypatch.setattr(faces_module.parts, "remove", removed.append)
+    lib._use_faces(False)
+    lib.until(lambda: removed)
+    assert lib.recognition.state == OFF and lib.conf["faces"] == "" and lib.catalog.people()[0]["name"] == "Ane"
+
+
+def test_one_bad_picture_does_not_stop_the_rest(lib, monkeypatch):
+    real, bad = Eyes.ask, []
+
+    def ask(self, name, *given):
+        if name == "look" and not bad:
+            bad.append(1)
+            raise ValueError("MemoryError")
+        return real(self, name, *given)
+    monkeypatch.setattr(Eyes, "ask", ask)
+    turn_on(lib)
+    assert lib.catalog.face_facts()["left"] == 1
+
+
+def test_a_name_somebody_hidden_has_is_asked_about(lib, monkeypatch):
+    turn_on(lib)
+    a, b = (p["id"] for p in lib.people.people)
+    lib.catalog.name_person(a, "Ane")
+    lib.catalog.name_person(b, "Kari")
+    lib.catalog.hide_person(a)
+    asked = []
+    monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) or False)
+    answer(monkeypatch, window_module, None, "ane")
+    lib._name_person(b, "Kari")
+    assert asked and {p["name"] for p in lib.catalog.everyone()} == {"Ane", "Kari"}

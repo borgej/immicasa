@@ -7,7 +7,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
-- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there. Albums and years are in the side list too.
+- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures. Albums and years are in the side list too.
 - **On this day:** your memories: all pictures taken on today's date, year by year, with how many years ago it was. At the top there is a card for each year; click one for a slideshow from that year on. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
@@ -39,6 +39,22 @@ subfolders follow the folder they are in until you choose otherwise. The folders
 - New pictures turn up when the app starts, when you come back to it, or with F5. If you have selected several pictures, they wait until you are done, so that nothing moves while you select.
 - Labels are read from the files (from Picasa, Lightroom, digiKam and Windows, among others).
 - Some formats, such as HEIC and RAW, need support in Windows itself.
+
+## People in local files
+
+ImmiCasa can find the faces in your local pictures and gather those that look alike. Everything happens on your PC, and no picture leaves it. It is off until you turn it on.
+
+1. Click **People** in the side list and then **Turn on …**. About 220 MB is downloaded the first time: the model InsightFace buffalo_l from huggingface.co, which is for **non-commercial use only**, and two libraries from pypi.org.
+2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
+3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves.
+
+- Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back.
+- If two faces are the same person, give them the same name and they become one.
+- Wrong person? Open the picture and choose **This is someone else …** beside the name.
+- When you drag a frame around a face or name one, those it looks like are at the top, also for pictures in Immich.
+- Those who have a name in Immich can be known in local files too. ImmiCasa then only reads names and faces from the server. Turn this off in the settings if you do not want it.
+- The names are kept in ImmiCasa on this PC, not in the picture files.
+- Turn it off in the settings. You are asked whether to remove what was downloaded. The names stay.
 
 ## Uploading to Immich
 
@@ -104,7 +120,7 @@ If you remove *all* the labels from a picture, Immich may still read those that 
 ## Settings
 
 In the menu at the top right (Ctrl+,) you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
-wheel does, how you zoom to an area, video, full screen on the second display, and the default gamma. The default gamma only changes the view, never the pictures.
+wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
 **Language** is *Same as Windows* to begin with: Norwegian when Windows is in Norwegian, and English otherwise. You can also choose one of them. It applies from the next time you open the app.
 

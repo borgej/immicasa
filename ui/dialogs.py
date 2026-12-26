@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QStyledItemDelegate, QVBoxLayout)
+                               QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
 from core.config import FACE, LABELS_SHOWN
@@ -13,9 +13,10 @@ from core.labels import rank, settle
 from core.people import key, tidy
 from ui.glass import Dialog, Message
 from ui.glide import Glide
-from ui.theme import Choice, icon, paint_icon, round_pixmap, theme
+from ui.theme import CAPTION, Choice, font, icon, paint_icon, round_pixmap, theme
 
 PERSON = Qt.ItemDataRole.UserRole
+LIKE = PERSON + 1
 GAP = 6                         # between a picture and the words after it in a list
 
 
@@ -116,6 +117,19 @@ def pick(parent, title: str, note: str, items: list[str]) -> tuple[str, bool]:
     return box.currentText(), bool(chosen)
 
 
+class _Likes(QStyledItemDelegate):
+    """A word at the right of those the face looks like."""
+
+    def paint(self, p, option, index) -> None:
+        super().paint(p, option, index)
+        if index.data(LIKE):
+            p.save()
+            p.setFont(font(CAPTION))
+            p.setPen(option.palette.highlightedText().color() if option.state & QStyle.StateFlag.State_Selected else theme().accent)
+            p.drawText(option.rect.adjusted(0, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, index.data(LIKE))
+            p.restore()
+
+
 class PersonDialog(Dialog):
     """Pick someone, or type a new name. The answer is in `choice`: (person id or None, name)."""
 
@@ -131,6 +145,7 @@ class PersonDialog(Dialog):
         self.list.setAccessibleName(tr("Personer"))
         Glide(self.list)
         self.list.setIconSize(QSize(FACE + GAP, FACE))
+        self.list.setItemDelegate(_Likes(self.list))
         for p in people:
             QListWidgetItem(p["name"], self.list).setData(PERSON, p["id"])
         self.new = QListWidgetItem("", self.list)       # last: those who exist come first
@@ -162,6 +177,24 @@ class PersonDialog(Dialog):
         self._items = {"person-" + p["id"]: self.list.item(i) for i, p in enumerate(people)}
         self.restyle()
         self._filter()
+
+    def suggest(self, near: list[str]) -> None:
+        """Those the face looks like come first, the most likely at the top. Nobody is chosen until the user does it."""
+        current = self.list.currentItem()
+        self.list.blockSignals(True)
+        for place, name in enumerate(near):
+            item = next((i for n in range(self.list.count()) if (i := self.list.item(n)) is not self.new and key(i.text()) == key(name)), None)
+            if item is None:                    # known from the pictures on the PC, and new here
+                item = QListWidgetItem(_beside_faces("people"), name)
+                item.setSizeHint(QSize(0, FACE + 12))
+            else:
+                self.list.takeItem(self.list.row(item))
+            item.setData(LIKE, tr("Ligner"))
+            self.list.insertItem(place, item)
+        self.list.setCurrentItem(current)
+        self.list.blockSignals(False)
+        self._filter()
+        self.list.scrollToTop()
 
     def restyle(self) -> None:
         """Also when the theme changes while this is open."""

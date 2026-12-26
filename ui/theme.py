@@ -82,7 +82,7 @@ def font(size: int = BODY, strong: bool = False) -> QFont:
 
 # ---- icons: the font Windows itself uses
 GLYPHS = {
-    "photos": "\ue91b", "star": "\ue734", "star_fill": "\ue735", "people": "\ue716", "album": "\ue7aa",
+    "download": "\ue896", "photos": "\ue91b", "star": "\ue734", "star_fill": "\ue735", "people": "\ue716", "album": "\ue7aa",
     "tag": "\ue8ec", "year": "\ue787", "today": "\ue8bf", "trash": "\ue74d", "lock": "\ue72e", "unlock": "\ue785", "search": "\ue721",
     "upload": "\ue898", "refresh": "\ue72c", "settings": "\ue713", "sun": "\ue706", "moon": "\ue708", "stop": "\ue71a",
     "tools": "\ue90f", "brush": "\ue771", "letters": "\ue8d2", "sort": "\ue8cb", "full": "\ue740", "sound": "\ue767", "silent": "\ue74f", "full_end": "\ue73f", "select_all": "\ue73a", "select_none": "\ue739", "globe": "\ue774", "falling": "\ue74b", "video": "\ue714", "whole": "\ue9a6", "actual": "\ue9a7", "own_size": "\ue73f", "width": "\ue8ab", "height": "\ue8cb", "fill": "\ue740", "export": "\uede1", "more": "\ue712", "pin": "\ue718", "close": "\ue711", "right": "\ue76c",

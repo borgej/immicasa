@@ -93,7 +93,7 @@ def test_first_start_asks_where_the_pictures_are(win, monkeypatch):
     win.until(lambda: len(win.box.loaded_assets()) == 4)
     assert asked and win.conf["source"] == "local" and win.switch.buttons["local"].isChecked()
     names = [path for path, _ in win.tree._all(win.tree.invisibleRootItem())]
-    assert ("Mapper", "Bilder", "Ferie") in names and ("Papirkurv",) not in names and ("Personer",) not in names
+    assert ("Mapper", "Bilder", "Ferie") in names and ("Papirkurv",) not in names and ("Personer",) in names
     assert win.b_folders.isVisible() and not win.b_import.isVisible() and not win.b_lock.isVisible()
 
 
@@ -168,7 +168,7 @@ def test_an_edit_becomes_a_new_file(win):
     win._open_viewer()
     v = win.viewer
     win.until(lambda: v._plain is not None and v.info)
-    assert v.faces.isHidden() and v.b_person.isHidden() and "Windows" in v.b_trash.toolTip()
+    assert not v.b_person.isHidden() and "Windows" in v.b_trash.toolTip()
     v._set_editing(True)
     v.b_right.click()
     assert not v.b_copy.isHidden() and not v.b_save.isHidden() and v.b_back.isHidden()

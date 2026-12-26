@@ -7,7 +7,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
-- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der. Album og år ligger også i sidelisten.
+- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten.
 - **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
@@ -39,6 +39,22 @@ undermapper følger mappen de ligger i til du velger noe annet. Mappene vises so
 - Nye bilder dukker opp når appen starter, når du kommer tilbake til den, eller med F5. Har du valgt flere bilder, venter de til du er ferdig, så ingenting flytter seg mens du velger.
 - Etiketter leses fra filene (fra blant annet Picasa, Lightroom, digiKam og Windows).
 - Noen formater, som HEIC og RAW, krever at Windows selv har støtte for dem.
+
+## Personer i lokale filer
+
+ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer på PC-en din, og ingen bilder forlater den. Det er av til du slår det på.
+
+1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
+2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
+3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv.
+
+- Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen.
+- Er to ansikter samme person, gir du dem samme navn, så blir de én.
+- Feil person? Åpne bildet og velg **Dette er en annen …** ved navnet.
+- Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
+- De som har navn i Immich, kan også kjennes igjen i lokale filer. Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.
+- Navnene ligger i ImmiCasa på denne PC-en, ikke i bildefilene.
+- Slå det av i innstillingene. Du blir spurt om det som ble lastet ned skal fjernes. Navnene blir liggende.
 
 ## Laste opp til Immich
 
@@ -104,7 +120,7 @@ Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligge
 ## Innstillinger
 
 I menyen øverst til høyre (Ctrl+,) velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
-hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
 
 **Språk** står på *Som Windows* til å begynne med: norsk når Windows er på norsk, og ellers engelsk. Du kan også velge ett av dem. Det gjelder fra neste gang du åpner appen.
 

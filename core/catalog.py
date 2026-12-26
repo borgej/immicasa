@@ -26,6 +26,7 @@ from typing import BinaryIO
 
 from core.language import many, tr
 from core import colours, config, inscribe, metadata, rename
+from core.faces import KEPT, SCHEMA as FACES, Faces
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES
 from core.shared import Shared
 from core.transfer import free_path, safe_name
@@ -93,10 +94,10 @@ class Refused(ValueError):
 
 
 MARKED = ("(id IN (SELECT file FROM marks) OR id IN (SELECT file FROM album_files) "
-          "OR id IN (SELECT file FROM labels))")
+          f"OR id IN (SELECT file FROM labels) OR id IN (SELECT file FROM faces WHERE {KEPT}))")
 
 
-class Catalog:
+class Catalog(Faces):
     read_only = False                           # nothing here touches the user's own files
     is_local = True
     in_files = False                            # captions and labels are to be put in the files as well
@@ -120,7 +121,7 @@ class Catalog:
 
     def _prepare(self) -> None:
         with self.write() as db:
-            for statement in SCHEMA.split(";"):      # not executescript: it ends the transaction, and all this is one step
+            for statement in (SCHEMA + FACES).split(";"):      # not executescript: it ends the transaction, and all this is one step
                 db.execute(statement)
             if "labels" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:     # made before 0.6
                 db.execute("ALTER TABLE lost ADD COLUMN labels TEXT DEFAULT '[]'")
@@ -128,6 +129,8 @@ class Catalog:
                 db.executemany("UPDATE files SET words = ? WHERE id = ?", [(_words(*r[1:]), r["id"]) for r in rows])
             if "waiting" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:    # made before 0.12.1
                 db.execute("ALTER TABLE lost ADD COLUMN waiting TEXT DEFAULT '[]'")
+            if "faces" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:      # made before 0.14
+                db.execute("ALTER TABLE lost ADD COLUMN faces TEXT DEFAULT '[]'")
             columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]
             if "colours" not in columns:        # made before 0.9
                 db.execute("ALTER TABLE files ADD COLUMN colours INTEGER")
@@ -206,7 +209,8 @@ class Catalog:
             marked = [r[0] for g in gone for r in db.execute(
                 f"SELECT id FROM files WHERE folder = ? AND {MARKED}", (g,)).fetchall()]
             self._put_aside(db, marked)
-            db.executemany("DELETE FROM tags WHERE file IN (SELECT id FROM files WHERE folder = ?)", [(g,) for g in gone])
+            for table in ("tags", "faces", "looked"):
+                db.executemany(f"DELETE FROM {table} WHERE file IN (SELECT id FROM files WHERE folder = ?)", [(g,) for g in gone])
             db.executemany("DELETE FROM files WHERE folder = ?", [(g,) for g in gone])
 
     @staticmethod
@@ -293,6 +297,7 @@ class Catalog:
             self._put_aside(db, [i for i, in ids], just_now=True)
             db.executemany("DELETE FROM files WHERE id = ?", ids)
             db.executemany("DELETE FROM tags WHERE file = ?", ids)
+            self._faces_leave(db, ids)
             db.executemany(f"INSERT OR REPLACE INTO files ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
                            [tuple(row[c] for c in COLUMNS) for row, _ in rows])
             db.executemany("DELETE FROM tags WHERE file = ?", [(row["id"],) for row, _ in rows])
@@ -328,10 +333,11 @@ class Catalog:
             albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
             labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
             waiting = [w[0] for w in db.execute("SELECT what FROM unwritten WHERE file = ?", (i,))]
-            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
                 rename.plain(r["path"]), rename.plain(r["name"]), r["size"], r["mtime"], r["star"], r["note"], json.dumps(albums), int(just_now),
-                json.dumps(labels), json.dumps(waiting)))
+                json.dumps(labels), json.dumps(waiting), Faces._faces_aside(db, i)))
+            Faces._faces_leave(db, [(i,)])
             db.execute("DELETE FROM unwritten WHERE file = ?", (i,))
             db.execute("DELETE FROM labels WHERE file = ?", (i,))
             db.execute("DELETE FROM marks WHERE file = ?", (i,))
@@ -383,6 +389,7 @@ class Catalog:
                                    [(a, new["id"]) for a in json.loads(x["albums"])])
                     db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
                                    [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
+                    self._faces_back(db, new["id"], x["faces"])
                     self._apply_labels(db, [new["id"]])
                     self._find_words(db, [new["id"]])
                     self._to_write(db, [new["id"]], json.loads(x["waiting"] or "[]"))
@@ -404,8 +411,6 @@ class Catalog:
 
     # ---- the questions Immich answers
     def me(self) -> dict: return {"id": ""}
-    def people(self, hidden: bool = False) -> list[dict]: return []
-    def faces(self, asset_id: str) -> list[dict]: return []
     def edits(self, asset_id: str) -> list[dict]: return []
     def media_types(self) -> set[str]: return set(config.PICKED)
 
@@ -450,7 +455,10 @@ class Catalog:
             elif name in ("make", "model"):
                 sql.append(f"{name} = ?")
                 values.append(value)
-            elif name in ("isTrashed", "personId"):
+            elif name == "personId":
+                sql.append("id IN (SELECT file FROM faces WHERE person = ? AND NOT gone)")
+                values.append(value)
+            elif name == "isTrashed":
                 sql.append("0")
             elif name == "query" and value.split():         # every word, in the file's own words or in a label
                 known = [t["value"] for t in self.tags()]
@@ -461,8 +469,9 @@ class Catalog:
                         continue
                     labels = [t for t in known if word in t.casefold()]
                     marks = ", ".join("?" * len(labels))
-                    sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})))")
-                    values += [word, *labels]
+                    faces, who = self._faces_named(word)
+                    sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})) OR {faces})")
+                    values += [word, *labels, *who]
         return " AND ".join(sql), values
 
     def buckets(self, by: str = NEWEST, **filters) -> list[dict]:
@@ -986,7 +995,7 @@ class Catalog:
         ours = {r["id"] for r, _path in rows}
         gone = [i for _r, path in rows if (i := self.at(path)) and i not in ours]
         self._put_aside(db, gone, just_now=True)            # a file that had the name before, and is no longer there
-        for table, key in (("files", "id"), ("tags", "file")):
+        for table, key in (("files", "id"), ("tags", "file"), ("faces", "file"), ("looked", "file")):
             db.executemany(f"DELETE FROM {table} WHERE {key} = ?", [(i,) for i in gone])
         db.executemany("UPDATE files SET place = NULL WHERE id = ?", [(i,) for i in ours])      # two of them may have swapped
         db.executemany("UPDATE files SET path = ?, folder = ?, name = ?, place = ?, words = ? WHERE id = ?", [
@@ -1214,6 +1223,7 @@ class Catalog:
         with self.write() as db:
             db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note FROM marks WHERE file = ?", (target, source))
             db.execute("INSERT OR IGNORE INTO album_files SELECT album, ? FROM album_files WHERE file = ?", (target, source))
+            self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest, and where they are now
             self._find_words(db, [target])
         self.change_labels([target], list(self.labels_of([source])), [])
 

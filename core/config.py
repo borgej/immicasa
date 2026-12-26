@@ -172,3 +172,18 @@ NAMES_SHOWN, RENAME_WIDTH = 5, 460
 NAME_MOST = 200                 # letters in a name; Windows allows 255 with the date, the number and the ending
 NAME_TRIES = 50                 # copies made at the same time may want the same name
 RENAME_WAITS = .05, .2, .5      # seconds between the tries when somebody is reading the file, as when its small picture is made
+
+# Faces on the PC
+FACE_SURE = 0.6                 # how sure the finder must be that it is a face
+FACE_SMALL = 24                 # the fewest pixels across one, in a picture of FACE_SIDE
+FACE_SIDE = 1440                # pictures are looked at in this size
+FACE_SAME = 0.5                 # likeness of two faces: from here on it is the same person
+FACE_HINT = 0.35                # and from here on it is worth suggesting
+FACE_GROUP = 3                  # so many alike become a person without a name
+FACE_ROOM = 1.4                 # a face is shown with this much around it
+FACE_OVERLAP = 0.4              # two frames in one picture are the same face when they share this much
+FACE_TRY = 200                  # pictures that are looked through before the user is asked about the rest
+FACE_AHEAD = 4                  # pictures that are drawn before they are needed
+FACE_SORT_EVERY = 200           # faces are compared with each other after so many pictures, and then more and more seldom
+FACE_THREADS = 4                # at most, and never more than a third of the processor
+FACE_IDLE_S = 60                # the other process is closed after so long without work
