@@ -851,9 +851,11 @@ def test_hits_while_the_user_types(win, monkeypatch):
     QTest.keyClick(win.search, Qt.Key.Key_Return)
     assert win.focusWidget() is win.box and asked == ["img_2", "img_2023"]
     win.search.setFocus()
+    win.until(lambda: win.isActiveWindow() or win.activateWindow())       # another test may have taken it, and then shortcuts are dead
     QTest.keyClick(win.search, Qt.Key.Key_Escape)
     win.until(lambda: win.view_title.text() == "Alle bilder")
     assert not win.search.text() and win.box.view_data is win._all and win.b_back.isHidden() and win._spec[0] == "timeline"
+    win.until(lambda: win.isActiveWindow() or win.activateWindow())       # another test may have taken it, and then shortcuts are dead
     QTest.keyClick(win.search, Qt.Key.Key_Escape)
     assert win.focusWidget() is win.box
 

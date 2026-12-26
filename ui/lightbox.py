@@ -16,11 +16,12 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from core.language import tr, number
-from core.config import (ARRIVED_MS, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
+from core.config import (ARRIVED_MS, CARD, CARD_ABOVE, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
                          SCREENS_AHEAD, SCREENS_BEHIND, SETTLE_MS, THUMBS_IN_MEMORY)
 from core.library import Asset, Section, View, is_month
 from ui import glass
 from ui.glide import Glide
+from ui.memories import Memories
 from ui.theme import CAPTION, font, paint_icon, theme
 from ui.tiles import Tiles
 
@@ -80,6 +81,8 @@ class Lightbox(QAbstractScrollArea):
         self._arrived = QTimer(self, singleShot=True, interval=ARRIVED_MS)
         self._arrived.timeout.connect(self.viewport().update)
         thumbs.ready.connect(self._thumb_came)
+        self.memories = Memories(thumbs, self.viewport())       # scrolls with the pictures, above the first of them
+        self.memories.reached.connect(lambda: self.verticalScrollBar().setValue(0))
 
     # ---- content
     def set_view(self, view: View | None, message: str = "", chosen: dict[str, Asset] | None = None) -> None:
@@ -104,6 +107,7 @@ class Lightbox(QAbstractScrollArea):
             if s.assets is not None:
                 self._renew(s)
         self._ratios.clear()
+        self.memories.fill(view)
         self._relayout()
         self.verticalScrollBar().setValue(0)
         self._asked_at, self._up = 0, False
@@ -191,7 +195,11 @@ class Lightbox(QAbstractScrollArea):
             self._cursor = self._anchor = self._index(section), i
         for i in ids:
             self.selected.pop(i, None)
+        first, at = self._tops[0], self.verticalScrollBar().value()
+        self.memories.fill(self.view_data)
         self._relayout()
+        if at and self._tops[0] != first:       # the last of the cards went, above what is seen
+            self.verticalScrollBar().setValue(at + self._tops[0] - first)
         self._scrolled()
         self.selection_changed.emit()
 
@@ -237,7 +245,7 @@ class Lightbox(QAbstractScrollArea):
     def _keep_place(self, change) -> None:
         """Run a layout change without the pictures jumping away."""
         y, was, old = self._y(), self.verticalScrollBar().value(), self._tops
-        if len(old) < 2:
+        if len(old) < 2 or y < old[0]:          # at the memories, whose height is always the same
             return change()
         i = min(len(old) - 2, max(0, bisect_right(old, y) - 1))
         part = (y - old[i]) / max(1, old[i + 1] - old[i])
@@ -265,7 +273,9 @@ class Lightbox(QAbstractScrollArea):
         for i, s in enumerate(self._sections()):
             if s.bucket in months:
                 self._want(s)
-            if s.bucket == place.bucket:
+            if s.bucket == place.bucket and place.part < 0:         # at the memories
+                self.verticalScrollBar().setValue(0)
+            elif s.bucket == place.bucket:
                 self.verticalScrollBar().setValue(round(self._tops[i] + place.part * (self._tops[i + 1] - self._tops[i])) - self.pads[0])
 
     def top_section(self) -> Section | None:
@@ -366,7 +376,7 @@ class Lightbox(QAbstractScrollArea):
 
     def _relayout(self) -> None:
         self._rows.clear()
-        self._tops = [self.pads[0]]
+        self._tops = [self.pads[0] + (CARD_ABOVE + CARD[1] if self.memories.cards else 0)]
         for i, s in enumerate(self._sections()):
             if s.assets is None:
                 body = -(-s.count // self._guess_columns()) * (self.cell + GAP)
@@ -375,8 +385,12 @@ class Lightbox(QAbstractScrollArea):
                 body = rows[-1][0] + rows[-1][1] + GAP if rows else 0
             self._tops.append(self._tops[-1] + HEADER + body + SECTION_SPACE)
         self._set_range()
+        self._put_memories()
         self.verticalScrollBar().setSingleStep(max(20, self.cell // 3))
         self.viewport().update()
+
+    def _put_memories(self) -> None:
+        self.memories.setGeometry(MARGIN, self.pads[0] + CARD_ABOVE - self.verticalScrollBar().value(), self._width(), CARD[1])
 
     def _set_range(self) -> None:
         bar, h = self.verticalScrollBar(), self.viewport().height()
@@ -504,6 +518,7 @@ class Lightbox(QAbstractScrollArea):
     # ---- loading
     def _scrolled(self) -> None:
         self.viewport().update()
+        self._put_memories()
         if not (self.glide.moving and self._settle.isActive()):     # gliding: fetch along the way
             self._settle.start()
         sections = self._sections()
@@ -536,7 +551,7 @@ class Lightbox(QAbstractScrollArea):
         else:
             self.rested.emit()
         y, h = self.verticalScrollBar().value(), self.viewport().height()
-        near: list[tuple[str, str, str]] = []
+        near: list[tuple[str, str, str]] = self.memories.keys()
         if y != self._asked_at:
             self._asked_at, self._up = y, y < self._asked_at
         up = self._up
@@ -586,6 +601,11 @@ class Lightbox(QAbstractScrollArea):
         off = self.verticalScrollBar().value()
 
         def draw(p: QPainter) -> None:
+            for card, a in self.memories.seen():
+                pm = self.thumbs.get(a.cache_key)
+                if pm and not card.isEmpty():
+                    tiny = self._small.get(pm)
+                    p.drawPixmap(QRectF(card.translated(self.memories.pos() - r.topLeft())), tiny, QRectF(tiny.rect()))
             p.translate(-r.x(), -r.y() - off)
             for si, i, cell in self._cells(max(0, off + r.top() - glass.BLUR), off + r.bottom() + glass.BLUR):
                 a = self._asset(si, i)
@@ -841,7 +861,9 @@ class Lightbox(QAbstractScrollArea):
     def _reveal(self, pos: tuple[int, int]) -> None:
         r, bar = self._cell_rect(*pos), self.verticalScrollBar()
         free = self.viewport().height() - self.pads[1]
-        if r.top() - HEADER < self._y():
+        if r.top() - HEADER == self._tops[0] and r.bottom() + GAP <= free:
+            bar.setValue(0)                     # the first row, with what lies above it
+        elif r.top() - HEADER < self._y():
             bar.setValue(r.top() - HEADER - self.pads[0])
         elif r.bottom() + GAP > bar.value() + free:
             bar.setValue(r.bottom() + GAP - free)

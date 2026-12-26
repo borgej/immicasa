@@ -8,7 +8,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
 - **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der. Album og år ligger også i sidelisten.
-- **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
+- **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.

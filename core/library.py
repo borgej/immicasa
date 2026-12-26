@@ -56,6 +56,7 @@ class View:
     trash: bool = False
     filters: dict = field(default_factory=dict)
     ranked: bool = False            # the server chose the order
+    memories: str = ""              # the day, when this is today in earlier years: shown with a card for each year
     base: View | None = None        # everything, when this is only what has a certain colour
 
     @property
@@ -265,6 +266,7 @@ def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = 
         for s in found.sections:
             if s.bucket:
                 s.title = heading(s.bucket[:8] + day[8:10])
+        found.memories = day if ago else ""
         return found
     months = [b["timeBucket"] for b in client.buckets(visibility="timeline", withStacked=True) if b["timeBucket"][5:7] == day[5:7]]
 
@@ -274,7 +276,7 @@ def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = 
         return Section(heading(that), len(assets), that, assets[::-1] if by == OLDEST else assets)
     with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
         sections = [s for s in pool.map(of, sorted(months, reverse=by != OLDEST)) if s.count]
-    return View(title, sections)
+    return View(title, sections, memories=day if ago else "")
 
 
 def pictures(n: int) -> str:

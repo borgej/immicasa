@@ -365,6 +365,7 @@ class Window(QMainWindow):
         self.box.selection_changed.connect(self._selection)
         self.box.section_wanted.connect(self._load_section)
         self.box.opened.connect(lambda _a: self._open_viewer())
+        self.box.memories.chosen.connect(self._show_memory)
         self.box.menu_wanted.connect(self._context_menu)
         self.box.notice.connect(self.toast)
         self.timeline = Timeline()
@@ -2348,9 +2349,20 @@ class Window(QMainWindow):
     def slideshow(self) -> None:
         if not self.client or not self.box.view_data or not self.box.view_data.total:
             return
-        pos = self.viewer.pos if self.pages.currentWidget() is self.viewer else self.box.position()
+        self._play_from(self.viewer.pos if self.pages.currentWidget() is self.viewer else self.box.position())
+
+    def _play_from(self, pos: tuple[int, int] | None) -> None:
         self.show_window = Slideshow(self.client, self.tasks, self.box, pos or (0, 0))
         self.show_window.start()
+
+    def _show_memory(self, section: Section) -> None:
+        """Slides from that year and on. Those skip videos, so a year with nothing else opens as one."""
+        si = next(n for n, s in enumerate(self.box.view_data.sections) if s is section)
+        first = next((i for i, a in enumerate(section.assets) if a.is_image), None)
+        if first is not None:
+            return self._play_from((si, first))
+        self.box.go_to((si, 0))
+        self._open_viewer()
 
     # ---- files in and out
     def _transfer(self, title: str, work, done) -> None:

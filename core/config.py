@@ -14,6 +14,7 @@ CELL_MIN, CELL_DEFAULT, CELL_MAX = 110, 190, 360      # height of a row of pictu
 # Lightbox layout (pixels)
 ROW_FIT = 1.25                  # rows keep their height by stretching or squeezing pictures up to this much
 HEADER, GAP, MARGIN, SECTION_SPACE = 48, 6, 20, 18
+CARD, CARD_GAP, CARD_ABOVE = (240, 150), 8, 14      # the memories over «Denne dagen», and the room above them
 RATIO_GUESS, RATIO_MIN, RATIO_MAX = 1.2, 0.45, 3.2      # guess: for months not loaded yet
 HEAD = 40                       # height of the line with the page title
 CHECK = 22                      # the round tick on a picture

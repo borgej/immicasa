@@ -1,5 +1,6 @@
 """Going through the pictures: those beside are ready, full screen, animations."""
 
+from datetime import date
 import struct
 import time
 
@@ -9,9 +10,11 @@ from PySide6.QtTest import QTest
 
 import ui.fullscreen as fullscreen
 from test_ui import app  # noqa: F401
-from test_ui_local import open_local, win  # noqa: F401
+from test_ui_local import open_local, picture, win  # noqa: F401
 from ui.glass import EDGE
 from ui import prefs, render
+from ui import window as window_module
+from core.config import CARD, CARD_GAP
 from version import __version__
 
 
@@ -495,3 +498,60 @@ def test_the_buttons_in_full_screen_can_be_reached_with_the_keyboard(win, slow):
     v.focusNextPrevChild(True)
     assert not v.bottom_bar.isHidden() and v.bottom_bar.isAncestorOf(win.focusWidget())
     v.leave_full()
+
+
+def test_the_memories_over_this_day(win, monkeypatch):  # noqa: F811
+    today, played = date.today(), []
+    at = lambda year, k: win.pictures / "Minner" / f"IMG_{year}{today:%m%d}_1{k}0000.jpg"
+    for back in range(12):
+        for k in range(2):
+            picture(at(today.year - back, k))
+    win._library().set_modes({str(win.pictures): "always"})
+    win.open_source("local")
+    win.until(lambda: win.catalog.total() == 28 and not win.finder.running and win.box.view_data)
+    monkeypatch.setattr(win, "_play_from", played.append)
+    box, bar = win.box, win.box.verticalScrollBar()
+    assert box.memories.isHidden() and box._tops[0] == box.pads[0]
+    win.tree.setCurrentItem(next(i for _p, i in win.tree._all(win.tree.invisibleRootItem()) if i.data(0, window_module.ROLE) == ("today",)))
+    win.until(lambda: not win._on_way and box.memories.cards)
+    cards = box.memories.cards
+    assert [c.text() for c in cards[:2]] == ["1 år siden", "2 år siden"] and len(cards) == 11       # not this year
+    assert box._tops[0] >= box.pads[0] + cards[0].height() and not box.memories.isHidden()
+    cards[2].click()
+    assert played == [(3, 0)]
+    # They scroll with the pictures, and the size of the pictures does not move them
+    win.box.set_cell(300)
+    assert bar.value() == 0
+    y = box.memories.y()
+    bar.setValue(120)
+    assert box.memories.y() == y - 120
+    spot = box.place()
+    bar.setValue(bar.maximum())
+    box.return_to(spot)
+    assert bar.value() == 0                     # the cards are what was looked at
+    # More to the right than there is room for
+    row = box.memories
+    assert not row._right.isHidden() and row._left.isHidden()
+    for _ in range(12):
+        row._turn(1)
+    assert row._right.isHidden() and not row._left.isHidden()
+    last = cards[-1]
+    assert last.mapTo(row, last.rect().bottomRight()).x() <= row.width() and row._row.widget().width() == 11 * CARD[0] + 10 * CARD_GAP
+    # The keyboard: up to the first row brings the cards back, and so does a card that gets it
+    bar.setValue(bar.maximum())
+    box.go_to((0, 0))
+    assert bar.value() == 0
+    bar.setValue(400)
+    last.reached.emit()
+    assert bar.value() == 0
+    # One picture less: the row stays where it was
+    was = row._row.horizontalScrollBar().value()
+    box.remove_assets({cards[-1].section.assets[0].id})
+    cards = box.memories.cards
+    assert was > 0 and row._row.horizontalScrollBar().value() == was and len(cards) == 11
+    # A year whose pictures are gone has no card
+    box.remove_assets({a.id for a in cards[0].section.assets})
+    assert [c.text() for c in box.memories.cards[:2]] == ["2 år siden", "3 år siden"]
+    win._open_all()
+    win.until(lambda: box.memories.isHidden())
+    assert box._tops[0] == box.pads[0]
