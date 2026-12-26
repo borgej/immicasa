@@ -9,7 +9,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 ## What it does
 
 - **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Locally* (this PC) and *Immich* at the top.
-- **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour.
+- **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour. “On this day” shows the same date every year.
 - **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces (Immich), and new names for many files with undo.
@@ -35,7 +35,7 @@ Undo and redo every step, or go back to the original. You can copy the light, co
 
 ## Your pictures are safe
 
-- The files on the PC are only changed when you save an edit on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database.
+- The files on the PC are only changed when you save an edit on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database. If you choose to, captions and labels are written in the files as well, without compressing the picture again.
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file.
@@ -75,7 +75,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-“On this day”, captions and labels in the picture files, effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
+Effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

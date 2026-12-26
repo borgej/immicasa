@@ -10,9 +10,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from core import config, rename
-from core.catalog import NEVER, Catalog
+from core.catalog import IN_CLOUD, NEVER, Catalog
 
-HIDDEN, SYSTEM, LINK, IN_CLOUD = 0x2, 0x4, 0x400, 0x400000 | 0x1000    # file attributes in Windows
+HIDDEN, SYSTEM, LINK = 0x2, 0x4, 0x400   # file attributes in Windows
 CLOUD_TAG = 0x9000001A                          # OneDrive marks its own folders as links; those are fine
 
 

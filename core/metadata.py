@@ -7,6 +7,7 @@ import struct
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -34,17 +35,35 @@ class Facts:
     caption: str = ""
     duration: int | None = None                 # milliseconds
     tags: list[str] = field(default_factory=list)       # "Ferie/Italia"
+    loose: list[str] = field(default_factory=list)      # from places that do not know levels, where that one is "Ferie" and "Italia"
 
 
 def read(path: Path) -> Facts:
     """Damaged files give what could be read. OSError if the file cannot be opened."""
     with path.open("rb") as fh:
-        head = fh.read(HEAD_BYTES)
-        facts = Facts()
-        try:
-            _read(path.suffix.lower(), head, fh, facts)
-        except (struct.error, IndexError, ValueError, KeyError, OverflowError, ElementTree.ParseError):
-            pass
+        return _facts(path.suffix.lower(), fh.read(HEAD_BYTES), fh)
+
+
+def of(data: bytes, ending: str) -> Facts:
+    """From all of the file, however far in the words are."""
+    return _facts(ending, data, BytesIO())
+
+
+def notes(data: bytes) -> tuple[list[str], str]:
+    """The labels and the caption in an .xmp file."""
+    facts = Facts()
+    _guard(_xmp, data, facts)
+    return sorted(set(facts.tags), key=str.casefold), facts.caption
+
+
+def _facts(ending: str, head: bytes, fh) -> Facts:
+    facts = Facts()
+    try:
+        _read(ending, head, fh, facts)
+    except (struct.error, IndexError, ValueError, KeyError, OverflowError, ElementTree.ParseError):
+        pass
+    inside = {part.replace(";", ",").casefold() for tag in facts.tags for part in tag.split("/")}
+    facts.tags += [w for w in facts.loose if w.replace(";", ",").casefold() not in inside]
     facts.tags = sorted(set(facts.tags), key=str.casefold)
     return facts
 
@@ -214,7 +233,7 @@ def _tiff(data: bytes, f: Facts) -> int:
     text = main.get(0x10E)
     f.caption = f.caption or (text if isinstance(text, str) and text.upper() not in ("OLYMPUS DIGITAL CAMERA", "DCIM") else "")
     if isinstance(main.get(0x9C9E), bytes):     # the keywords Windows writes
-        f.tags += [x.strip() for x in main[0x9C9E].decode("utf-16-le", "replace").strip("\0").split(";") if x.strip()]
+        f.loose += [x.strip() for x in main[0x9C9E].decode("utf-16-le", "replace").strip("\0").split(";") if x.strip()]
     if isinstance(inner.get(0x829D), float) and inner[0x829D] > 0:
         f.aperture = round(inner[0x829D], 1)
     t = inner.get(0x829A)
@@ -258,7 +277,7 @@ def _iptc(body: bytes, f: Facts) -> None:
         raw = body[at + 5:at + 5 + size]
         text = raw.decode("utf-8" if utf8 or _is_utf8(raw) else "cp1252", "replace").strip()
         if (record, kind) == (2, 25) and text:
-            f.tags.append(text)
+            f.loose.append(text)
         elif (record, kind) == (2, 120) and text:
             f.caption = text
         at += 5 + size
@@ -273,10 +292,11 @@ def _is_utf8(raw: bytes) -> bool:
 
 
 def _xmp(body: bytes, f: Facts) -> None:
-    start, end = body.find(b"<x:xmpmeta"), body.rfind(b"</x:xmpmeta>")
+    name = b"x:xmpmeta" if b"<x:xmpmeta" in body else b"rdf:RDF"
+    start, end = body.find(b"<" + name), body.rfind(b"</" + name + b">")
     if start < 0 or end < 0 or b"<!ENTITY" in body:
         return
-    root = ElementTree.fromstring(body[start:end + 12])
+    root = ElementTree.fromstring(body[start:end + len(name) + 3])
     flat, trees = [], []
     for node in root.iter():
         name = node.tag.rsplit("}", 1)[-1]
@@ -285,7 +305,7 @@ def _xmp(body: bytes, f: Facts) -> None:
             if name == "subject":
                 flat += words
             else:
-                trees += [w.replace("|", "/") for w in words]
+                trees += [w.replace("|", "/") for w in words] if name == "hierarchicalSubject" else words
         elif name == "description" and not f.caption:
             f.caption = next((x.text.strip() for x in node.iter() if x.tag.endswith("}li") and x.text), "")
     inside = {part.casefold() for t in trees for part in t.split("/")}

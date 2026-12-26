@@ -44,13 +44,17 @@ def rank(value: str, text: str) -> int | None:
     return 3 if any(w.startswith(text) for w in value.replace("/", " ").replace("-", " ").split()) else 4
 
 
+def legal(text: str) -> str:
+    """Without the signs XML cannot hold."""
+    return "".join(c for c in text if c in "\t\n" or " " <= c <= "\ud7ff" or "\ue000" <= c <= "\ufffd" or c >= "\U00010000")
+
+
 def sidecar(labels: list[str], caption: str | None = None) -> bytes:
     """An XMP file for Immich. Labels from the first field it looks for; it reads / as levels there."""
-    legal = lambda s: escape("".join(c for c in s if c >= " " or c in "\t\n"))
-    tags = "".join(f"<rdf:li>{legal(x)}</rdf:li>" for x in labels)
+    tags = "".join(f"<rdf:li>{escape(legal(x))}</rdf:li>" for x in labels)
     inner = f"<digiKam:TagsList><rdf:Seq>{tags}</rdf:Seq></digiKam:TagsList>" if labels else ""
     if caption is not None:
-        text = f'<rdf:Alt><rdf:li xml:lang="x-default">{legal(caption)}</rdf:li></rdf:Alt>'
+        text = f'<rdf:Alt><rdf:li xml:lang="x-default">{escape(legal(caption))}</rdf:li></rdf:Alt>'
         inner += (f"<tiff:ImageDescription>{text}</tiff:ImageDescription>"      # Immich looks here first
                   f"<dc:description>{text}</dc:description>")
     return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">'

@@ -8,6 +8,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
 - **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Album og år ligger i sidelisten.
+- **Denne dagen:** alle bilder tatt på dagens dato, år for år. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
@@ -29,7 +30,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk alltid**, **Søk én gang** eller **Ikke ta med**, og
 undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
 
-- Bildefilene endres bare når du lagrer en redigering på bildet, og da tas originalen vare på. Stjerner, album og bildetekster lagres i appens egen database.
+- Bildefilene endres bare når du lagrer en redigering på bildet, og da tas originalen vare på. Stjerner, album, etiketter og bildetekster lagres i appens egen database. Du kan velge at bildetekst og etiketter skal lagres i filene også, se [Etiketter](#etiketter).
 - **Gi nytt navn** (F2) gir de valgte filene et felles navn med nummer, og datoen foran om du vil. Stjerner, album og etiketter følger med, og det gjør også XMP-filer fra Lightroom, darktable og digiKam. Ctrl+Z angrer. Blir appen stoppet midt i, får filene de gamle navnene igjen neste gang den starter. Er en fil i bruk i et annet program, får den navnet sitt når den er ledig.
 - Fargene i bildene finnes første gang du bruker fargefilteret. Det går i bakgrunnen, og bare én gang for hvert bilde. Bilder på en disk som ikke er koblet til, tas når den er tilbake.
 - **Papirkurv** legger filene i papirkurven i Windows.
@@ -90,7 +91,12 @@ Klikk hengelåsen øverst når du vil bruke stjerner, album, papirkurv, redigeri
 Velg ett eller flere bilder og trykk **T**. Skriv noen bokstaver og trykk Enter for å legge til etiketten, og Enter
 en gang til for å lagre. Klikk på en etikett for å fjerne den. Skråstrek gir nivåer: `Ferie/Italia`.
 
-For bilder på PC-en lagres etikettene bare i ImmiCasa, og de skrives ikke i bildefilene. Når du bruker **Til Immich**, sendes
+For bilder på PC-en lagres etikettene og bildeteksten i ImmiCasa. Slår du på **Lagre også i bildefilene** i innstillingene (Ctrl+,), skrives
+de i filene også, så andre programmer finner dem. JPEG og PNG får dem i selve filen, uten at bildet pakkes på nytt. Andre typer får en
+`.xmp`-fil ved siden av. Filen beholder datoen sin. Immich ser på en endret fil som et nytt bilde, så laster du den opp en gang til, får
+du den to ganger der.
+
+Når du bruker **Til Immich**, sendes
 etikettene og bildeteksten med i en sidecar-fil (XMP). Finnes bildet i Immich fra før, legges bare etikettene til.
 Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligger i selve bildefilen.
 

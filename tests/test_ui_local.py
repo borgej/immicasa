@@ -195,6 +195,23 @@ def test_saving_on_the_file_and_bringing_the_original_back(win):
     assert not list(path.parent.glob(".immicasa*"))
 
 
+def test_this_day_in_the_list_and_from_a_picture(win):
+    open_local(win)
+    tree = win.tree
+    win._open_item(win._item_for(tree.invisibleRootItem(), ("today",)))
+    win.until(lambda: not win._on_way)
+    asset = win.catalog.asset(ident(win.paths[0]))
+    win._open_all()
+    win.until(lambda: win.box.loaded_assets())
+    pick(win, ident(win.paths[0]))
+    win.same_day()
+    win.until(lambda: not win._on_way and win.box.view_data.total)
+    assert all(win.catalog.asset(a.id)["localDateTime"][5:10] == asset["localDateTime"][5:10] for a in win.box.loaded_assets())
+    assert not win.b_back.isHidden()
+    win._back()
+    win.until(lambda: win.box.view_data is win._all)
+
+
 def test_a_picture_that_is_being_saved_cannot_be_edited_meanwhile(win, monkeypatch):
     open_local(win)
     win.box.go_to((0, 0))
@@ -950,3 +967,52 @@ def test_the_words_in_the_search_go_when_a_source_is_opened(win):
     win._open_item(win._item_for(win.tree.invisibleRootItem(), spec))
     win.until(lambda: win.view_title.text() == "Med stjerne")
     assert not win.search.text()
+
+
+def test_captions_and_labels_in_the_files_when_the_user_says_so(win, monkeypatch):
+    from core import metadata
+    from ui.settings_dialog import SettingsDialog
+    open_local(win)
+    path, i, asked = Path(win.paths[0]), ident(win.paths[0]), []
+    before = path.read_bytes()
+    win.catalog.update_assets([i], description="Skrevet før")
+    win.write_words()
+    assert path.read_bytes() == before and not win.catalog.unwritten()
+
+    def answer(on, include):
+        monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) or include)
+        monkeypatch.setattr(SettingsDialog, "exec", lambda d: d.in_files.setChecked(on) or 1)
+        win.open_settings()
+        win.until(lambda: not win._writing_words and not win.tasks._awaited)
+    answer(True, False)
+    assert len(asked) == 1 and path.read_bytes() == before and win.conf["in_files"]
+    answer(False, True)
+    assert len(asked) == 1
+    answer(True, True)
+    win.until(lambda: metadata.read(path).caption == "Skrevet før")
+    assert win.catalog.asset(i)["exifInfo"]["description"] == "Skrevet før" and not win.catalog.unwritten()
+    win.catalog.change_labels([i], ["Ferie/Italia"], [])
+    win.write_words()
+    win.catalog.update_assets([i], description="Nytt")
+    win.write_words()                           # while the first one is under way
+    win.until(lambda: not win._writing_words and not win.catalog.unwritten())
+    f = metadata.read(path)
+    assert f.caption == "Nytt" and "Ferie/Italia" in f.tags
+
+
+def test_a_file_that_cannot_take_the_words_is_told_about_once(win, monkeypatch):
+    open_local(win)
+    i, told = ident(win.paths[0]), []
+    win.catalog.in_files = True
+    monkeypatch.setattr(win, "toast", lambda text, *a, **k: told.append(text))
+
+    def refuse(_i):
+        raise ValueError("Filen er skrivebeskyttet.")
+    monkeypatch.setattr(win.catalog, "write_words", refuse)
+    win.catalog.update_assets([i], description="x")
+    win.write_words()
+    win.until(lambda: told)
+    assert Path(win.paths[0]).name in told[0] and win.catalog.unwritten() == [i]
+    win.write_words(quiet=True)
+    win.until(lambda: not win._writing_words)
+    assert len(told) == 1

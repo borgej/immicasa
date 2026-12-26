@@ -54,6 +54,7 @@ class SettingsDialog(Dialog):
         self.keep_zoom = Check(tr("&Behold zoom og utsnitt når du blar"), checked=conf["keep_zoom"])
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
+        self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
         self.glass = self._choice(GLASSES, conf["glass"])
         self.glass.set_glyphs("pc", "album", "close")
         self.glass.setAccessibleName(tr("Glass"))
@@ -110,6 +111,9 @@ class SettingsDialog(Dialog):
                 (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
                 (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                (1, tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
+                 "andre typer i en .xmp-fil ved siden av. Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til."),
+                 (("", self.in_files),)),
                 (1, tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 (1, tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 *([(0, tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
@@ -179,7 +183,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "keep_zoom": self.keep_zoom.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100}

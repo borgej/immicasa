@@ -116,6 +116,17 @@ def beside(path: str) -> list[int]:
     return [n for n, there in enumerate((os.path.exists(whole), os.path.exists(start) and (ending in config.RAW or not raw()))) if there]
 
 
+def note(path: str) -> str:
+    """Where notes about this picture are to be written. IMG.xmp only if it cannot be about another one, such as the film or the
+    JPEG from the same moment."""
+    whole, start = notes(path)
+    if os.path.exists(whole) or not os.path.exists(start):
+        return whole
+    stem, mine = os.path.splitext(path)
+    others = config.RAW if mine.lower() in config.RAW else config.PICKED | config.RAW       # a raw file goes before the others
+    return whole if any(os.path.exists(stem + e) for e in others if e != mine.lower()) else start
+
+
 def steps(moves: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """The order that never lets a file meet another one. In a ring, one of them steps aside first."""
     key = os.path.normcase

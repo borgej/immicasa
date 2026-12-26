@@ -8,6 +8,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
 - **People:** a page of its own with faces, sorted by most pictures or by name. Albums and years are in the side list.
+- **On this day:** all pictures taken on today's date, year by year. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
   At the bottom you see the name, time and size of one selected picture, or the number and total size of several.
@@ -29,7 +30,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 Press **Folders** and choose what to include. Each folder can be set to **Always search**, **Search once** or **Leave out**, and
 subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
 
-- The picture files are only changed when you save an edit on the picture, and then the original is kept. Stars, albums and captions are stored in the app's own database.
+- The picture files are only changed when you save an edit on the picture, and then the original is kept. Stars, albums, labels and captions are stored in the app's own database. You can choose to save captions and labels in the files too, see [Labels](#labels).
 - **Rename** (F2) gives the selected files a common name with numbers, and the date first if you like. Stars, albums and labels come along, and so do XMP files from Lightroom, darktable and digiKam. Ctrl+Z undoes it. If the app is stopped half-way, the files get their old names back the next time it starts. A file that is in use by another program gets its name when it is free.
 - The colours of the pictures are found the first time you use the colour filter. That happens in the background, and only once for each picture. Pictures on a disk that is not connected are done when it is back.
 - **Trash** puts the files in the Recycle Bin in Windows.
@@ -90,7 +91,12 @@ Click the padlock at the top when you want to use stars, albums, the trash, edit
 Select one or more pictures and press **T**. Type some letters and press Enter to add the label, and Enter
 once more to save. Click a label to remove it. A slash makes levels: `Holiday/Italy`.
 
-For pictures on the PC the labels are only stored in ImmiCasa, and are not written in the picture files. When you use **To Immich**, the
+For pictures on the PC the labels and the caption are stored in ImmiCasa. If you turn on **Save in the picture files too** in the settings
+(Ctrl+,), they are written in the files as well, so that other programs find them. JPEG and PNG get them in the file itself, without the
+picture being compressed again. Other types get an `.xmp` file beside them. The file keeps its date. Immich sees a changed file as a new
+picture, so if you upload it again, you get it twice there.
+
+When you use **To Immich**, the
 labels and the caption are sent along in a sidecar file (XMP). If the picture is in Immich already, only the labels are added.
 If you remove *all* the labels from a picture, Immich may still read those that are in the picture file itself.
 

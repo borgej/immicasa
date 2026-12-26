@@ -759,6 +759,27 @@ def test_what_is_said_about_the_old_picture_meanwhile_follows(monkeypatch):
     assert told[-2][2]["description"] == "Ny tekst" and told[-1][1] == (["new"], [], ["Tur"])
 
 
+def test_the_same_day_every_year_by_the_clock_where_it_was_taken():
+    class Client:
+        is_local, asked = False, []
+
+        def buckets(self, **_f):
+            return [{"timeBucket": m, "count": 2} for m in ("2026-12-01", "2026-11-01", "2020-12-01", "2018-12-01")]
+
+        def bucket(self, month, **_f):
+            self.asked.append(month)
+            days = {"2026": ("26T23:30", "26T10:00"), "2020": ("25T23:30", "24T10:00"), "2018": ("01T00:00", "02T00:00")}[month[:4]]
+            return {"id": [month[:4] + "a", month[:4] + "b"], "fileCreatedAt": [f"{month[:8]}{d}:00.000Z" for d in days], "isImage": [True, False],
+                    "isFavorite": [False] * 2, "ratio": [1] * 2, "duration": [None] * 2, "thumbhash": [None] * 2, "ownerId": ["me"] * 2,
+                    "localOffsetHours": [1, 1]}
+    c = Client()
+    found = window_module.yearly_view(c, "2026-12-26")
+    assert [(s.title, [a.id for a in s.assets]) for s in found.sections] == [("26. desember 2026", ["2026b"]), ("26. desember 2020", ["2020a"])]
+    assert sorted(c.asked) == ["2018-12-01", "2020-12-01", "2026-12-01"]       # only the months it can be in
+    assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", by="oldest").sections] == ["2020", "2026"]
+    assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", kind="video").sections] == ["2026"]
+
+
 def test_a_failed_copy_keeps_the_changes(win, monkeypatch):
     monkeypatch.setattr(Message, "warning", lambda *a: None)
     v = viewing(win, writable=True)

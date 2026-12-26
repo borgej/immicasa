@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -25,7 +26,7 @@ from core.config import (SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
-from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole)
+from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
 from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
 from core.video import VideoRelay
@@ -56,6 +57,7 @@ CALM, ASKED = 1, 2                          # why the pictures are fetched anew,
 COLOUR_WORDS = "farge", "farger", "colour", "colours", "color", "colors"          # with Enter these open the list of colours
 PLAIN = {"by": NEWEST, "kind": "", "colour": ""}
 NO_HITS = tr("Fant ingen bilder. Prøv andre ord.")
+NONE_TODAY = tr("Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde for å se en annen dag.")
 ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST, "up"), (tr("Filnavn A–Å"), NAME, "letters"),
           (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
 
@@ -223,6 +225,9 @@ class Window(QMainWindow):
         self._as_shown = dict(PLAIN)            # the order, kind and colour of what is on screen
         self._entire = None                     # (a view of Immich, the same with every picture loaded)
         self.counting = Counting(self)
+        self._writing_words = self._more_words = False
+        self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
+        self._closing = threading.Event()
         self.counting.left.connect(self._colours_left)
         self.counting.failed.connect(self._colours_stopped)
         self._stale = False                     # _all no longer matches the server
@@ -497,6 +502,7 @@ class Window(QMainWindow):
         self.viewer.linked.connect(self._follow)
         self.viewer.notice.connect(self.toast)
         self.viewer.stored.connect(self._something_else)
+        self.viewer.stored.connect(self.write_words)
         self.viewer.people_changed.connect(lambda: self.reload(tree_only=True))
         self.viewer.carried.connect(self._carry)
         self.viewer.replaced.connect(lambda result: self._replaced(self.client, [result]))
@@ -647,6 +653,11 @@ class Window(QMainWindow):
         if leaves:                              # a date is not about the person or the album one came from
             self._back = lambda: self._among_all(asset)
 
+    def same_day(self) -> None:
+        """The day of the chosen picture, in every year."""
+        (asset,), c = self.box.selected.values(), self.client
+        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], **self._as_shown), None)
+
     def _among_all(self, asset: Asset) -> None:
         """Alle bilder, where this picture is."""
         self._pause.stop()
@@ -755,9 +766,60 @@ class Window(QMainWindow):
                 self.restyle()
             if self.pages.currentWidget() is self.viewer:
                 self.viewer.canvas.zoom(0)
+            if self.catalog and self.catalog.in_files != self.conf["in_files"]:
+                self._words_in_files(self.conf["in_files"])
         else:
             self._show_gamma(before)
         dialog.deleteLater()
+
+    def _words_in_files(self, on: bool) -> None:
+        """The user has said whether captions and labels are to be put in the files."""
+        c = self.catalog
+        c.in_files = on
+        earlier = c.only_here() if on else []
+        if earlier and not ask(self, tr("Ta med det du har skrevet før?"), many(
+                len(earlier), "1 bilde har bildetekst eller etiketter som bare er lagret i ImmiCasa.",
+                "{n} bilder har bildetekst eller etiketter som bare er lagret i ImmiCasa."), tr("Skriv i filene"), tr("&Bare nye")):
+            earlier = []
+        self.tasks.run(lambda: c.write_later(earlier if on else None), lambda _: self.write_words(), self._failed)
+
+    def write_words(self, quiet: bool = False) -> None:
+        """Captions and labels into the files, one at a time while the user goes on. quiet: nobody has just asked for it."""
+        c = self.catalog
+        if not c or not c.in_files:
+            return
+        if self._writing_words:
+            self._more_words = True
+            return
+        self._writing_words, self._more_words = True, False
+
+        def work() -> list[tuple[str, str]]:
+            failed = []
+            for i in c.unwritten():
+                if self._closing.is_set() or not c.in_files:
+                    break
+                try:
+                    c.write_words(i)
+                except Exception as exc:        # one bad file must not stop the others
+                    failed.append((i, f"{c.name_of(i)}: {explain(exc)}"))
+            return failed
+
+        def done(failed: list[tuple[str, str]]) -> None:
+            self._writing_words = False
+            new = [] if quiet else [text for i, text in failed if i not in self._words_told]
+            self._words_told.update(i for i, _ in failed if not quiet)
+            if self._more_words:
+                self.write_words(quiet)
+            if len(new) == 1:
+                self.toast(tr("Ikke lagret i filen. {why}", why=new[0]))
+            elif new:
+                self._report(tr("Bildetekst og etiketter"), tr("Alt er lagret i ImmiCasa, men ikke i alle filene."), new)
+
+        def stopped(exc: Exception) -> None:
+            self._writing_words = False
+            if not quiet:
+                self._failed(exc)
+        self.tasks.run(work, done, stopped, quiet=True)
 
     def _show_gamma(self, gamma: float) -> None:
         if gamma == prefs.gamma:
@@ -1040,6 +1102,7 @@ class Window(QMainWindow):
     def _library(self) -> Catalog:
         if self.catalog is None:
             self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
+            self.catalog.in_files = self.conf["in_files"]
         return self.catalog
 
     def open_local(self) -> None:
@@ -1119,6 +1182,7 @@ class Window(QMainWindow):
         self.search_strip.hide()
         self._news.stop()
         self._look_for_colours()
+        self.write_words(quiet=True)            # what was not done when the app was closed
         if problem:
             self._failed(problem)
         if self.local and (changed or not self.box.view_data):
@@ -1375,6 +1439,7 @@ class Window(QMainWindow):
         root = self.tree.invisibleRootItem()
         add(root, tr("Alle bilder"), ("timeline", tr("Alle bilder"), {}), view.total, "photos")
         add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
+        add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
         named = [p for p in people if p["name"] and not p["isHidden"]]
         self.people.fill(named)
         self.viewer.people = named
@@ -1431,6 +1496,8 @@ class Window(QMainWindow):
             self._show_duplicates()
         elif kind == "jump":
             self._open_all(spec[1])
+        elif kind == "today":                   # the date is looked up each time: the window may be open past midnight
+            self._fetch_view(lambda: yearly_view(c, date.today().isoformat(), **self._as_shown), tr("Denne dagen"), NONE_TODAY)
         elif kind == "timeline" and not spec[2]:
             self._open_all()
         elif kind == "timeline":
@@ -1790,6 +1857,8 @@ class Window(QMainWindow):
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
                         (self.b_export, self.export), (self.b_trash, self.trash)):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
+        menu.addSeparator()
+        menu.addAction(icon("today"), tr("Samme &dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         if self.local:
             menu.addSeparator()
             menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
@@ -1870,6 +1939,7 @@ class Window(QMainWindow):
             self.viewer.refresh_labels(set(ids))
             self._edition += 1
             self.reload(tree_only=True)
+            self.write_words()
         self._change(lambda: c.change_labels(ids, add, remove), done)
 
     def add_to_album(self) -> None:
@@ -2526,6 +2596,7 @@ class Window(QMainWindow):
         self._when_open.clear()                 # no questions from a window that is gone
         self.hide()                             # nobody has to look at it while the last ones finish
         self._connects += 1                     # and nothing more is opened
+        self._closing.set()                     # the rest of the words wait for the next time
         film.stop()
         try:
             self.sizes.set_client(None)

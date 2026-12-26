@@ -1,6 +1,7 @@
 """The library on this PC. It answers the same questions as the Immich client, from a small database, so every page
-of the app works for both. Picture files are only read: stars, albums and captions live in the database, an edited
-picture is saved as a new file, and deleting goes through the Windows recycle bin. Qt-free."""
+of the app works for both. Stars, albums, labels and captions live in the database. A picture file is only changed when an
+edit is saved on it (`replace`), or when the user has asked for the words to be in it too (`write_words`). Deleting goes
+through the Windows recycle bin. Qt-free."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -23,12 +25,13 @@ from pathlib import Path
 from typing import BinaryIO
 
 from core.language import many, tr
-from core import colours, config, metadata, rename
+from core import colours, config, inscribe, metadata, rename
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES
 from core.shared import Shared
 from core.transfer import free_path, safe_name
 
 ALWAYS, ONCE, NEVER = "always", "once", "never"
+IN_CLOUD = 0x400000 | 0x1000                    # a file attribute in Windows: reading the file would download it
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY, path TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, size INTEGER, mtime REAL,
@@ -52,7 +55,10 @@ CREATE TABLE IF NOT EXISTS moving (
   n INTEGER PRIMARY KEY, job TEXT, picture TEXT, kind INTEGER, goal TEXT, other TEXT, now TEXT, disk TEXT, inode TEXT,
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
+CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
 """
+# unwritten: what is to be put in the files themselves, when the user has asked for that. what: a label that was put on or taken
+# off, or empty for the caption. Nothing else is written, since another program may have changed the rest after us.
 # originals: where the file as it was before it was edited lies. Found by the size and time of the edited one, which it keeps
 # when it is moved or gets another name.
 # id: the same for as long as the picture is in the library, also when the app gives the file a new name. place: from the path.
@@ -93,6 +99,7 @@ MARKED = ("(id IN (SELECT file FROM marks) OR id IN (SELECT file FROM album_file
 class Catalog:
     read_only = False                           # nothing here touches the user's own files
     is_local = True
+    in_files = False                            # captions and labels are to be put in the files as well
 
     def __init__(self, database: Path, draw: Callable[[str, str], bytes], recycle: Callable[[str], bool]):
         """draw(path, "thumbnail" | "preview" | "fullsize") gives the bytes of a picture."""
@@ -119,6 +126,8 @@ class Catalog:
                 db.execute("ALTER TABLE lost ADD COLUMN labels TEXT DEFAULT '[]'")
                 rows = db.execute("SELECT id, path, caption, make, model FROM files").fetchall()    # without the labels
                 db.executemany("UPDATE files SET words = ? WHERE id = ?", [(_words(*r[1:]), r["id"]) for r in rows])
+            if "waiting" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:    # made before 0.12.1
+                db.execute("ALTER TABLE lost ADD COLUMN waiting TEXT DEFAULT '[]'")
             columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]
             if "colours" not in columns:        # made before 0.9
                 db.execute("ALTER TABLE files ADD COLUMN colours INTEGER")
@@ -269,6 +278,8 @@ class Catalog:
         with self._moving, self.write() as db:
             if cancel and cancel.is_set():      # asked in here: the folders or the names may have been changed just before
                 return False
+            if cancel:                          # read a while ago
+                rows = [r for r in rows if not self._outdated(db, r[0])]
             for row, _tags in rows:
                 old = db.execute("SELECT * FROM files WHERE place = ?", (row["place"],)).fetchone()
                 taken = not old and db.execute("SELECT 1 FROM files WHERE id = ?", (row["place"],)).fetchone()
@@ -316,13 +327,27 @@ class Catalog:
                 continue
             albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
             labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
-            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            waiting = [w[0] for w in db.execute("SELECT what FROM unwritten WHERE file = ?", (i,))]
+            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
                 rename.plain(r["path"]), rename.plain(r["name"]), r["size"], r["mtime"], r["star"], r["note"], json.dumps(albums), int(just_now),
-                json.dumps(labels)))
+                json.dumps(labels), json.dumps(waiting)))
+            db.execute("DELETE FROM unwritten WHERE file = ?", (i,))
             db.execute("DELETE FROM labels WHERE file = ?", (i,))
             db.execute("DELETE FROM marks WHERE file = ?", (i,))
             db.execute("DELETE FROM album_files WHERE file = ?", (i,))
+
+    @staticmethod
+    def _outdated(db, row: dict) -> bool:
+        """The app has changed the file since this was read, and knows better already."""
+        r = db.execute("SELECT size, mtime FROM files WHERE place = ? AND whole", (row["place"],)).fetchone()
+        if r is None or tuple(r) == (row["size"], row["mtime"]):
+            return False
+        try:
+            now = os.stat(row["path"])
+        except OSError:
+            return False
+        return (now.st_size, now.st_mtime) == tuple(r)
 
     def finish(self, gone: list[str], cancel=None) -> bool:
         """The end of a search through all folders: what is gone leaves, and what only moved gets its marks back."""
@@ -360,6 +385,7 @@ class Catalog:
                                    [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
                     self._apply_labels(db, [new["id"]])
                     self._find_words(db, [new["id"]])
+                    self._to_write(db, [new["id"]], json.loads(x["waiting"] or "[]"))
                     db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
                 db.execute("UPDATE lost SET just_now = 0 WHERE just_now")
             db.execute("UPDATE files SET fresh = 0 WHERE fresh")
@@ -417,6 +443,9 @@ class Catalog:
                 values.append(colours.BITS[value])
             elif name == "day":
                 sql.append("substr(taken, 1, 10) = ?")
+                values.append(value)
+            elif name == "yearly":              # '12-26', whatever the year
+                sql.append("substr(taken, 6, 5) = ?")
                 values.append(value)
             elif name in ("make", "model"):
                 sql.append(f"{name} = ?")
@@ -620,6 +649,7 @@ class Catalog:
             if "description" in changes:
                 db.executemany("UPDATE marks SET note = ? WHERE file = ?", [(changes["description"], i) for i in ids])
                 self._find_words(db, ids)
+                self._to_write(db, ids, [""])
         self._tell_missing(every, ids, tr("ble ikke endret"))
 
     def labels_of(self, ids: list[str]) -> dict[str, int]:
@@ -631,13 +661,147 @@ class Catalog:
         return found
 
     def change_labels(self, ids: list[str], add: list[str], remove: list[str]) -> None:
-        """Kept here only; the files are not changed."""
+        """Kept here. The files are not changed, unless the user has asked for that (`write_words`)."""
         with self.write() as db:
             here = self._still_here(db, ids)
             db.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)",
                            [(i, t, on) for i in here for on, tags in ((1, add), (0, remove)) for t in tags])
             self._apply_labels(db, here)
+            self._to_write(db, here, [*add, *remove])
         self._tell_missing(ids, here, tr("fikk ikke etikettene"))
+
+    # ---- captions and labels in the files themselves
+    def _to_write(self, db, ids: list[str], what: list[str]) -> None:
+        if self.in_files:
+            db.executemany("INSERT OR IGNORE INTO unwritten VALUES (?, ?)", [(i, w) for i in ids for w in what])
+
+    def unwritten(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT DISTINCT file FROM unwritten")]
+
+    def name_of(self, asset_id: str) -> str:
+        r = self.db.execute("SELECT name FROM files WHERE id = ?", (asset_id,)).fetchone()
+        return r[0] if r else ""
+
+    def only_here(self) -> list[str]:
+        """Pictures with a caption or labels that are not in the file."""
+        return [r[0] for r in self.db.execute("SELECT id FROM files WHERE id IN (SELECT file FROM labels) OR "
+                                              "id IN (SELECT file FROM marks WHERE note IS NOT NULL)")]
+
+    def write_later(self, ids: list[str] | None) -> None:
+        """All that the user has said about these. None: nothing more is to be written."""
+        with self.write() as db:
+            if ids is None:
+                db.execute("DELETE FROM unwritten")
+                return
+            for i in ids:
+                self._to_write(db, [i], [r[0] for r in db.execute(
+                    "SELECT '' FROM marks WHERE file = ? AND note IS NOT NULL UNION SELECT tag FROM labels WHERE file = ?", (i, i))])
+
+    @staticmethod
+    def _said(db, asset_id: str) -> tuple[str | None, dict[str, int]]:
+        """What the user has said that is to be written: the caption, and the labels put on (1) and taken off (0)."""
+        note = db.execute("SELECT note FROM marks JOIN unwritten USING (file) WHERE file = ? AND what = ''", (asset_id,)).fetchone()
+        return note and note[0], {r[0]: r[1] for r in db.execute(
+            "SELECT tag, added FROM labels JOIN unwritten USING (file) WHERE file = ? AND what = tag", (asset_id,))}
+
+    def _look(self, asset_id: str) -> tuple[Path, os.stat_result]:
+        """The file as it is now. Another program may have changed it, or put another picture there, since it was last read."""
+        r = self._row(asset_id)
+        path = Path(r["path"])
+        stat = path.stat()
+        if (r["size"], r["mtime"], bool(r["whole"])) != (stat.st_size, stat.st_mtime, True):
+            with open(path, "rb"):              # says why, if it cannot be read
+                pass
+            self._file_changed(path)
+        return path, stat
+
+    def write_words(self, asset_id: str) -> None:
+        """The caption and the labels into the file, or into a file beside it for those that are not JPEG or PNG. Only what the
+        user has said is changed: other labels in the file stay."""
+        with self._moving:
+            self.recover()
+            r = self.db.execute("SELECT path FROM files WHERE id = ?", (asset_id,)).fetchone()
+            if r is None:
+                return self._written(asset_id, None)     # it is no longer in the library
+            if not os.path.exists(r["path"]) or os.stat(r["path"]).st_file_attributes & IN_CLOUD:
+                return                          # reading it would download it. It waits until it is here
+            path, was = self._look(asset_id)
+            said = caption, labels = self._said(self.db, asset_id)
+            if caption is None and not labels:
+                return self._written(asset_id, said)
+            inside, goal = path.suffix.lower() in config.REPLACED, path
+            if not inside:
+                goal = Path(rename.note(str(path)))
+                was = goal.stat() if goal.exists() else None
+            elif not os.access(path, os.W_OK):
+                raise ValueError(tr("Filen er skrivebeskyttet."))
+            old = goal.read_bytes() if was else None
+            tags = metadata.of(old, path.suffix.lower()).tags if inside else metadata.notes(old)[0] if old else []
+            if not inside and not tags:         # nothing beside it says otherwise
+                tags = [t[0] for t in self.db.execute(
+                    "SELECT tag FROM tags WHERE file = ? AND (? OR tag NOT IN (SELECT tag FROM labels WHERE labels.file = tags.file))",
+                    (asset_id, old is None))]
+            tags = sorted({t for t in tags if labels.get(t, 1)} | {t for t, on in labels.items() if on}, key=str.casefold)
+            try:
+                new = (inscribe.words if inside else inscribe.packet)(old, tags if labels else None, caption)
+            except inscribe.Unfit:              # and will not be the next time either
+                self._written(asset_id, said)
+                raise ValueError(tr("Filen er skadet eller uvanlig, så den er ikke endret.") if inside else
+                                 tr("«{name}» er skadet eller uvanlig, så den er ikke endret.", name=goal.name)) from None
+            if new != old and not self._swap(goal, new, was, asset_id if inside else None):
+                return                          # another program has just saved it. The next time, with what it says then
+            self._written(asset_id, said, tags if inside else None)
+
+    def _swap(self, path: Path, data: bytes, was: os.stat_result | None, picture: str | None) -> bool:
+        """The same picture, or the notes beside one, with other words. It keeps its date, and its original if it has been edited.
+        False if somebody has changed the file since `was`."""
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
+        colours = picture and self.db.execute("SELECT colours FROM files WHERE id = ?", (picture,)).fetchone()[0]
+        try:
+            now = self._beside(tmp, data, was if picture else None)
+            if picture:
+                with self._surely(), self.write() as db:
+                    db.execute("INSERT OR REPLACE INTO originals SELECT path, ?, ?, was_size, was_mtime FROM originals WHERE size = ? AND mtime = ?",
+                               (now.st_size, now.st_mtime, was.st_size, was.st_mtime))
+            for wait in (*config.SAVE_TRIES, None):
+                if path.exists() if was is None else not self._untouched(path, was):
+                    return False
+                try:
+                    os.replace(tmp, path)
+                    break
+                except PermissionError:         # a virus scanner or another program is reading it
+                    if wait is None:
+                        raise
+                    time.sleep(wait)
+        finally:
+            tmp.unlink(missing_ok=True)
+        if picture:
+            self._settle(path)
+            with contextlib.suppress(sqlite3.Error), self.write() as db:    # they are the same as before
+                db.execute("UPDATE files SET colours = ? WHERE id = ? AND size = ? AND mtime = ?",
+                           (colours, picture, now.st_size, now.st_mtime))
+        return True
+
+    def _written(self, asset_id: str, said: tuple | None, tags: list[str] | None = None) -> None:
+        """Off the list, unless something more has been said meanwhile. tags: those in the file now. What the file itself says
+        is not kept here too."""
+        with self.write() as db:
+            if said and self._said(db, asset_id) != said:
+                return
+            db.execute("DELETE FROM unwritten WHERE file = ?", (asset_id,))
+            if tags is None:
+                return
+            r = db.execute("SELECT * FROM files WHERE id = ?", (asset_id,)).fetchone()
+            try:
+                f, now = metadata.read(Path(r["path"])), os.stat(r["path"])
+            except OSError:
+                return
+            if (r["size"], r["mtime"], r["caption"]) != (now.st_size, now.st_mtime, f.caption):
+                return
+            db.execute("UPDATE marks SET note = NULL WHERE file = ? AND note = ?", (asset_id, f.caption))
+            if set(f.tags) == set(tags):
+                db.executemany("DELETE FROM labels WHERE file = ? AND tag = ? AND added = ?",
+                               [(asset_id, t, on) for t, on in said[1].items()])
 
     def sidecar(self, asset_id: str) -> tuple[list[str], str | None] | None:
         """All labels, and the caption written here, for a picture on its way to Immich. None if the file says it all."""
@@ -927,20 +1091,14 @@ class Catalog:
         """New contents for the file. It is there all the time, and the original is kept beside it the first time."""
         with self._moving:
             self.recover()
-            path = Path(self.path(asset_id))
-            was, kept, made, swapped = path.stat(), self._kept(str(path)), None, False
+            path, was = self._look(asset_id)
+            kept, made, swapped = self._kept(str(path)), None, False
+            before = self.asset(asset_id)
             if not os.access(path, os.W_OK):
                 raise ValueError(tr("Filen er skrivebeskyttet. Lagre som kopi i stedet."))
             tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
             try:
-                with open(tmp, "wb") as fh:
-                    fh.write(data)
-                    fh.flush()
-                    os.fsync(fh.fileno())
-                # The same second as before, for pictures that have no other date, but never the very same time.
-                second = 10 ** 9
-                os.utime(tmp, ns=(was.st_atime_ns, was.st_mtime_ns // second * second + random.randrange(1, second // 100) * 100))
-                now = tmp.stat()
+                now = self._beside(tmp, data, was)
                 if kept is None:
                     folder = path.parent / config.ORIGINALS
                     folder.mkdir(exist_ok=True)
@@ -962,6 +1120,23 @@ class Catalog:
                     made.unlink(missing_ok=True)
                     self._tidy(made)
             self._settle(path)
+            with contextlib.suppress(sqlite3.Error, ValueError):    # the words may have come into the file while it was drawn
+                self._say_again(asset_id, before)
+
+    @staticmethod
+    def _beside(tmp: Path, data: bytes, was: os.stat_result | None) -> os.stat_result:
+        """What is to take the place of a file, on the disk. It gets the same second as that one, for pictures that have no
+        other date, but never the very same time."""
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if was is None:
+            return tmp.stat()
+        _born(tmp, was)
+        second = 10 ** 9
+        os.utime(tmp, ns=(was.st_atime_ns, was.st_mtime_ns // second * second + random.randrange(1, second // 100) * 100))
+        return tmp.stat()
 
     @staticmethod
     def _untouched(path: Path, was: os.stat_result) -> bool:
@@ -990,11 +1165,12 @@ class Catalog:
         """The original in its place again. The edited one goes to the recycle bin."""
         with self._moving:
             self.recover()
-            path = Path(self.path(asset_id))
+            path, was = self._look(asset_id)
             original = self._kept(str(path))
             if original is None:
                 raise ValueError(tr("Originalen finnes ikke lenger, eller filen er endret av et annet program."))
-            shared, was = self._shared(str(path), original), path.stat()
+            shared = self._shared(str(path), original)
+            before = self.asset(asset_id)
             tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
             try:
                 shutil.copy2(original, tmp)     # so that all that can fail has been done before the edited one goes
@@ -1012,6 +1188,17 @@ class Catalog:
                     with contextlib.suppress(sqlite3.Error), self.write() as db:
                         db.execute("DELETE FROM originals WHERE size = ? AND mtime = ?", (was.st_size, was.st_mtime))
             self._settle(path)
+            with contextlib.suppress(sqlite3.Error, ValueError):
+                self._say_again(asset_id, before)
+
+    def _say_again(self, asset_id: str, before: dict) -> None:
+        """The words may be missing in the file that took the place of the old one, and they are still about the picture."""
+        after = self.asset(asset_id)
+        caption, had, has = before["exifInfo"]["description"], *({t["value"] for t in a["tags"]} for a in (before, after))
+        if (caption or "") != (after["exifInfo"]["description"] or ""):
+            self.update_assets([asset_id], description=caption or "")
+        if had != has:
+            self.change_labels([asset_id], sorted(had - has), sorted(has - had))
 
     def _take_in(self, path: Path, info: dict) -> str:
         """A copy the app has made, without waiting for the next search. info: about the picture it was made from."""
@@ -1110,6 +1297,20 @@ def _away(r) -> bool:
         return str(os.stat(os.path.dirname(r["goal"])).st_dev) != r["disk"]
     except OSError:
         return True
+
+
+def _born(path: Path, was: os.stat_result) -> None:
+    """The date the file was made, which Windows shows. No harm if it does not work."""
+    ticks = was.st_birthtime_ns // 100 + 116444736000000000      # since 1601
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    kernel.CreateFileW.argtypes = (ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
+    kernel.SetFileTime.argtypes = (ctypes.c_void_p,) * 4
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.CreateFileW(str(path), 0x100, 7, None, 3, 0, None)      # only its dates, and only if it is there
+    if handle != ctypes.c_void_p(-1).value:
+        kernel.SetFileTime(handle, ctypes.byref(ctypes.c_uint64(ticks)), None, None)
+        kernel.CloseHandle(handle)
 
 
 def cut_off(path: str) -> str | None:

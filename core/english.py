@@ -753,4 +753,26 @@ WORDS: dict[str, str] = {
     " De gamle ligger i papirkurven i Immich.": " The old ones are in the trash in Immich.",
     "Filen er skrivebeskyttet. Lagre som kopi i stedet.": "The file is read-only. Save as a copy instead.",
     "Bildet lagres. Du kan redigere videre når det er ferdig.": "The picture is being saved. You can go on editing when it is done.",
+    "Denne dagen": "On this day",
+    "Samme dag hvert år": "Same day every year",
+    "Samme &dag hvert år": "Same &day every year",
+    "Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde for å se en annen dag.":
+        "No pictures were taken on this day. Right-click a picture to see another day.",
+    "Filen er skrivebeskyttet.": "The file is read-only.",
+    "Filen er skadet eller uvanlig, så den er ikke endret.": "The file is damaged or unusual, so it has not been changed.",
+    "«{name}» er skadet eller uvanlig, så den er ikke endret.": "“{name}” is damaged or unusual, so it has not been changed.",
+    "Lagre også i bil&defilene": "Save in the picture &files too",
+    "Bildetekst og etiketter på PC-en": "Captions and labels on the PC",
+    "Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
+    "andre typer i en .xmp-fil ved siden av. Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til.":
+        "With this on, other programs find them too. The picture itself does not change. JPEG and PNG get them in the file, and "
+        "other types in an .xmp file beside it. Immich sees a changed file as a new picture if you upload it again.",
+    "Ta med det du har skrevet før?": "Include what you have written before?",
+    "1 bilde har bildetekst eller etiketter som bare er lagret i ImmiCasa.": "1 picture has a caption or labels that are only stored in ImmiCasa.",
+    "{n} bilder har bildetekst eller etiketter som bare er lagret i ImmiCasa.": "{n} pictures have captions or labels that are only stored in ImmiCasa.",
+    "Skriv i filene": "Write in the files",
+    "&Bare nye": "&Only new ones",
+    "Ikke lagret i filen. {why}": "Not saved in the file. {why}",
+    "Bildetekst og etiketter": "Captions and labels",
+    "Alt er lagret i ImmiCasa, men ikke i alle filene.": "Everything is stored in ImmiCasa, but not in all of the files.",
 }

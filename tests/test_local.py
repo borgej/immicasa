@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from core import config, metadata, rename, scanner
 from core.catalog import ALWAYS, NEVER, ONCE, Catalog, cut_off, ident
-from core.library import day_view, filter_view, search_view, timeline_view
+from core.library import day_view, filter_view, search_view, timeline_view, yearly_view
 
 
 def tiff(taken="2024:05:17 17:34:12", turned=1, make="Google", gps=True) -> bytes:
@@ -1221,6 +1221,16 @@ def test_a_new_picture_with_an_old_name_does_not_take_the_original(pc):
     for folder, was in (("2024", first), ("Import", second)):
         pc.bring_back(pc.at(str(pc.pictures / folder / "a.jpg")))
         assert (pc.pictures / folder / "a.jpg").read_bytes() == was
+
+
+def test_the_same_day_every_year(pc):
+    when = {"a": "2024:12:26 23:59:00", "b": "2024:12:26 08:00:00", "c": "2019:12:26 12:00:00", "d": "2024:12:27 00:01:00", "e": "2024:11:26 12:00:00"}
+    ids = {n: ident(write(pc.pictures / f"{n}.jpg", jpeg(exif=tiff(taken=t)))) for n, t in when.items()}
+    ready(pc)
+    found = yearly_view(pc, "2026-12-26")
+    assert found.title == "26. desember" and [s.title for s in found.sections] == ["26. desember 2024", "26. desember 2019"]
+    assert names(found) == [ids["a"], ids["b"], ids["c"]] and names(yearly_view(pc, "2026-12-26", by="oldest")) == [ids["c"], ids["b"], ids["a"]]
+    assert not yearly_view(pc, "2026-01-01").sections and not yearly_view(pc, "2026-12-26", kind="video").sections
 
 
 @pytest.mark.parametrize("what", ["edit", "back", "trash"])

@@ -30,11 +30,12 @@ def _beside_faces(glyph: str) -> QIcon:
     return QIcon(pm)
 
 
-def ask(parent, title: str, text: str, action: str) -> bool:
-    """A question whose buttons say what they do. The letter of the first one is never that of «Avbryt»."""
+def ask(parent, title: str, text: str, action: str, other: str = "") -> bool:
+    """A question whose buttons say what they do. The letter of the first one is never that of the other, which is «Avbryt»
+    unless something else is given, with its letter marked."""
     box = Message(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
     box.setInformativeText(text)
-    no = tr("&Avbryt")
+    no = other or tr("&Avbryt")
     taken = no[no.index("&") + 1].casefold()
     letter = next(i for i, x in enumerate(action) if x.isalpha() and x.casefold() != taken)
     yes = box.addButton(f"{action[:letter]}&{action[letter:]}", QMessageBox.ButtonRole.AcceptRole)

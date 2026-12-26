@@ -234,13 +234,39 @@ def day_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> V
         assets = [a for s in found.sections for a in s.assets]
         return View(found.title, [Section(found.title, len(assets), day, assets)] if assets else [], filters=found.filters)
     d = client.bucket(day[:8] + "01", visibility="timeline", withStacked=True)
-    offsets = d.get("localOffsetHours") or [0] * len(d["id"])
-    assets = [a for a, hours in zip(assets_from_bucket(d), offsets)
-              if (datetime.fromisoformat(a.taken[:19]) + timedelta(hours=hours or 0)).date().isoformat() == day and (not kind or a.is_image == (kind == "image"))]
+    assets = _from_day(d, day, kind)
     if by == OLDEST:
         assets.reverse()
     title = day_title(day)
     return View(title, [Section(title, len(assets), day, assets)] if assets else [])
+
+
+def _from_day(bucket: dict, day: str, kind: str) -> list[Asset]:
+    offsets = bucket.get("localOffsetHours") or [0] * len(bucket["id"])
+    return [a for a, hours in zip(assets_from_bucket(bucket), offsets)
+            if (datetime.fromisoformat(a.taken[:19]) + timedelta(hours=hours or 0)).date().isoformat() == day
+            and (not kind or a.is_image == (kind == "image"))]
+
+
+@_by_colour
+def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> View:
+    """Every picture from the same day of the year as `day`, with a heading for each year."""
+    title = f"{int(day[8:10])}{'' if language.english else '.'} {MONTHS[int(day[5:7]) - 1]}"
+    if client.is_local:
+        found = filter_view(client, title, by, kind, yearly=day[5:10], **filters)
+        for s in found.sections:
+            if s.bucket:
+                s.title = day_title(s.bucket[:8] + day[8:10])
+        return found
+    months = [b["timeBucket"] for b in client.buckets(visibility="timeline", withStacked=True) if b["timeBucket"][5:7] == day[5:7]]
+
+    def of(month: str) -> Section:
+        that = month[:8] + day[8:10]
+        assets = _from_day(client.bucket(month, visibility="timeline", withStacked=True), that, kind)
+        return Section(day_title(that), len(assets), that, assets[::-1] if by == OLDEST else assets)
+    with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+        sections = [s for s in pool.map(of, sorted(months, reverse=by != OLDEST)) if s.count]
+    return View(title, sections)
 
 
 def pictures(n: int) -> str:
