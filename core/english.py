@@ -890,4 +890,5 @@ WORDS: dict[str, str] = {
     "&Finn like bilder": "Find the sa&me picture",
     "Sammenligner bilder … {n} av {whole}": "Comparing pictures … {n} of {whole}",
     "Fant ingen andre som ligner.": "Found no others like it.",
+    "Vis filen i Utforsker": "Show the file in Explorer",
 }

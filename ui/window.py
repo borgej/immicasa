@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
-import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -556,6 +555,7 @@ class Window(QMainWindow):
         self.viewer.labels_wanted.connect(lambda a: self.label([a]))
         self.viewer.trash_wanted.connect(lambda a: self.trash([a]))
         self.viewer.slideshow_wanted.connect(self.slideshow)
+        self.viewer.file_wanted.connect(self.show_in_explorer)
         self.viewer.changed.connect(self._picture_changed)
         self.viewer.linked.connect(self._follow)
         self.viewer.notice.connect(self.toast)
@@ -1453,10 +1453,10 @@ class Window(QMainWindow):
             self.uploads.add(self.immich, files, None, [(catalog, a.id) for a in items])
         self.tasks.run(paths, ready, self._failed)
 
-    def show_in_explorer(self) -> None:
-        items, c = self.tray(), self.client
+    def show_in_explorer(self, opened: Asset | None = None) -> None:
+        items, c = [opened] if opened else self.tray(), self.client
         if items and self.local:
-            self.tasks.run(lambda: subprocess.Popen(f'explorer /select,"{c.path(items[0].id)}"'), None, self._failed)
+            self.tasks.run(lambda: shell.show_file(c.path(items[0].id)), None, self._failed)
 
     def ask_connection(self) -> None:
         dlg = ConnectDialog(self.conf["server"], self)

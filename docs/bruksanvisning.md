@@ -82,6 +82,10 @@ Listen kan deles opp:
 
 Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde beholdes, får det med seg album, stjerne og etiketter fra de andre. Beholdes flere, flyttes ikke dette.
 
+## Hvor filen ligger
+
+Velg et bilde på PC-en, så står mappen nederst i vinduet. Åpne bildet, så står hele filbanen under **Om bildet**. Klikk på den for å åpne mappen i Utforsker med filen valgt.
+
 ## Samme bilde andre steder
 
 Høyreklikk et bilde og velg **Finn like bilder**. Appen viser da, med hver sin overskrift:

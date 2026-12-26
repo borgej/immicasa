@@ -33,6 +33,28 @@ class Link(QPushButton):
         self.clicked.connect(lambda: slot())
 
 
+def broken(path: str, fits) -> str:
+    """The whole path over as many lines as it takes, divided after a \\ where that is possible. fits(line): is there room for it?"""
+    lines = [""]
+    for part in path.replace("\\", "\\\n").split("\n"):
+        if lines[-1] and not fits(lines[-1] + part):
+            lines.append("")
+        for ch in part if not fits(lines[-1] + part) else (part,):
+            if lines[-1] and not fits(lines[-1] + ch):
+                lines.append("")
+            lines[-1] += ch
+    return "\n".join(lines)
+
+
+class PathLink(Link):
+    """Where the file is. Opens the folder in Windows with the file chosen."""
+
+    def __init__(self, path: str, slot):
+        super().__init__(path, slot, tr("Vis filen i Utforsker"))
+        fits = QFontMetrics(font())
+        self.setText(broken(path, lambda line: fits.horizontalAdvance(line) <= FACT_WIDTH - 6).replace("&", "&&"))
+
+
 class _Mark(QWidget):
     def __init__(self, glyph: str):
         super().__init__()
@@ -88,6 +110,7 @@ class Histogram(QWidget):
 class Facts(QWidget):
     """An icon and a line or two each. A fact with a link can be clicked."""
     linked = Signal(tuple)                      # (kind, value, title)
+    file_wanted = Signal()                      # to see it in Explorer
 
     def __init__(self):
         super().__init__()
@@ -109,7 +132,7 @@ class Facts(QWidget):
                 button = Link(text, lambda at=link[1]: self._maps(at), tr("Åpne stedet i et kart i nettleseren"))
                 button.setObjectName("maps")
                 words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
-            elif link:
+            elif link and link[0] != "path":
                 words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tr("Vis alle bilder: {what}", what=text)), 0,
                                 Qt.AlignmentFlag.AlignLeft)
             elif glyph == "file":               # one long word cannot wrap
@@ -122,6 +145,8 @@ class Facts(QWidget):
                 label = self._words(extra)
                 label.setProperty("muted", True)
                 words.addWidget(label)
+            if link and link[0] == "path":
+                words.addWidget(PathLink(link[1], self.file_wanted.emit), 0, Qt.AlignmentFlag.AlignLeft)
             line.addLayout(words, 1)
             line.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding))     # else narrow lines are centred
             self._lay.addWidget(row)
@@ -283,7 +308,7 @@ def describe(d: dict) -> list[tuple]:
         much = x["fileSizeInByte"]
         size += ", " * bool(size) + file_size(much)
     facts: list[tuple] = [("year", day, clock(when[11:16]), ("day", when[:10], day)),
-                          ("file", d["originalFileName"], size, None)]
+                          ("file", d["originalFileName"], size, ("path", d["originalPath"], "") if d.get("folder") else None)]
     if d.get("folder"):
         name = d["folder"].rstrip("\\").rsplit("\\", 1)[-1]
         facts.append(("folder", name, "", ("folder", d["folder"], name)))

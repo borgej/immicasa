@@ -163,16 +163,17 @@ class Chosen(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.title, self.detail = "", ""
+        self.title, self.detail, self.beside = "", "", ""
         self._single = False                            # what is shown is about one picture
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.setMinimumWidth(CHOSEN_LEAST)
 
-    def show_text(self, title: str, detail: str) -> None:
-        if (title, detail) == (self.title, self.detail):
+    def show_text(self, title: str, detail: str, beside: str = "") -> None:
+        """beside: after the title, when there is room for it. detail is then where the file is."""
+        if (title, detail, beside) == (self.title, self.detail, self.beside):
             return
-        self.title, self.detail = title, detail
-        words = "\n".join(x for x in (title, detail) if x)
+        self.title, self.detail, self.beside = title, detail, beside
+        words = "\n".join(x for x in (title, beside, detail) if x)
         self.setToolTip(words)
         self.setAccessibleName(words.replace("\n", ", "))
         self.updateGeometry()
@@ -189,7 +190,8 @@ class Chosen(QWidget):
                 when, wide, high = info["localDateTime"], info.get("width"), info.get("height")
                 facts = [f"{day_title(when[:10])} {clock(when[11:16])}", f"{wide} × {high}" if wide and high else "",
                          file_size(sizes.total()[0]) if sizes.total()[0] else ""]
-                self.show_text(info["originalFileName"], ", ".join(x for x in facts if x) + kept)
+                about = ", ".join(x for x in facts if x) + kept
+                self.show_text(info["originalFileName"], *((info["folder"], about) if info.get("folder") else (about,)))
             elif sizes.total()[2] or not single or not self.title or not self.isVisible():
                 self.show_text(words + kept, "")        # until then the last one stays: no flicker
             return
@@ -201,18 +203,27 @@ class Chosen(QWidget):
             detail = tr("Minst {size} til sammen" if lost else "{size} til sammen", size=file_size(much)) if much else ""
         self.show_text(words + kept, detail)
 
+    def _beside_room(self) -> int:
+        return QFontMetrics(font(CAPTION)).horizontalAdvance(self.beside) + 12 if self.beside else 0
+
     def sizeHint(self) -> QSize:
-        wide = max(QFontMetrics(font(14, strong=True)).horizontalAdvance(self.title),
+        wide = max(QFontMetrics(font(14, strong=True)).horizontalAdvance(self.title) + self._beside_room(),
                    QFontMetrics(font(CAPTION)).horizontalAdvance(self.detail))
         return QSize(min(CHOSEN_MOST, max(CHOSEN_LEAST, wide + 4)), 44)
 
     def paintEvent(self, _e) -> None:
         p, t, half = QPainter(self), theme(), self.height() // 2
         A = Qt.AlignmentFlag
+        used = QFontMetrics(font(14, strong=True)).horizontalAdvance(self.title)
+        if self.beside and used + self._beside_room() <= self.width():
+            p.setFont(font(CAPTION))
+            p.setPen(t.muted)
+            p.drawText(self.rect().adjusted(used + 12, 0, 0, -half - 1), A.AlignBottom | A.AlignLeft, self.beside)
         for text, face, colour, where, how in (
                 (self.title, font(14, strong=True), t.text, self.rect().adjusted(0, 0, 0, -half if self.detail else 0),
                  Qt.TextElideMode.ElideMiddle),
-                (self.detail, font(CAPTION), t.muted, self.rect().adjusted(0, half, 0, 0), Qt.TextElideMode.ElideRight)):
+                (self.detail, font(CAPTION), t.muted, self.rect().adjusted(0, half, 0, 0),
+                 Qt.TextElideMode.ElideMiddle if self.beside else Qt.TextElideMode.ElideRight)):
             p.setFont(face)
             p.setPen(colour)
             down = A.AlignVCenter if not self.detail else A.AlignBottom if text is self.title else A.AlignTop

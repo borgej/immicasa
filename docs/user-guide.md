@@ -82,6 +82,10 @@ The list can be divided:
 
 The files that are not kept are moved to the trash in Immich. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
 
+## Where the file is
+
+Choose a picture on the PC, and its folder is shown at the bottom of the window. Open the picture, and the whole path is under **About the picture**. Click it to open the folder in Explorer with the file chosen.
+
 ## The same picture elsewhere
 
 Right-click a picture and choose **Find the same picture**. The app then shows, under a heading each:

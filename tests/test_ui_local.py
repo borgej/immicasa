@@ -1084,3 +1084,25 @@ def test_a_picture_without_copies_says_so(win):
     win.find_alike(win.box.loaded_assets()[0])
     win.until(lambda: said)
     assert said == ["Fant ingen andre som ligner."] and len(win.box.view_data.sections) == 1
+
+
+def test_where_the_file_is(win, monkeypatch):
+    from ui.info import PathLink, broken
+    open_local(win)
+    shown = []
+    monkeypatch.setattr(shell.subprocess, "Popen", shown.append)
+    a = win.box.loaded_assets()[0]
+    path = win.client.path(a.id)
+    win.box.selected = {a.id: a}
+    win._selection()
+    win.until(lambda: win.count.detail == os.path.dirname(path))
+    assert win.count.title == os.path.basename(path) and "×" in win.count.beside
+    win.box.go_to((0, 0))
+    win._open_viewer()
+    win.until(lambda: win.viewer.facts.findChild(PathLink) is not None)
+    link = win.viewer.facts.findChild(PathLink)
+    assert link.accessibleName() == win.client.path(win.viewer.asset.id) == link.text().replace("\n", "").replace("&&", "&")
+    link.click()
+    win.until(lambda: shown)
+    assert shown == [f'explorer /select,"{link.accessibleName()}"']
+    assert broken("C:\\one\\" + "x" * 12, lambda s: len(s) <= 8) == "C:\\one\\\nxxxxxxxx\nxxxx"

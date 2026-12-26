@@ -570,6 +570,7 @@ class Viewer(QWidget):
     trash_wanted = Signal(object)
     labels_wanted = Signal(object)
     slideshow_wanted = Signal()
+    file_wanted = Signal(object)                # to see it in Explorer
     changed = Signal(object)                    # Asset whose picture was edited
     stored = Signal()                           # something was saved from here
     linked = Signal(tuple)                      # show other pictures: (kind, value, title)
@@ -764,6 +765,7 @@ class Viewer(QWidget):
         self.hint.setProperty("muted", True)
         self.facts = Facts()
         self.facts.linked.connect(self._follow)
+        self.facts.file_wanted.connect(lambda: self.file_wanted.emit(self.asset))
         self.histogram = Histogram()
         self.faces = People(thumbs)
         self.faces.linked.connect(self._follow)

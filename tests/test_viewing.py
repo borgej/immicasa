@@ -327,7 +327,7 @@ def test_facts_about_what_is_chosen(win):  # noqa: F811
     box._changed()
     name = win.client.asset(first.id)["originalFileName"]
     win.until(lambda: told.title == name)
-    assert "kl." in told.detail and told.detail.endswith("B")
+    assert "kl." in told.beside and told.beside.endswith("B")
     box.selected[second.id] = second
     box._changed()
     win.until(lambda: told.detail.endswith("til sammen"))

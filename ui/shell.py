@@ -4,7 +4,9 @@ lets the rest of the app run meanwhile. Files are only read."""
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
+import subprocess
 import time
 from ctypes import POINTER, Structure, c_int, c_void_p, c_wchar_p, wintypes
 from pathlib import Path
@@ -125,6 +127,13 @@ def draw(path: str, size: str | tuple) -> bytes:
     if image.isNull():
         raise ValueError(tr("Windows kan ikke vise {kind}-filer. Støtte for flere formater kan hentes i Microsoft Store.", kind=Path(path).suffix.upper().lstrip('.')))
     return packed(image, "BMP")                 # quick to make and to read
+
+
+def show_file(path: str) -> None:
+    """Its folder in Explorer, with the file chosen."""
+    if not os.path.exists(path):                # Explorer would open another folder without a word
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+    subprocess.Popen(f'explorer /select,"{path}"')
 
 
 def recycle(path: str) -> bool:
