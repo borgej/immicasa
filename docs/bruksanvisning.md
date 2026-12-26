@@ -118,6 +118,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | Tast | Handling |
 | --- | --- |
 | Piltaster, Enter, Esc | Forrige/neste, åpne, tilbake |
+| Tilbakeknappen på musa | Ett steg tilbake, som i nettleseren: ut av bildet, og til albumet, mappen eller søket du kom fra |
 | E | Rediger / ferdig |
 | Ctrl+E | Rediger alle de valgte bildene |
 | F2 | Gi filene på PC-en nytt navn |

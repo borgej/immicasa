@@ -109,6 +109,7 @@ OPENING_MS = 800                # the library on the PC opens faster than this, 
 MIDDLE_LEAST = 690              # the pictures and what is above them, however wide the list beside them is drawn
 WINDOW = (1360, 860)            # the first time, where the screen has room for it
 WINDOW_FRAME = (16, 40)         # what Windows adds around it
+WAYS_BACK = 10                  # places the back button of the mouse remembers
 SAVE_TRIES = (0.02, 0.05, 0.1)  # seconds between the attempts when another program has the settings file open
 AHEAD_BYTES, AHEAD_WORKERS = 400 << 20, 2      # pictures ready beside the open one
 FULL_EDGE, FULL_LOOK_MS, FULL_REST_S, FULL_SLIDE_MS = 48, 50, 2.0, 140     # full screen: what slides in at the edges

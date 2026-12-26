@@ -10,12 +10,14 @@ from pathlib import Path
 
 import httpx
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QCloseEvent, QWindow
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QWidget
 
 from core import config, settings
 from core.api import ImmichClient, ImmichError
+from core.catalog import ALWAYS
 from core.problems import explain
 from core.tone import Tone
 from tests.memory import Memory
@@ -585,3 +587,104 @@ def test_files_that_wait_to_be_uploaded_can_get_new_names(pc, monkeypatch):
     w.until(lambda: not w.uploads.left)
     assert sorted(sent) == sorted(every) and all(sent.values()) and w.uploads.title.text() == "16 lastet opp"
     assert [f.path.name for f in w.uploads.files] == [Path(c.path(f.here[1])).name for f in w.uploads.files]
+
+
+def mouse_back(w, window=None) -> None:
+    """The button on the side of the mouse, the way Windows sends it: to the window, not to a widget."""
+    window = window or w.windowHandle()
+    QTest.mouseClick(window, Qt.MouseButton.BackButton, Qt.KeyboardModifier.NoModifier, QPoint(window.width() // 2, window.height() // 2))
+
+
+def test_the_mouse_goes_back_through_the_sources(immich):
+    w = immich
+    source(w, "Tur")
+    was = look_at(w, (2, 1))
+    w.viewer._follow(TROMSO)
+    quiet(w)
+    source(w, "Alle bilder")
+    w._show_people()
+    mouse_back(w)                               # to Tromsø, which one came to from a picture
+    quiet(w)
+    assert w.view_title.text() == "Tromsø" and not w.b_back.isHidden() and not w.box.selected
+    mouse_back(w)
+    w.until(lambda: viewing(w))
+    assert w.viewer.asset.id == was and w.view_title.text() == "Tur"
+    w.viewer._set_editing(True)
+    mouse_back(w)
+    assert viewing(w) and not w.viewer.editing
+    mouse_back(w)
+    assert not viewing(w) and w.view_title.text() == "Tur"
+    mouse_back(w)
+    quiet(w)
+    assert w.view_title.text() == "Alle bilder" and w.tree.currentItem().text(0) == "Alle bilder"
+    mouse_back(w)                               # nothing before this
+    quiet(w)
+    assert w.view_title.text() == "Alle bilder" and not w._trail
+
+
+def test_the_mouse_does_not_go_back_to_the_other_library(immich):
+    w = immich
+    source(w, "Tur")
+    assert w._trail
+    w._library().set_modes({str(w.pictures): ALWAYS})
+    w.open_source("local")
+    w.until(lambda: w.local and w.box.view_data)
+    assert not w._trail
+
+
+def test_two_quick_presses_are_two_steps(immich):
+    w, steps = immich, []
+    w._mouse._back = lambda: steps.append(1)
+    mouse_back(w)
+    mouse_back(w)                               # Qt makes a double-click of this one
+    assert len(steps) == 2
+
+
+def test_the_mouse_goes_back_from_a_window_inside_the_window(immich):
+    """As a video has, and the bars in full screen."""
+    w, steps = immich, []
+    w._mouse._back = lambda: steps.append(1)
+    inside = QWidget(w.root)
+    inside.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+    inside.resize(50, 50)
+    inside.show()
+    own = inside.windowHandle()
+    assert isinstance(own, QWindow) and own is not w.windowHandle()
+    mouse_back(w, own)
+    assert steps == [1]
+
+
+def test_the_mouse_goes_back_from_a_search_in_immich(immich):
+    w = immich
+    source(w, "Alle bilder")
+    source(w, "Tur")
+    for words in ("strand", "fjell"):
+        w.search.setText(words)
+        w._search()
+        quiet(w)
+    mouse_back(w)
+    quiet(w)
+    assert w.search.text() == "strand" and w.view_title.text() == "Søk: strand"
+    mouse_back(w)
+    quiet(w)
+    assert w.view_title.text() == "Tur" and not w.search.text()
+
+
+def test_the_mouse_goes_back_from_the_bars_and_the_video(immich):
+    w, steps = immich, []
+    source(w, "Alle bilder")
+    look_at(w, (0, 0))
+    v = w.viewer
+    v.video.winId()                             # it gets its own when a video plays
+    v.toggle_full()
+    w.until(lambda: v.full.on)
+    quiet(w)
+    w._mouse._back = lambda: steps.append(1)
+    inside = w.windowHandle().findChildren(QWindow)
+    assert len(inside) >= 2
+    for window in inside:
+        window.resize(max(window.width(), 9), max(window.height(), 9))
+        mouse_back(w, window)
+    print("vinduer", len(inside))
+    assert len(steps) == len(inside)
+    v.leave_full()

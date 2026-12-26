@@ -10,7 +10,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSpacerItem, QStackedWidget,
+from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from core.language import decimal, tr
@@ -37,15 +37,14 @@ from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
 
 
 class Block(QScrollArea):
-    """As high as what is in it. When there is too little room it scrolls."""
+    """As tall as there is room for. When that is too little for what is in it, it scrolls."""
 
     def __init__(self):
         super().__init__(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
-        self.wish: int | None = None                    # another height to ask for
 
     def sizeHint(self) -> QSize:
         size = self.widget().sizeHint() if self.widget() else super().sizeHint()
-        return size if self.wish is None else QSize(size.width(), self.wish)
+        return QSize(size.width(), self.minimumHeight())
 
     def event(self, e) -> bool:
         if e.type() == e.Type.LayoutRequest:            # another tab, or a button that came or went
@@ -816,13 +815,11 @@ class Viewer(QWidget):
         self.room.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.top_bar = TopBar(back, self.film, self.b_edit, self.room)
         self.film.resized.connect(lambda: self.asset and self._fill_film())
-        self.side.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
-        self.side.setMinimumHeight(TOOLS_LEAST)
-        self.about.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.about.setMinimumHeight(FACTS_LEAST)
-        self.about.wish = FACTS_LEAST
-        middle, tools, under, lay = QVBoxLayout(), QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
-        for box in (middle, tools, under, lay):
+        for block, least in ((self.side, TOOLS_LEAST), (self.about, FACTS_LEAST)):      # both as tall as there is room for
+            block.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+            block.setMinimumHeight(least)
+        middle, under, lay = QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
+        for box in (middle, under, lay):
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(0)
         for box in (middle, under, lay):
@@ -832,9 +829,7 @@ class Viewer(QWidget):
         self.stack.setParent(self)
         middle.addWidget(self.room, 1)
         middle.addWidget(self.bottom_bar)
-        tools.addWidget(self.side)                      # where the list is in the library
-        tools.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
-        under.addLayout(tools)
+        under.addWidget(self.side)                      # where the list is in the library
         under.addLayout(middle, 1)
         under.addWidget(self.about)
         lay.addWidget(self.top_bar)
@@ -1892,17 +1887,26 @@ class Viewer(QWidget):
             self.full.by_keys()
         return super().focusNextPrevChild(forward)
 
+    def go_back(self) -> None:
+        """One step: out of what one is doing, then out of the full screen or the editing, then to the library."""
+        if self.canvas.marking:
+            self.canvas.set_marking(False)
+        elif self.full.on:
+            self.leave_full()
+        elif self.canvas.crop is not None:
+            self._crop_cancel()
+        elif self.editing:
+            self.toggle_editing()
+        else:
+            self.leave()
+
     def keyPressEvent(self, e) -> None:
         K, ctrl = Qt.Key, bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
         cropping = self.canvas.crop is not None
         if e.key() == K.Key_F11:
             self.toggle_full()
-        elif e.key() == K.Key_Escape and self.full.on and not self.canvas.marking:
-            self.leave_full()
-        elif e.key() == K.Key_Escape and self.canvas.marking:
-            self.canvas.set_marking(False)
         elif e.key() == K.Key_Escape:
-            self._crop_cancel() if cropping else self.toggle_editing() if self.editing else self.leave()
+            self.go_back()
         elif cropping:
             if e.key() in (K.Key_Return, K.Key_Enter):
                 self._crop_done()

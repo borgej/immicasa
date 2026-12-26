@@ -118,6 +118,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | Key | Action |
 | --- | --- |
 | Arrow keys, Enter, Esc | Previous/next, open, back |
+| Back button on the mouse | One step back, as in a browser: out of the picture, and to the album, folder or search you came from |
 | E | Edit / done |
 | Ctrl+E | Edit all the selected pictures |
 | F2 | Rename the files on the PC |

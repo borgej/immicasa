@@ -394,7 +394,7 @@ def test_the_tools_on_the_left_and_the_facts_on_the_right(win):  # noqa: F811
     v = viewing(win)
     assert v.side.isHidden() and v.stack.geometry() == v.rect()
     v.toggle_editing()
-    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() > 200)
+    win.until(lambda: v.side.height() == v.about.height() > 200)
     assert v.side.x() == EDGE and v.side.y() == v.about.y() and v.about.geometry().right() >= v.width() - 2 - EDGE
     assert v.side.geometry().right() < v.canvas.target().left() and v.canvas.target().right() < v.about.x()
     assert v.about.geometry().bottom() >= v.height() - 2 - EDGE        # and the facts have all the rest

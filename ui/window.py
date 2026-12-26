@@ -9,11 +9,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath
+from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
                                QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -22,7 +23,7 @@ from shiboken6 import isValid
 
 from core.language import many, tr, number
 from core import colours, config, credentials, settings, transfer
-from core.config import (SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
@@ -182,6 +183,32 @@ class TrayStrip(QWidget):
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, f"+{len(self.items) - len(shown)}")
 
 
+class BackButton(QObject):
+    """The button on the side of the mouse. Taken before the widgets, since many of them take every button for a click."""
+
+    def __init__(self, parent: QObject, back: Callable[[], None]):
+        super().__init__(parent)
+        self._back = back
+
+    def watch(self, window: QWindow) -> None:
+        """Also what has a window of its own inside it: a video, and the bars over a full screen."""
+        window.installEventFilter(self)         # once, however often it is said
+        for inside in window.findChildren(QWindow, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            self.watch(inside)
+
+    def eventFilter(self, _window, e) -> bool:
+        kind = e.type()
+        if kind == QEvent.Type.ChildAdded:
+            if isinstance(e.child(), QWindow):
+                self.watch(e.child())
+        elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseButtonRelease):
+            if e.button() == Qt.MouseButton.BackButton and not QApplication.activePopupWidget():
+                if kind == QEvent.Type.MouseButtonPress:        # a double-click comes in addition to the second press
+                    self._back()
+                return True
+        return False
+
+
 class Window(QMainWindow):
     root = bar = None                           # before they are made, `eventFilter` is asked about others
 
@@ -218,6 +245,8 @@ class Window(QMainWindow):
         self.show_window: Slideshow | None = None
         self._spec: tuple | None = None         # the source on screen, if it came from the list
         self._back = None                       # where the arrow by the title leads, if anywhere
+        self._trail: list = []                  # ways back to the sources chosen before this one, for the mouse
+        self._mouse = BackButton(self, self.go_back)
         self._copied = False                    # a new picture is waiting to be shown
         self._all: View | None = None
         self._make = None                       # refetches the shown view; None for Alle bilder
@@ -671,7 +700,7 @@ class Window(QMainWindow):
         place, was_all = self.box.place(), view is not None and view is self._all
         title = view.title if view else self.view_title.text()
         spec, old, back, arranged, edition = self._spec, self._make, self._back, self._as_shown, self._edition
-        words = old.words if isinstance(old, Hits) else "" if self.local else self.search.text()
+        words = getattr(old, "words", "")
 
         def reopen(_view=None) -> None:
             if asset:
@@ -1283,6 +1312,7 @@ class Window(QMainWindow):
     def _leave(self, message: str) -> None:
         """No library is showing until the next one has opened."""
         self._spec = self._retry = self._make = self._back = None
+        self._trail.clear()
         self._online = False
         self.b_back.hide()
         self.finder.stop()
@@ -1310,6 +1340,7 @@ class Window(QMainWindow):
         self.client, self._online = client, not client.is_local
         self._all = self._make = None
         self._back = None
+        self._trail.clear()
         self._spec = self._retry = None
         self._stale = self._copied = False
         self._fresh = 0
@@ -1487,6 +1518,8 @@ class Window(QMainWindow):
         if not spec or not c:
             return
         kind = spec[0]
+        if self._spec != tuple(spec):
+            self._remember()
         self._spec = tuple(spec)
         self._pause.stop()
         self.search.clear()                     # the words are not about this
@@ -1556,8 +1589,12 @@ class Window(QMainWindow):
             if not text:
                 return self.search.clear()
         smart = self.mode.currentIndex() == 0
+        make = lambda: search_view(c, text, smart, **self._as_shown)
+        make.words = text
+        if getattr(self._make, "words", "") != text:
+            self._remember()
         self._select_source(None)
-        self._fetch_view(lambda: search_view(c, text, smart, **self._as_shown), text, NO_HITS)
+        self._fetch_view(make, text, NO_HITS)
 
     def _open_colours(self) -> None:
         self.search.clear()
@@ -2457,6 +2494,21 @@ class Window(QMainWindow):
         if self._may_upload():
             QTimer.singleShot(0, lambda: self.send_files(paths, album))      # Utforsker waits until this returns
 
+    def _remember(self) -> None:
+        """What is shown now becomes a step to go back to. Before anything about it changes."""
+        if self._spec or self._make or self._on_way or self.box.view_data:
+            self._trail.append(self._way_back())
+            del self._trail[:-WAYS_BACK]
+
+    def go_back(self) -> None:
+        """The back button of the mouse: one step, as in a browser."""
+        if self.pages.currentWidget() is self.viewer:
+            self.viewer.go_back()
+        elif self._back and self.middle.currentWidget() is self.library:
+            self._back()
+        elif self._trail:
+            self._trail.pop()()
+
     def eventFilter(self, w, e) -> bool:
         if w is self.root and e.type() == QEvent.Type.Resize:
             self._place_tray()
@@ -2568,6 +2620,7 @@ class Window(QMainWindow):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self._mouse.watch(self.windowHandle())
         paint_title_bar(self, theme().canvas)
         self.box.setFocus()
 

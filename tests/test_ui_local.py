@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
@@ -40,7 +41,15 @@ def win(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(window_module, "ImmichClient", lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
     monkeypatch.setattr(window_module, "ask", lambda *a: True)
     monkeypatch.setattr(window_module.credentials, "load_key", lambda s: "k" if s else None)
-    monkeypatch.setattr(shell, "recycle", lambda p: binned.append(p) or os.remove(p) or True)
+
+    def to_bin(path):                           # as Windows: not while the file is open. The app then tries again
+        try:
+            os.remove(path)
+        except OSError:
+            return False
+        binned.append(path)
+        return True
+    monkeypatch.setattr(shell, "QFile", SimpleNamespace(moveToTrash=to_bin))
     w = window_module.Window(QIcon())
     for unseen in (w, w.colours.view().window()):
         unseen.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)

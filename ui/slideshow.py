@@ -107,8 +107,8 @@ class Slideshow(QWidget):
             self._timer.stop() if self._paused else self._timer.start()
             self.update()
 
-    def mousePressEvent(self, _e) -> None:
-        self.go(1)
+    def mousePressEvent(self, e) -> None:
+        self.close() if e.button() == Qt.MouseButton.BackButton else self.go(1)
 
     def closeEvent(self, e) -> None:
         self._ticket += 1
