@@ -52,7 +52,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 - If two faces are the same person, give them the same name and they become one.
 - Wrong person? Open the picture and choose **This is someone else …** beside the name.
 - When you drag a frame around a face or name one, those it looks like are at the top, also for pictures in Immich.
-- Those who have a name in Immich can be known in local files too. ImmiCasa then only reads names and faces from the server. Turn this off in the settings if you do not want it.
+- Those who have a name in Immich can be known in local files too. Their faces are shown in the list you choose from. Names in bold are in your local pictures, and the others are marked “Immich”. ImmiCasa then only reads names and faces from the server. Turn this off in the settings if you do not want it.
 - The names are kept in ImmiCasa on this PC, not in the picture files.
 - Turn it off in the settings. You are asked whether to remove what was downloaded. The names stay.
 
@@ -84,7 +84,7 @@ The files that are not kept are moved to the trash in Immich. When one picture i
 
 ## Where the file is
 
-Choose a picture on the PC, and its folder is shown at the bottom of the window. Open the picture, and the whole path is under **About the picture**. Click it to open the folder in Explorer with the file chosen.
+Choose a picture on the PC, and its folder is shown at the bottom of the window. Open the picture, and the whole path is under **About the picture**. Click it to open the folder in Explorer with the file chosen. The file name there can be marked with the mouse and copied with Ctrl+C or a right-click.
 
 ## The same picture elsewhere
 

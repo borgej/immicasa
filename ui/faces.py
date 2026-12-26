@@ -12,13 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
-                         FACE_TRY, VIDEOS)
+from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_KEPT_SIDE, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+                         FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Engine, Stopped
 from core.faces import likeness
 from core.language import many, number, tr
@@ -46,6 +46,17 @@ def pixels_of(image: QImage) -> tuple[bytes, int, int]:
     if line != wide * 3:
         data = b"".join(data[y * line:y * line + wide * 3] for y in range(high))
     return data, wide, high
+
+
+def with_air(image: QImage) -> QImage:
+    """A face that fills the whole picture is not found."""
+    side = round(max(image.width(), image.height()) * (1 + 2 * FACE_AIR))
+    out = QImage(side, side, QImage.Format.Format_RGB32)
+    out.fill(Qt.GlobalColor.gray)
+    p = QPainter(out)
+    p.drawImage((side - image.width()) // 2, (side - image.height()) // 2, image)
+    p.end()
+    return out
 
 
 def pixels(path: str) -> tuple[bytes, int, int] | None:
@@ -356,18 +367,24 @@ class Recognition(QObject):
             if client is None:
                 return
             known, met = [p for p in client.people() if p["name"]], catalog.met()
+            pictured, news = catalog.pictured(), False
             for p in known:
                 if cancel.is_set():
                     return
-                face = None
-                if p["id"] not in met:
+                face = picture = None
+                if p["id"] not in met or p["id"] not in pictured:
                     image = unpacked(client.person_thumbnail(p["id"]))
                     if not image.isNull():
-                        seen = engine.ask("look", *pixels_of(image), FACE_SURE, FACE_SMALL)
+                        picture = shell.packed(image.scaled(FACE_KEPT_SIDE, FACE_KEPT_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
+                                                            Qt.TransformationMode.SmoothTransformation), "JPG", THUMB_QUALITY)
+                        news = news or p["id"] not in pictured
+                        seen = p["id"] not in met and engine.ask("look", *pixels_of(with_air(image)), FACE_SURE, FACE_SMALL)
                         face = max(seen, key=lambda f: f[0][2] - f[0][0])[2] if seen else None
-                catalog.meet([(p["id"], p["name"], face)])
+                catalog.meet([(p["id"], p["name"], face, picture)])
                 self._again = self._again or face is not None
             self._met = True
+            if self._know_strangers(engine, catalog) or news:       # each time: the app may have been closed before it was done
+                self._say(cancel, "found", None)
         except Stopped:
             raise
         except Exception:                       # the server is not there: another time
@@ -375,6 +392,20 @@ class Recognition(QObject):
         finally:
             if client:
                 client.close()
+
+    @staticmethod
+    def _know_strangers(engine: Engine, catalog) -> bool:
+        """Those who were gathered before anyone knew them: somebody, when most of their faces are like the same one."""
+        faces, names = catalog.strangers(), {p["id"] for p in catalog.everyone()}
+        known = [k for k in catalog.known_faces() if k[0] in names]
+        if not faces or not known:
+            return False
+        which, much = engine.ask("nearest", b"".join(p for _i, p in faces), b"".join(p for _i, p in known))
+        votes: dict[str, Counter] = {}
+        for (stranger, _p), w, m in zip(faces, which, much):
+            votes.setdefault(stranger, Counter())[known[w][0] if m >= FACE_SAME else ""] += 1
+        best = {s: v.most_common(1)[0] for s, v in votes.items()}
+        return catalog.join_strangers({s: who for s, (who, n) in best.items() if who and n * 2 > votes[s].total()})
 
     # ---- who can this be?
     def hint(self, catalog, image: QImage, box: QRectF) -> tuple[bytes | None, list[tuple[str, str]]]:

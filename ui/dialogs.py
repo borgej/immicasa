@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
@@ -17,6 +17,7 @@ from ui.theme import CAPTION, Choice, font, icon, paint_icon, round_pixmap, them
 
 PERSON = Qt.ItemDataRole.UserRole
 LIKE = PERSON + 1
+AWAY = PERSON + 2                             # only known from Immich, in no picture here
 GAP = 6                         # between a picture and the words after it in a list
 
 
@@ -118,15 +119,24 @@ def pick(parent, title: str, note: str, items: list[str]) -> tuple[str, bool]:
 
 
 class _Likes(QStyledItemDelegate):
-    """A word at the right of those the face looks like."""
+    """A word at the right of those the face looks like, and of those who are only in Immich."""
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        word = index.data(LIKE) or index.data(AWAY)
+        if word:                                # a long name ends before it
+            room = option.rect.width() - FACE - GAP - QFontMetrics(font(CAPTION)).horizontalAdvance(word) - 48
+            option.text = QFontMetrics(option.font).elidedText(option.text, Qt.TextElideMode.ElideRight, max(40, room))
 
     def paint(self, p, option, index) -> None:
         super().paint(p, option, index)
-        if index.data(LIKE):
+        word = index.data(LIKE) or index.data(AWAY)
+        if word:
             p.save()
             p.setFont(font(CAPTION))
-            p.setPen(option.palette.highlightedText().color() if option.state & QStyle.StateFlag.State_Selected else theme().accent)
-            p.drawText(option.rect.adjusted(0, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, index.data(LIKE))
+            chosen, t = option.state & QStyle.StateFlag.State_Selected, theme()
+            p.setPen(option.palette.highlightedText().color() if chosen else t.accent if index.data(LIKE) else t.muted)
+            p.drawText(option.rect.adjusted(0, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, word)
             p.restore()
 
 
@@ -146,8 +156,17 @@ class PersonDialog(Dialog):
         Glide(self.list)
         self.list.setIconSize(QSize(FACE + GAP, FACE))
         self.list.setItemDelegate(_Likes(self.list))
-        for p in people:
-            QListWidgetItem(p["name"], self.list).setData(PERSON, p["id"])
+        away = [p.get("immich") and not p.get("count") for p in people]
+        here = font()
+        here.setBold(True)
+        for p, only_there in zip(people, away):
+            item = QListWidgetItem(p["name"], self.list)
+            item.setData(PERSON, p["id"])
+            if only_there:
+                item.setData(AWAY, "Immich")
+                item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{p['name']}, Immich")
+            elif any(away):                     # nothing to tell apart when all are from the same place
+                item.setFont(here)
         self.new = QListWidgetItem("", self.list)       # last: those who exist come first
         for i in range(self.list.count()):
             self.list.item(i).setSizeHint(QSize(0, FACE + 12))

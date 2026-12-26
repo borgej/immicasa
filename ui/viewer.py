@@ -1390,6 +1390,8 @@ class Viewer(QWidget):
         self._raw_waiting, self._typed = [], None
         self._copying = self._saving = None
         self.caption.clear()
+        if (keys := self.window().focusWidget()) and self.facts.isAncestorOf(keys):     # what has the keys there goes away
+            self.setFocus()
         self.facts.show_facts([])
         self.faces.set_picture(None)
         self.histogram.show_pixels(b"")

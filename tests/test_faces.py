@@ -212,3 +212,23 @@ def test_joined_persons_stay_one(lib):
     lib.store([lib.describe(str(path), was.st_size, was.st_mtime)])
     lib.finish([])
     assert lib.people()[0]["count"] == 3
+
+
+def test_a_stranger_who_is_hidden_somebody_does_not_show_them(lib):
+    look(lib, 0, (LEFT, who(1)))
+    look(lib, 1, (LEFT, who(1)))
+    loose = [r[0] for r in lib.db.execute("SELECT id FROM faces")]
+    lib.set_sorted(loose, {}, [loose])
+    ola = lib.create_person("Ola")
+    lib.hide_persons([ola])
+    (stranger, _print), _other = lib.strangers()
+    assert lib.join_strangers({stranger: ola}) and lib.strangers() == []
+    assert next(p for p in lib.everyone() if p["id"] == ola)["isHidden"]
+
+
+def test_those_joined_before_there_were_pictures_get_one(lib):
+    lib.meet([("i1", "Kari N", who(1))])
+    lib.join(lib.everyone()[0]["id"], lib.create_person("Kari"))
+    assert "i1" in lib.met() and "i1" not in lib.pictured()
+    lib.meet([("i1", "Kari N", None, b"jpg")])
+    assert "i1" in lib.pictured() and lib.person_thumbnail(lib.everyone()[0]["id"]) == b"jpg"

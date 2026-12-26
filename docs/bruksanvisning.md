@@ -52,7 +52,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 - Er to ansikter samme person, gir du dem samme navn, så blir de én.
 - Feil person? Åpne bildet og velg **Dette er en annen …** ved navnet.
 - Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
-- De som har navn i Immich, kan også kjennes igjen i lokale filer. Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.
+- De som har navn i Immich, kan også kjennes igjen i lokale filer. Ansiktene deres vises i listen du velger fra. Navn i halvfet er med i lokale bilder, og de andre er merket «Immich». Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.
 - Navnene ligger i ImmiCasa på denne PC-en, ikke i bildefilene.
 - Slå det av i innstillingene. Du blir spurt om det som ble lastet ned skal fjernes. Navnene blir liggende.
 
@@ -84,7 +84,7 @@ Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde behol
 
 ## Hvor filen ligger
 
-Velg et bilde på PC-en, så står mappen nederst i vinduet. Åpne bildet, så står hele filbanen under **Om bildet**. Klikk på den for å åpne mappen i Utforsker med filen valgt.
+Velg et bilde på PC-en, så står mappen nederst i vinduet. Åpne bildet, så står hele filbanen under **Om bildet**. Klikk på den for å åpne mappen i Utforsker med filen valgt. Filnavnet der kan markeres med musen og kopieres med Ctrl+C eller høyreklikk.
 
 ## Samme bilde andre steder
 

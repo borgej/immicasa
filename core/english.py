@@ -913,4 +913,7 @@ WORDS: dict[str, str] = {
     "Fjern alle valg (Esc)": "Clear the selection (Esc)",
     "Ve&lg flere": "Se&lect more",
     "Der er det for mørkt til å se fargen. Prøv et lysere sted.": "It is too dark there to see the colour. Try a lighter place.",
+    "&Kopier det merkede": "&Copy what is marked",
+    "&Kopier filnavnet": "&Copy the file name",
+    "&Merk alt": "&Select all",
 }

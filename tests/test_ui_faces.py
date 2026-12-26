@@ -326,3 +326,45 @@ def test_where_to_look_in_a_video():
     from ui.faces import moments
     assert moments(0) == [0] and moments(2000) == [1000] and moments(9500) == [1500, 4500, 7500]
     assert len(moments(3_600_000)) == 40
+
+
+def test_those_from_immich_have_a_face_and_give_strangers_a_name(lib, monkeypatch):
+    from PySide6.QtGui import QColor, QImage
+    from ui.dialogs import PersonDialog
+    from ui.shell import packed
+
+    def cut(colour):
+        i = QImage(250, 250, QImage.Format.Format_RGB32)
+        i.fill(QColor(colour))
+        return packed(i, "JPG", 95)
+
+    class Friends:
+        def people(self):
+            return [{"id": "i1", "name": "Rød"}, {"id": "i2", "name": "Grønn"}]
+
+        def person_thumbnail(self, ident):
+            return cut(RED if ident == "i1" else "#20cc20")
+
+        def close(self):
+            pass
+    turn_on(lib)                                    # nobody has a name yet
+    real = Eyes.ask                                 # the colour is in the middle now, with something else around it
+    monkeypatch.setattr(Eyes, "ask", lambda self, name, *g: real(self, name, *((g[0][(g[2] // 2 * g[1] + g[1] // 2) * 3:], *g[1:]) if name == "look" else g)))
+    monkeypatch.setattr(lib, "_friends", Friends)
+    lib._look_for_faces()
+    lib.until(lambda: "Rød" in names(lib))
+    red = next(p for p in lib.people.people if p["name"] == "Rød")
+    assert red["count"] == 4 and len(lib.people.people) == 2
+    lib.until(lambda: any(p["name"] == "Grønn" for p in lib.viewer.people))
+    d = PersonDialog(lib, lib.viewer.people, lib.thumbs)
+    green = next(k for k, i in d._items.items() if i.text() == "Grønn")
+    from ui.dialogs import AWAY
+    told = {i.text(): (i.font().bold(), i.data(AWAY)) for i in d._items.values()}
+    assert told == {"Rød": (True, None), "Grønn": (False, "Immich")}
+    from PySide6.QtWidgets import QStyleOptionViewItem
+    option = QStyleOptionViewItem()
+    d.list.itemDelegate().initStyleOption(option, d.list.model().index(0, 0))
+    assert option.text
+    lib.until(lambda: lib.thumbs.get(green))        # though they are in no picture here
+    assert lib.thumbs.get(green).toImage().pixelColor(50, 50).green() > 150
+    d.deleteLater()

@@ -132,6 +132,8 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE lost ADD COLUMN waiting TEXT DEFAULT '[]'")
             if "faces" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:      # made before 0.14
                 db.execute("ALTER TABLE lost ADD COLUMN faces TEXT DEFAULT '[]'")
+            if "face" not in [c["name"] for c in db.execute("PRAGMA table_info(persons)")]:   # made before 0.18
+                db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
             if "at" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:       # made before 0.17
                 db.execute("ALTER TABLE faces ADD COLUMN at INTEGER")
             columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]

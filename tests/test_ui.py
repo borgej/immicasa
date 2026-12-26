@@ -2029,6 +2029,7 @@ def test_an_effect_with_a_colour_and_one_with_a_place(win):
     v.tints["#c0392b"].click()
     assert v.tone.tint == "#c0392b" and v.tints["#c0392b"].isChecked()
     v._look("focal_bw")
+    win.until(lambda: v.canvas.image)
     assert v.tone.tint == "" and not v.spot_hint.isHidden() and v.tone.spot == (0.5, 0.5)
     t = v.canvas.target()
     at = QPoint(round(t.x() + t.width() / 4), round(t.y() + t.height() / 2))
@@ -2164,3 +2165,28 @@ def test_a_dark_place_says_nothing_about_the_colour(win):
     v._mend("")
     assert Tone().with_grey(90, 90, 90) == Tone()                                   # nothing to change
     assert Tone().with_grey(180, 150, 110).with_auto("colour", b"\x40\x50\x60\xff" * 9).grey is None
+
+
+def test_the_file_name_can_be_marked_and_copied(win, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from ui import info
+    copied = []                                     # never the real clipboard
+
+    class Board:
+        setText = staticmethod(copied.append)
+    monkeypatch.setattr(info.QGuiApplication, "clipboard", lambda: Board)
+    v = viewing(win)
+    win.until(lambda: v.facts.findChild(info.FileName))
+    field = v.facts.findChild(info.FileName)
+    name, at = field.text(), v.pos
+    win.activateWindow()
+    field.setFocus()
+    QTest.keyClick(field, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert copied == [name]                         # all of it when nothing is marked
+    field.setSelection(0, 3)
+    QTest.keyClick(field, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert copied[1] == name[:3]
+    QTest.keyClick(field, Qt.Key.Key_Right)         # still turns the page
+    win.until(lambda: v.pos != at)
+    assert win.focusWidget() is v                   # and the next key is not lost

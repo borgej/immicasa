@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QPainter, QPixmap, QPolygonF
-from PySide6.QtWidgets import QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap, QPolygonF
+from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.language import decimal, tr
 from core.config import FACE, FACT_WIDTH
 from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
-from ui.theme import Button, ShortLabel, field, font, mark, paint_icon, round_pixmap, theme
+from ui.theme import Button, field, font, mark, paint_icon, round_pixmap, theme
 
 LOCKED = tr("Klikk hengelåsen i biblioteket for å tillate endringer")
 
@@ -53,6 +53,53 @@ class PathLink(Link):
         super().__init__(path, slot, tr("Vis filen i Utforsker"))
         fits = QFontMetrics(font())
         self.setText(broken(path, lambda line: fits.horizontalAdvance(line) <= FACT_WIDTH - 6).replace("&", "&&"))
+
+
+class FileName(QLineEdit):
+    """Can be marked and copied, all of it or a part. The keys that do something else go on to the picture."""
+
+    def __init__(self, name: str):
+        super().__init__(name, readOnly=True)
+        self.setFrame(False)
+        self.setStyleSheet("QLineEdit, QLineEdit:focus, QLineEdit:hover { background: transparent; border: none; padding: 0; min-height: 0; }")
+        self.setTextMargins(-2, 0, 0, 0)        # in line with what is below
+        self.setFixedWidth(FACT_WIDTH)
+        self.setCursorPosition(0)               # the beginning of a long one
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setAccessibleName(tr("Filnavn"))
+        self.setToolTip(name)
+
+    def _mine(self, e) -> bool:
+        K, some = QKeySequence.StandardKey, (QKeySequence.StandardKey.SelectNextChar, QKeySequence.StandardKey.SelectPreviousChar,
+                                             QKeySequence.StandardKey.SelectStartOfLine, QKeySequence.StandardKey.SelectEndOfLine)
+        return any(e.matches(k) for k in (K.Copy, K.SelectAll, *some))
+
+    def event(self, e) -> bool:
+        if e.type() == e.Type.ShortcutOverride:
+            e.setAccepted(self._mine(e))
+            return e.isAccepted()
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.matches(QKeySequence.StandardKey.Copy):
+            self.take()
+        elif self._mine(e):
+            super().keyPressEvent(e)
+        else:                                   # the panel would scroll with the arrows
+            to = self.parentWidget()
+            while to and not isinstance(to, QAbstractScrollArea):
+                to = to.parentWidget()
+            QCoreApplication.sendEvent(to.parentWidget(), e) if to else e.ignore()
+
+    def take(self) -> None:
+        QGuiApplication.clipboard().setText(self.selectedText() or self.text())
+
+    def contextMenuEvent(self, e) -> None:
+        menu = Menu(self)
+        mark(menu.addAction(tr("&Kopier det merkede") if self.hasSelectedText() else tr("&Kopier filnavnet"), self.take), "duplicates")
+        mark(menu.addAction(tr("&Merk alt"), self.selectAll), "check")
+        menu.exec(e.globalPos())
+        menu.deleteLater()
 
 
 class _Mark(QWidget):
@@ -136,9 +183,7 @@ class Facts(QWidget):
                 words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tr("Vis alle bilder: {what}", what=text)), 0,
                                 Qt.AlignmentFlag.AlignLeft)
             elif glyph == "file":               # one long word cannot wrap
-                label = ShortLabel(text, Qt.TextElideMode.ElideMiddle)
-                label.setMaximumWidth(FACT_WIDTH)
-                words.addWidget(label)
+                words.addWidget(FileName(text))
             else:
                 words.addWidget(self._words(text))
             if extra:

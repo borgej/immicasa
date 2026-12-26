@@ -16,7 +16,7 @@ from core.config import FACE_OVERLAP, FACE_SAME
 from core.people import key, tidy
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS persons (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', hidden INTEGER DEFAULT 0, immich TEXT, print BLOB);
+CREATE TABLE IF NOT EXISTS persons (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', hidden INTEGER DEFAULT 0, immich TEXT, print BLOB, face BLOB);
 CREATE TABLE IF NOT EXISTS faces (
   id INTEGER PRIMARY KEY, file TEXT, x0 REAL, y0 REAL, x1 REAL, y1 REAL, sure REAL, print BLOB, person TEXT,
   said INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, sorted INTEGER DEFAULT 0, at INTEGER);
@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS joined (was TEXT PRIMARY KEY, person TEXT) WITHOUT RO
 CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime REAL) WITHOUT ROWID;
 """
 # persons. immich: the same person there; print: the face from there, so that they are known before the first picture is named.
+# face: the picture of them there, for as long as they are in no picture here.
 # faces. A place in fractions of the picture as it is shown. print: 512 numbers, or empty for a frame without a face in it.
 # at: where in a video, in ms.
 # said: the user has said who it is; gone: the user has taken it off the picture, and it must not come back.
@@ -51,7 +52,7 @@ class Faces:
 
     def everyone(self) -> list[dict]:
         """Every name the library knows, also those who are not in a picture yet."""
-        return [{"id": r["id"], "name": r["name"], "isHidden": bool(r["hidden"])}
+        return [{"id": r["id"], "name": r["name"], "isHidden": bool(r["hidden"]), "immich": bool(r["immich"])}
                 for r in self.db.execute("SELECT * FROM persons WHERE name != ''")]
 
     def person_count(self, person_id: str) -> int:
@@ -60,7 +61,11 @@ class Faces:
     def person_thumbnail(self, person_id: str) -> bytes:
         r = self.db.execute("SELECT file, x0, y0, x1, y1, at FROM faces WHERE person = ? AND NOT gone "
                             "ORDER BY at IS NOT NULL, (x1 - x0) * (y1 - y0) * COALESCE(sure, .5) DESC, id LIMIT 1", (person_id,)).fetchone()
-        return self._settled(lambda: self._draw(self.path(r["file"]), tuple(r)[1:])) if r else b""
+        return self._settled(lambda: self._draw(self.path(r["file"]), tuple(r)[1:])) if r else self._face_from_immich(person_id)
+
+    def _face_from_immich(self, person_id: str) -> bytes:
+        r = self.db.execute("SELECT face FROM persons WHERE id = ?", (person_id,)).fetchone()
+        return r and r[0] or b""
 
     def faces(self, asset_id: str) -> list[dict]:
         """In a video only those who belong to somebody: a stranger who passes by has no picture to be shown with."""
@@ -99,7 +104,7 @@ class Faces:
                 return
             db.execute("UPDATE joined SET person = ? WHERE person = ?", (other, person_id))
             db.executemany("INSERT OR REPLACE INTO joined VALUES (?, ?)", [(i, other) for i in (person_id, was["immich"]) if i])
-            db.execute("UPDATE persons SET immich = ?, print = ? WHERE id = ? AND immich IS NULL", (was["immich"], was["print"], other))
+            db.execute("UPDATE persons SET immich = ?, print = ?, face = ? WHERE id = ? AND immich IS NULL", (was["immich"], was["print"], was["face"], other))
             db.execute("UPDATE persons SET hidden = 0 WHERE id = ? AND NOT ?", (other, was["hidden"]))      # they were to be seen
             db.execute("DELETE FROM persons WHERE id = ?", (person_id,))
 
@@ -205,26 +210,49 @@ class Faces:
             self._no_empty(db)
         return made
 
-    def meet(self, others: list[tuple[str, str, bytes | None]]) -> None:
-        """Persons in Immich, as (id there, name, print). A name that is here already is the same person."""
+    def meet(self, others: list[tuple]) -> None:
+        """Persons in Immich, as (id there, name, print, and the picture of them if it was fetched). A name that is here already is the same person."""
         with self.write() as db:
             here = dict(tuple(r) for r in db.execute("SELECT was, person FROM joined"))
             here |= {r["immich"]: r["id"] for r in db.execute("SELECT id, immich FROM persons WHERE immich IS NOT NULL")}
             names = {key(p["name"]): p["id"] for p in self.everyone()}
-            for immich, name, print_ in others:
+            for immich, name, print_, *picture in others:
                 if not key(name):
                     continue
                 ident = here.get(immich) or names.get(key(name))
                 if ident is None:
                     ident = names[key(name)] = uuid.uuid4().hex
                     db.execute("INSERT INTO persons (id, name) VALUES (?, ?)", (ident, tidy(name)))
-                db.execute("UPDATE persons SET immich = ?1, print = COALESCE(?2, print) WHERE id = ?3 AND COALESCE(immich, ?1) = ?1",
-                           (immich, print_, ident))
+                db.execute("UPDATE persons SET immich = ?1, print = COALESCE(?2, print), face = COALESCE(?4, face) WHERE id = ?3 AND COALESCE(immich, ?1) = ?1",
+                           (immich, print_, ident, picture[0] if picture else None))
+
+    def join_strangers(self, same: dict[str, str]) -> bool:
+        """Those without a name who turned out to be somebody: person -> person. Unless the user has named or hidden them meanwhile."""
+        joined = False
+        with self.write() as db:
+            for stranger, person in same.items():
+                if db.execute("SELECT 1 FROM persons WHERE id = ? AND name = '' AND NOT hidden", (stranger,)).fetchone():
+                    hidden = db.execute("SELECT hidden FROM persons WHERE id = ?", (person,)).fetchone()
+                    self.join(stranger, person)
+                    joined = joined or hidden is not None
+                    if hidden and hidden[0]:                    # only the user shows them again
+                        db.execute("UPDATE persons SET hidden = 1 WHERE id = ?", (person,))
+        return joined
+
+    def strangers(self) -> list[tuple[str, bytes]]:
+        """The faces of those who are gathered, but have no name, as (person, print)."""
+        return [tuple(r) for r in self.db.execute("SELECT f.person, f.print FROM faces f JOIN persons p ON p.id = f.person "
+                                                  "WHERE p.name = '' AND NOT p.hidden AND NOT f.gone AND f.print IS NOT NULL")]
 
     def met(self) -> set[str]:
         """The persons in Immich whose face is known here."""
         return {r[0] for r in self.db.execute("SELECT immich FROM persons WHERE immich IS NOT NULL AND print IS NOT NULL "
                                              "UNION SELECT was FROM joined")}
+
+    def pictured(self) -> set[str]:
+        """The persons in Immich whose picture is kept here."""
+        return {r[0] for r in self.db.execute("SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NOT NULL UNION "
+                                             "SELECT was FROM joined WHERE was NOT IN (SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NULL)")}
 
     def forget_faces(self) -> None:
         """All that was found by itself. What the user has said stays: the names, and who they put them on."""
