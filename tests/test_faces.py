@@ -232,3 +232,22 @@ def test_those_joined_before_there_were_pictures_get_one(lib):
     assert "i1" in lib.met() and "i1" not in lib.pictured()
     lib.meet([("i1", "Kari N", None, b"jpg")])
     assert "i1" in lib.pictured() and lib.person_thumbnail(lib.everyone()[0]["id"]) == b"jpg"
+
+
+def test_what_is_done_in_immich_is_done_here_too(lib):
+    lib.meet([("i1", "Kari", who(1)), ("i2", "Kari Nordmann", who(2)), ("i3", "Ola", None)])
+    names = lambda: {p["name"] for p in lib.everyone()}
+    lib.named_in_immich("i3", "Ola", "Ola Berg")
+    assert names() == {"Kari", "Kari Nordmann", "Ola Berg"}
+    lib.named_in_immich("i3", "Something else", "Per")          # the name here is the user's own
+    assert "Ola Berg" in names()
+    lib.create_person("Per")
+    lib.named_in_immich("i3", "Ola Berg", "Per")                # another Per here: nobody has said they are the same
+    lib.joined_in_immich("i1", "i2", "Kari", "Somebody")        # nor these
+    assert names() == {"Kari", "Kari Nordmann", "Ola Berg", "Per"}
+    lib.join(next(p["id"] for p in lib.everyone() if p["name"] == "Per"), lib.create_person("Ola Berg"))
+    lib.joined_in_immich("i1", "i2", "Kari", "Kari Nordmann")
+    assert names() == {"Kari Nordmann", "Ola Berg"} and lib.met() >= {"i1", "i2"}
+    lib.joined_in_immich("i3", "i9", "Ola Berg", "Ola B.")                            # nobody here is i9 yet
+    lib.meet([("i9", "Ola B.", None)])
+    assert names() == {"Kari Nordmann", "Ola Berg"}

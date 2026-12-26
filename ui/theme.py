@@ -437,10 +437,10 @@ def stylesheet() -> str:
 
     QTreeWidget, QListWidget {{ border: none; outline: none; }}
     QListWidget {{ background: {t['canvas']}; }}
-    PersonDialog QListWidget, LabelDialog QListWidget {{ border: 1px solid {t['line']}; border-radius: 8px; padding: 4px; }}
-    PersonDialog QListWidget::item, LabelDialog QListWidget::item {{ padding: 4px 8px; border-radius: 6px; }}
-    PersonDialog QListWidget::item:hover, LabelDialog QListWidget::item:hover {{ background: {t['hover']}; }}
-    PersonDialog QListWidget::item:selected, LabelDialog QListWidget::item:selected {{ background: {t['accent']}; color: {t['on_accent']}; }}
+    PersonDialog QListWidget, LabelDialog QListWidget, JoinDialog QListWidget {{ border: 1px solid {t['line']}; border-radius: 8px; padding: 4px; }}
+    PersonDialog QListWidget::item, LabelDialog QListWidget::item, JoinDialog QListWidget::item {{ padding: 4px 8px; border-radius: 6px; }}
+    PersonDialog QListWidget::item:hover, LabelDialog QListWidget::item:hover, JoinDialog QListWidget::item:hover {{ background: {t['hover']}; }}
+    PersonDialog QListWidget::item:selected, LabelDialog QListWidget::item:selected, JoinDialog QListWidget::item:selected {{ background: {t['accent']}; color: {t['on_accent']}; }}
     QTreeWidget[framed="true"], QListWidget[framed="true"] {{ background: {t['canvas']}; border: 1px solid {t['line']}; border-radius: 8px; padding: 4px; }}
     QTreeWidget[framed="true"]::item, QListWidget[framed="true"]::item {{ padding: 4px 6px; border: none; }}
     QTreeWidget[framed="true"]::item:hover, QListWidget[framed="true"]::item:hover {{ background: {t['hover']}; }}

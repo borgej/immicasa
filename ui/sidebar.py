@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QHBoxLayout, QWidget)
@@ -13,12 +13,14 @@ from core.library import pictures
 from core.people import in_order
 from ui.glass import SHADOW, Glass, Menu, Over
 from ui.glide import Glide
+from ui.info import LOCKED
 from ui.theme import CAPTION, Button, Check, Choice, font, icon, mark, paint_icon, theme
 
 SPEC = Qt.ItemDataRole.UserRole
 COUNT, GLYPH, COLOR, HIDDEN, CHOSEN = SPEC + 1, SPEC + 2, SPEC + 3, SPEC + 4, SPEC + 5
 ROW, INDENT, EDGE = 36, 18, 8
 INVITE = 440
+LOOK_MS = 120                                   # after scrolling, before those on the screen are fetched
 TREE_ALPHA, TREE_DOTS = 110, (1, 2)              # the lines between what belongs together. A row is a whole number of dots
 ARROW = 20                                      # kept free on every row, so that the numbers stand in line
 
@@ -306,6 +308,7 @@ class PeoplePage(QWidget):
     sorted_by = Signal(str)                         # "count" or "name"
     naming = Signal(str, str)                       # person id, and the name they have
     hiding = Signal(list, bool)                     # person ids
+    joining = Signal(list)                          # person ids
     together = Signal(list, list)                   # person ids, names
     pressed = Signal()                              # the button that goes with what is said about the search for faces
 
@@ -319,6 +322,8 @@ class PeoplePage(QWidget):
         self.title, self.chosen_ones, self._from = title, {}, ""       # id -> name, and where a row of them starts
         self.b_show = Button("photos", tr("&Vis bildene"), slot=self._show_chosen, kind="primary")
         self.b_hide = Button("hide", tr("&Skjul"), slot=self._hide_chosen)
+        self.b_name = Button("edit", tr("&Endre navn …"), slot=self._name_chosen)
+        self.b_join = Button("people", tr("S&lå sammen …"), slot=lambda: self.joining.emit(list(self.chosen_ones)))
         self.b_none = Button("close", tip=tr("Fjern alle valg (Esc)"), slot=self._choose_nobody)
         self.count = QLabel("")
         self.count.setProperty("muted", True)
@@ -347,11 +352,15 @@ class PeoplePage(QWidget):
         self.list.setItemDelegate(_FaceDelegate(thumbs, self.list))
         self.list.setAccessibleName(tr("Personer"))
         self.list.itemClicked.connect(self._clicked)
+        self._look = QTimer(self, singleShot=True, interval=LOOK_MS)
+        self._look.timeout.connect(self._fetch_hidden)
+        self.list.verticalScrollBar().valueChanged.connect(lambda _v: self._look.start())
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
-        self.local = False                          # the names are kept on this PC, and can be changed here
+        self.local = False                          # the names are kept on this PC
+        self.locked = False                         # they are in Immich, and nothing is to be changed there
         self.hidden = Check("")
-        self.hidden.toggled.connect(lambda _on: self._arrange())
+        self.hidden.toggled.connect(self._show_hidden)
         self.hidden.hide()
         self.note, self.act = QLabel(), QPushButton()
         self.note.setProperty("muted", True)
@@ -369,7 +378,7 @@ class PeoplePage(QWidget):
         head.setSpacing(10)
         head.addWidget(title)
         head.addWidget(self.count)
-        for b in (self.b_show, self.b_hide, self.b_none):
+        for b in (self.b_show, self.b_name, self.b_join, self.b_hide, self.b_none):
             head.addWidget(b)
         head.addStretch()
         head.addWidget(self.hidden)
@@ -442,12 +451,32 @@ class PeoplePage(QWidget):
         self.list.doItemsLayout()
         self.list.verticalScrollBar().setValue(place)
 
+    def _show_hidden(self, on: bool) -> None:
+        self._arrange()
+        self._look.start()
+
+    def lock(self, locked: bool) -> None:
+        self.locked = locked
+        for b in (self.b_name, self.b_join, self.b_hide):
+            b.setEnabled(not locked)
+            b.setToolTip(LOCKED if locked else "")
+
     def fetch_faces(self) -> None:
-        specs = [self.list.item(i).data(SPEC) for i in range(self.list.count())]
+        self._look.start()
+        specs = [i.data(SPEC) for i in map(self.list.item, range(self.list.count())) if not i.data(HIDDEN)]
         self.thumbs.want([(key, "person", ident) for key, ident in specs], replace=False)
         if self._counts_old and self.people:
             self._counts_old = False
-            self.counts_wanted.emit([p["id"] for p in self.people])
+            self.counts_wanted.emit([p["id"] for p in self.people if not p["isHidden"]])
+
+    def _fetch_hidden(self) -> None:
+        """There can be thousands of them in Immich: only those on the screen are asked about."""
+        seen = self.list.viewport().rect()
+        items = [i for i in self._shown() if i.data(HIDDEN) and self.list.visualItemRect(i).intersects(seen)]
+        self.thumbs.want([(key, "person", ident) for key, ident in (i.data(SPEC) for i in items)], replace=False)
+        unknown = [i.data(SPEC)[1] for i in items if i.data(COUNT) is None]
+        if unknown and not self.local:
+            self.counts_wanted.emit(unknown)
 
     def _filter(self) -> None:
         text = self.filter.text().strip().casefold()
@@ -488,7 +517,7 @@ class PeoplePage(QWidget):
         self.b_show.setText(tr("&Vis bilder med alle") if n > 1 else tr("&Vis bildene"))
         self.b_hide.setText(tr("Ikke &skjul lenger") if n and not self._to_hide() else tr("&Skjul"))
         for w, on in ((self.count, some and not n), (self.order, some and not n), (self.filter, some), (self.hidden, not n and any(p["isHidden"] for p in self.people)),
-                      (self.b_show, n), (self.b_hide, n and self.local), (self.b_none, n)):
+                      (self.b_show, n), (self.b_name, n == 1), (self.b_join, n > 1), (self.b_hide, n), (self.b_none, n)):
             w.setVisible(bool(on))
         if self.list.choosing != bool(n):
             self.list.choosing = bool(n)
@@ -542,6 +571,10 @@ class PeoplePage(QWidget):
     def _to_hide(self) -> list[str]:
         return [p["id"] for p in self.people if p["id"] in self.chosen_ones and not p["isHidden"]]
 
+    def _name_chosen(self) -> None:
+        [(ident, name)] = self.chosen_ones.items()
+        self.naming.emit(ident, name)
+
     def _hide_chosen(self) -> None:
         """Those that are hidden already stay as they are, also when it is undone."""
         away = self._to_hide()
@@ -559,7 +592,7 @@ class PeoplePage(QWidget):
 
     def keyPressEvent(self, e) -> None:
         item = self.list.currentItem()
-        if e.key() == Qt.Key.Key_F2 and self.local and item:
+        if e.key() == Qt.Key.Key_F2 and item:
             return self.naming.emit(item.data(SPEC)[1], item.text())
         super().keyPressEvent(e)
 
@@ -570,22 +603,31 @@ class PeoplePage(QWidget):
         if item.data(SPEC)[1] in self.chosen_ones:
             menu = Menu(self)
             mark(menu.addAction(self.b_show.text(), self._show_chosen), "photos")
-            if self.local:
-                mark(menu.addAction(self.b_hide.text(), self._hide_chosen), "hide" if self._to_hide() else "people")
+            own = [mark(menu.addAction(self.b_join.text(), self.b_join.click), "people") if len(self.chosen_ones) > 1 else
+                   mark(menu.addAction(self.b_name.text(), self._name_chosen), "edit"),
+                   mark(menu.addAction(self.b_hide.text(), self._hide_chosen), "hide" if self._to_hide() else "people")]
+            self._only_unlocked(menu, own)
             mark(menu.addAction(tr("&Fjern alle valg"), self._choose_nobody), "check")
             menu.exec(self.list.viewport().mapToGlobal(at))
             return menu.deleteLater()
         ident, name, away, menu = item.data(SPEC)[1], item.text(), item.data(HIDDEN), Menu(self)
         mark(menu.addAction(tr("&Vis bildene"), lambda: self._choose(item)), "photos")
         mark(menu.addAction(tr("Ve&lg flere"), lambda: self._turn(item)), "check")
-        if self.local:
-            self._own_menu(menu, ident, name, away)
+        self._own_menu(menu, ident, name, away)
         menu.exec(self.list.viewport().mapToGlobal(at))
         menu.deleteLater()
 
     def _own_menu(self, menu: Menu, ident: str, name: str, away: bool) -> None:
-        mark(menu.addAction(tr("&Endre navn …") if name else tr("&Legg til navn …"), lambda: self.naming.emit(ident, name)), "edit" if name else "add_person")
-        mark(menu.addAction(tr("Ikke &skjul lenger") if away else tr("&Skjul"), lambda: self.hiding.emit([ident], not away)), "people" if away else "hide")
+        self._only_unlocked(menu, [
+            mark(menu.addAction(tr("&Endre navn …") if name else tr("&Legg til navn …"), lambda: self.naming.emit(ident, name)), "edit" if name else "add_person"),
+            mark(menu.addAction(tr("Ikke &skjul lenger") if away else tr("&Skjul"), lambda: self.hiding.emit([ident], not away)), "people" if away else "hide")])
+
+    def _only_unlocked(self, menu: Menu, actions: list) -> None:
+        menu.setToolTipsVisible(self.locked)
+        for a in actions:
+            a.setEnabled(not self.locked)
+            if self.locked:
+                a.setToolTip(LOCKED)
 
     def _choose(self, item: QListWidgetItem) -> None:
         self.chosen.emit(item.data(SPEC)[1], item.text() or tr("Uten navn"))

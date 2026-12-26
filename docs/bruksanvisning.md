@@ -7,7 +7,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
-- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen.
+- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen. Høyreklikk et ansikt for å endre navnet, skjule noen eller slå sammen to som er samme person, både lokalt og i Immich. For Immich må hengelåsen være åpen, og sammenslåing kan ikke angres.
 - **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
@@ -49,7 +49,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
-- Er to ansikter samme person, gir du dem samme navn, så blir de én.
+- Er to ansikter samme person, velger du begge og trykker **Slå sammen …**, eller gir dem samme navn.
 - Feil person? Åpne bildet og velg **Dette er en annen …** ved navnet.
 - Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
 - De som har navn i Immich, kan også kjennes igjen i lokale filer. Ansiktene deres vises i listen du velger fra. Navn i halvfet er med i lokale bilder, og de andre er merket «Immich». Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.

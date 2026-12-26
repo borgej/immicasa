@@ -67,6 +67,7 @@ def search(w, words) -> None:
 
 
 def look_at(w, pos) -> str:
+    w.until(lambda: w.box._asset(*pos))             # fetched when that part of the list is drawn
     w.box.go_to(pos)
     w._open_viewer()
     w.until(lambda: w.viewer.info and w.viewer._plain is not None)

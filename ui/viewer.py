@@ -257,6 +257,8 @@ class Canvas(QWidget):
         self._draw()
 
     def target(self) -> QRectF:
+        if self.image is None:                  # it has not come yet
+            return QRectF()
         pad = 14 if self.crop is not None else 0
         area = self.free().adjusted(pad, pad, -pad, -pad)
         size = self.image.size().toSizeF().scaled(area.size(), Qt.AspectRatioMode.KeepAspectRatio) * self.scale

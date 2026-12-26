@@ -916,4 +916,9 @@ WORDS: dict[str, str] = {
     "&Kopier det merkede": "&Copy what is marked",
     "&Kopier filnavnet": "&Copy the file name",
     "&Merk alt": "&Select all",
+    "S&lå sammen …": "&Join them …",
+    "&Slå sammen": "&Join them",
+    "Hvem er de?": "Who are they?",
+    "Alle bildene samles på den du velger, og de andre navnene forsvinner. Det kan ikke angres.": "All the pictures are gathered on the one you choose, and the other names go away. This cannot be undone.",
+    "Immich kunne ikke endre alle personene.": "Immich could not change all of the people.",
 }

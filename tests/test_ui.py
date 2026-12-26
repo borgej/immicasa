@@ -2109,6 +2109,7 @@ def test_before_and_after_beside_each_other(win):
     from PySide6 import QtCore
     v = open_viewer(win, (0, 0))
     v.toggle_editing()
+    win.until(lambda: v.canvas.image)
     whole = v.canvas.target()
     v.b_split.click()
     c = v.canvas
@@ -2190,3 +2191,51 @@ def test_the_file_name_can_be_marked_and_copied(win, monkeypatch):
     QTest.keyClick(field, Qt.Key.Key_Right)         # still turns the page
     win.until(lambda: v.pos != at)
     assert win.focusWidget() is v                   # and the next key is not lost
+
+
+def test_people_in_immich_are_named_hidden_and_joined(win, monkeypatch):
+    from ui import window as W
+    win.fake.people = [person("a", "Åse"), person("b", "Bo"), person("c", "Carl"), person("d", "") | {"isHidden": True}, person("e", "")]
+    win.fake.counts = {"a": 2, "b": 5, "c": 9}
+    win.reload(tree_only=True)
+    page = win.people
+    win.until(lambda: page.list.count() == 3)           # the one without a name is only there when it is hidden
+    win._show_people()
+    page.hidden.setChecked(True)
+    assert [page.list.item(i).text() for i in range(4)][3] == "" and "1" in page.hidden.text()
+    writes, put = win.fake.writes, lambda *who: page._put([i for i in page._shown() if i.data(256)[1] in who], True)
+
+    put("a")                                            # locked: nothing can be pressed, and nothing is sent
+    assert win.locked and not page.b_name.isEnabled() and not page.b_hide.isEnabled()
+    for call in (lambda: win._name_person("a", "Åse"), lambda: win._hide_persons(["a"], True), lambda: win._join_persons(["a", "b"])):
+        call()
+    assert writes == []
+
+    win.conf["read_only"] = win.client.read_only = False
+    win._refresh_actions()
+    assert page.b_name.isEnabled() and page.b_name.isVisibleTo(page) and not page.b_join.isVisibleTo(page)
+    monkeypatch.setattr(W.PersonDialog, "exec", lambda self: setattr(self, "choice", (None, "Åse Lie")))
+    page.b_name.click()
+    win.until(lambda: writes)
+    assert writes.pop() == ("PATCH", "/people/a", {"name": "Åse Lie"})
+
+    put("b")
+    page.b_hide.click()
+    win.until(lambda: writes)
+    assert writes.pop() == ("PUT", "/people", {"people": [{"id": "b", "isHidden": True}]})
+
+    put("a", "c")
+    assert page.b_join.isVisibleTo(page) and not page.b_name.isVisibleTo(page)
+
+    def choose(self):
+        assert self.list.item(0).text() == "Carl"       # most pictures: the likely one
+        self.accept()
+    monkeypatch.setattr(W.JoinDialog, "exec", choose)
+    page.b_join.click()
+    win.until(lambda: writes)
+    assert writes.pop() == ("POST", "/people/c/merge", {"ids": ["a"]})
+
+    monkeypatch.setattr(W.JoinDialog, "exec", lambda self: None)       # Cancel
+    win._join_persons(["a", "c"])
+    wait(50)
+    assert writes == []

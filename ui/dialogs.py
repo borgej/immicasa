@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayou
 from core.language import many, tr
 from core.config import FACE, LABELS_SHOWN
 from core.labels import rank, settle
+from core.library import pictures
 from core.people import key, tidy
 from ui.glass import Dialog, Message
 from ui.glide import Glide
@@ -135,7 +136,7 @@ class _Likes(QStyledItemDelegate):
             p.save()
             p.setFont(font(CAPTION))
             chosen, t = option.state & QStyle.StateFlag.State_Selected, theme()
-            p.setPen(option.palette.highlightedText().color() if chosen else t.accent if index.data(LIKE) else t.muted)
+            p.setPen(QColor(t.on_accent) if chosen else t.accent if index.data(LIKE) else t.muted)
             p.drawText(option.rect.adjusted(0, 0, -14, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, word)
             p.restore()
 
@@ -270,6 +271,54 @@ class PersonDialog(Dialog):
         self.choice = self._picked()
         if self.choice:
             self.accept()
+
+
+class JoinDialog(Dialog):
+    """Which of these persons are the others too? The answer is in `stays`: a person id."""
+
+    def __init__(self, parent, people: list[dict], counts: dict[str, int], thumbs):
+        super().__init__(parent)
+        self.thumbs, self.stays = thumbs, ""
+        self.setWindowTitle(tr("Slå sammen"))
+        self.resize(400, min(560, 262 + len(people) * (FACE + 12)))
+        title, note = QLabel(tr("Hvem er de?")), QLabel(tr("Alle bildene samles på den du velger, og de andre navnene forsvinner. Det kan ikke angres."), wordWrap=True)
+        title.setProperty("title", True)
+        note.setProperty("muted", True)
+        self.list = QListWidget()
+        self.list.setAccessibleName(tr("Personer"))
+        self.list.setIconSize(QSize(FACE + GAP, FACE))
+        self.list.setItemDelegate(_Likes(self.list))
+        Glide(self.list)
+        self._items = {}
+        for p in sorted(people, key=lambda p: (not p["name"], -(counts.get(p["id"]) or 0))):       # the likely one first
+            item = QListWidgetItem(_beside_faces("people"), p["name"] or tr("Uten navn"), self.list)
+            item.setData(PERSON, p["id"])
+            if counts.get(p["id"]) is not None:
+                item.setData(AWAY, pictures(counts[p["id"]]))
+            item.setSizeHint(QSize(0, FACE + 12))
+            self._items["person-" + p["id"]] = item
+        ok, row = buttons(self, tr("&Slå sammen"))
+        self.list.setCurrentRow(0)
+        self.list.itemDoubleClicked.connect(lambda _i: self.accept())
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(12)
+        for w in (title, note, self.list):
+            lay.addWidget(w)
+        lay.addLayout(row)
+        thumbs.ready.connect(self._face_ready)
+        thumbs.want([(k, "person", i.data(PERSON)) for k, i in self._items.items()], replace=False)
+        for k in self._items:
+            self._face_ready(k)
+
+    def _face_ready(self, key: str) -> None:
+        item, pm = self._items.get(key), self.thumbs.get(key)
+        if item is not None and pm:
+            item.setIcon(QIcon(round_pixmap(pm, FACE, GAP)))
+
+    def accept(self) -> None:
+        self.stays = self.list.currentItem().data(PERSON)
+        super().accept()
 
 
 def tick(state: Qt.CheckState) -> QIcon:

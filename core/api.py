@@ -279,6 +279,19 @@ class ImmichClient:
     def name_person(self, person_id: str, name: str) -> None:
         self.request("PATCH", f"/people/{person_id}", json={"name": name})
 
+    def hide_persons(self, person_ids: list[str], hidden: bool = True) -> None:
+        self._all_well(self.request("PUT", "/people", json={"people": [{"id": i, "isHidden": hidden} for i in person_ids]}))
+
+    def join(self, person_id: str, other: str) -> None:
+        """They are the same person: `other` stays, with all the pictures. It cannot be undone."""
+        self._all_well(self.request("POST", f"/people/{other}/merge", json={"ids": [person_id]}))
+
+    @staticmethod
+    def _all_well(answer: httpx.Response) -> None:
+        """Immich says yes to the whole, and no to each."""
+        if not all(r.get("success", True) for r in answer.json() or []):
+            raise ImmichError(tr("Immich kunne ikke endre alle personene."))
+
     def add_face(self, asset_id: str, person_id: str, box: tuple[int, int, int, int], size: tuple[int, int]) -> None:
         """box: x, y, width, height on the picture as shown (with edits), which is `size` pixels."""
         x, y, w, h = box

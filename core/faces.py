@@ -108,6 +108,26 @@ class Faces:
             db.execute("UPDATE persons SET hidden = 0 WHERE id = ? AND NOT ?", (other, was["hidden"]))      # they were to be seen
             db.execute("DELETE FROM persons WHERE id = ?", (person_id,))
 
+    def _known_as(self, immich: str) -> str | None:
+        r = self.db.execute("SELECT id FROM persons WHERE immich = ?1 UNION ALL SELECT person FROM joined WHERE was = ?1", (immich,)).fetchone()
+        return r and r[0]
+
+    def named_in_immich(self, immich: str, was: str, name: str) -> None:
+        """The user gave them another name there. Here too, unless they are called something else here."""
+        ident, names = self._known_as(immich), {p["id"]: key(p["name"]) for p in self.everyone()}
+        if names.get(ident) == key(was) and not any(n == key(name) and i != ident for i, n in names.items()):      # nobody is joined unasked
+            self.name_person(ident, name)
+
+    def joined_in_immich(self, gone: str, stays: str, was: str, name: str) -> None:
+        """was, name: what the two are called there. Whoever the user calls something else here is left alone."""
+        a, b, names = self._known_as(gone), self._known_as(stays), {p["id"]: key(p["name"]) for p in self.everyone()}
+        if a and b:
+            if names.get(a) == key(was) and names.get(b) == key(name):
+                self.join(a, b)
+        elif a:
+            with self.write() as db:
+                db.execute("UPDATE persons SET immich = ? WHERE id = ? AND immich = ?", (stays, a, gone))
+
     def hide_persons(self, person_ids: list[str], hidden: bool = True) -> None:
         with self.write() as db:
             db.executemany("UPDATE persons SET hidden = ? WHERE id = ?", [(int(hidden), i) for i in person_ids])

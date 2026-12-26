@@ -35,7 +35,7 @@ from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
-from ui.dialogs import LabelDialog, PersonDialog, ask, pick
+from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
@@ -508,6 +508,7 @@ class Window(QMainWindow):
         self.people.chosen.connect(self._open_person)
         self.people.naming.connect(self._name_person)
         self.people.hiding.connect(self._hide_persons)
+        self.people.joining.connect(self._join_persons)
         self.people.together.connect(self._open_persons)
         self.people.pressed.connect(self._faces_pressed)
         self.middle = QStackedWidget()
@@ -851,8 +852,8 @@ class Window(QMainWindow):
 
         def done(counts) -> None:
             if c is self.client:
-                self._person_counts = counts
-                self.people.set_counts(counts)
+                self._person_counts = self._person_counts | counts         # those who are hidden are not always asked about
+                self.people.set_counts(self._person_counts)
                 self._order_people()
         self._counts_due = False
         self.tasks.run(work, done, self._failed, quiet=True)
@@ -939,6 +940,8 @@ class Window(QMainWindow):
             self.reload(tree_only=True)
 
     def _name_person(self, ident: str, name: str) -> None:
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
         c, everyone = self.client, [p for p in self.viewer.people if p["id"] != ident]
         dialog = PersonDialog(self, everyone, self.thumbs)
         if name:
@@ -951,21 +954,69 @@ class Window(QMainWindow):
             return
         other, new = choice
         if other is None:                       # it may be someone who is hidden, and not in the list
-            same = find([p for p in c.everyone() if p["id"] != ident], new)
+            same = find([p for p in (c.everyone() if self.local else self.people.people) if p["id"] != ident], new)
             other = same and same["id"]
-        if other and name and not ask(self, tr("Er de samme person?"), tr("Alle bildene av {name} blir bilder av {other}. Det kan ikke angres.",
-                                                                          name=name, other=new), tr("Slå sammen")):
+        if other and (name or not self.local) and not ask(self, tr("Er de samme person?"), tr("Alle bildene av {name} blir bilder av {other}. Det kan ikke angres.",
+                                                                          name=name or tr("Uten navn"), other=new), tr("Slå sammen")):
             return
-        self.tasks.run(lambda: c.join(ident, other) if other else c.name_person(ident, new), lambda _: self._persons_named(), self._failed)
+        if c is not self.client:                # changed while the question was there
+            return
+        self._change_persons(lambda here: self._join_all(c, here, {ident: name}, other, new) if other else self._give_name(c, here, ident, name, new))
+
+    def _change_persons(self, call) -> None:
+        """call(the library on this PC, when it is Immich that is changed)"""
+        here = None if self.local else self.catalog
+
+        def failed(exc) -> None:                # some of it may be done
+            self._failed(exc)
+            self._persons_named()
+        self.people._choose_nobody()
+        self.tasks.run(lambda: call(here), lambda _: self._persons_named(), failed)
+
+    @staticmethod
+    def _give_name(c, here, ident: str, was: str, name: str) -> None:
+        c.name_person(ident, name)
+        if here:
+            here.named_in_immich(ident, was, name)
+
+    @staticmethod
+    def _join_all(c, here, others: dict[str, str], stays: str, name: str) -> None:
+        """others: id -> name"""
+        for ident, was in others.items():
+            c.join(ident, stays)
+            if here:
+                here.joined_in_immich(ident, stays, was, name)
+
+    def _join_persons(self, idents: list[str]) -> None:
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
+        c, names = self.client, {p["id"]: p["name"] for p in self.people.people if p["id"] in idents}
+        dialog = JoinDialog(self, [p for p in self.people.people if p["id"] in names], self.people.counts, self.thumbs)
+        dialog.exec()
+        stays = dialog.stays
+        dialog.deleteLater()
+        if stays and c is self.client:
+            self._change_persons(lambda here: self._join_all(c, here, {i: n for i, n in names.items() if i != stays}, stays, names[stays]))
 
     def _hide_persons(self, idents: list[str], hidden: bool) -> None:
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
         c = self.client
 
-        def done(_) -> None:
+        def again() -> None:
             self._persons_changed()
+            if not self.local:
+                self.reload(tree_only=True)
+
+        def failed(exc) -> None:                # some of them may be done
+            self._failed(exc)
+            again()
+
+        def done(_) -> None:
+            again()
             if hidden and c is self.client:
                 self.toast(many(len(idents), "1 person er skjult.", "{n} personer er skjult."), lambda: c is self.client and self._hide_persons(idents, False))
-        self.tasks.run(lambda: c.hide_persons(idents, hidden), done, self._failed)
+        self.tasks.run(lambda: c.hide_persons(idents, hidden), done, failed)
 
     def _use_faces(self, on: bool) -> None:
         """The switch in the settings."""
@@ -1628,9 +1679,8 @@ class Window(QMainWindow):
         def work():
             # The years in the list need the months, whatever is shown.
             plain = order == PLAIN
-            people = c.people()
-            if c.is_local:                      # also those who are hidden, and names without a picture
-                people = c.people(hidden=True)
+            people = c.people(hidden=True)
+            if c.is_local:                      # also names without a picture
                 seen = {p["id"] for p in people}
                 people += [p | {"count": 0} for p in c.everyone() if p["id"] not in seen]
             return (timeline_view(c, tr("Alle bilder")), c.albums(), people, c.tags(), c.folder_tree(),
@@ -1691,7 +1741,7 @@ class Window(QMainWindow):
         add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
         self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
         named = [p for p in self.viewer.people if p.get("count") != 0]
-        self.people.fill([p for p in people if p["count"]] if self.local else named, self.local)
+        self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
         self._faces_changed()
         if folders:
             self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
@@ -2096,6 +2146,7 @@ class Window(QMainWindow):
         if self.b_trash.text():
             self.b_trash.setText(tr("&Gjenopprett") if trash_view else tr("&Papirkurv"))
         self.act_ro.setChecked(not writable)
+        self.people.lock(not writable)
         self.b_lock.setText(tr("Endringer tillatt") if writable else tr("Skrivebeskyttet"))
         self.b_lock.set_glyph("unlock" if writable else "lock")
         self.b_lock.setToolTip(tr("Klikk for å låse, så ingenting på Immich-serveren kan endres") if writable else
