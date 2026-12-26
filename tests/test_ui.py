@@ -2036,3 +2036,20 @@ def test_an_effect_with_a_colour_and_one_with_a_place(win):
     assert abs(v.tone.spot[0] - .25) < .02 and abs(v.tone.spot[1] - .5) < .02
     v._undo_one()
     assert v.tone.spot == (0.5, 0.5) and v.tone.look == "focal_bw"
+
+
+def test_a_click_takes_a_spot_away_and_undo_brings_it_back(win):
+    from PySide6.QtTest import QTest
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v.menders["spot"].click()
+    assert v.mending == "spot" and not v.mend_box.isHidden() and v.canvas.brush
+    t = v.canvas.target()
+    QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=t.center().toPoint())
+    win.until(lambda: v.edits.mends)
+    m = v.edits.mends[0]
+    assert abs(m.x - .5) < .02 and abs(m.y - .5) < .02 and v._lit and v.unsaved
+    QTest.keyClick(v, Qt.Key.Key_Escape)
+    assert not v.mending and v.mend_box.isHidden() and v.editing and v.edits.mends
+    v._undo_one()
+    assert not v.edits.mends and not v.unsaved

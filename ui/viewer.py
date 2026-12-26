@@ -18,14 +18,14 @@ from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, MEND_LEAST, MEND_MOST, MEND_SIZE, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
-from core.edits import Edits, original_size
+from core.edits import Edits, Mend, original_size
 from core.library import Asset
 from core.people import find, key
 from core.problems import explain
 from core.tone import Tone
-from ui import glass, prefs, render
+from ui import glass, mend, prefs, render
 from ui.ahead import Ahead
 from ui.fullscreen import FullScreen
 from ui.glass import EDGE, Message, Under
@@ -123,6 +123,8 @@ class Canvas(QWidget):
         self.offset = QPointF()
         self.crop: QRectF | None = None         # fractions, while the crop tool is on
         self.shape: float | None = None         # width / height the crop frame must keep
+        self.brush = 0.0                        # how large the ring around the mouse is, as a part of the longest side
+        self._mouse = QPointF()
         self.pointing = False                   # a click says where the effect is
         self.marking = False                    # drawing a frame around a face
         self.mark: QRectF | None = None
@@ -258,6 +260,12 @@ class Canvas(QWidget):
                 p.drawRoundedRect(box, 4, 4)
                 p.setPen(QPen(QColor("white"), 2))
                 p.drawRoundedRect(box, 4, 4)
+        if self.brush and self.underMouse():
+            far = self.brush * max(r.width(), r.height())
+            for pen in (QPen(QColor(0, 0, 0, 150), 3), QPen(QColor("white"), 1.5)):
+                p.setPen(pen)
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                p.drawEllipse(self._mouse, far, far)
         if self._area is not None:
             box = self._area.normalized()
             p.fillRect(box, QColor(255, 255, 255, 40))
@@ -355,6 +363,9 @@ class Canvas(QWidget):
 
     def mouseMoveEvent(self, e) -> None:
         S = Qt.CursorShape
+        self._mouse = e.position()
+        if self.brush:
+            self.update()
         button = prefs.AREA_BUTTONS[prefs.area]
         if self._area is not None and not (button and e.buttons() & button):
             self._area = None                   # the release went somewhere else
@@ -709,6 +720,25 @@ class Viewer(QWidget):
         self.b_back = button("reset", tr("&Hent tilbake originalen"), self._bring_back,
                              tr("Bildet blir som før det ble redigert. Det redigerte legges i papirkurven."), "plain")
         self.tools = [self.b_crop, self.b_left, self.b_right, self.b_fliph, self.b_flipv]
+        self.menders = {kind: button(glyph, "", lambda k=kind: self._mend("" if self.mending == k else k), tip) for kind, glyph, tip in (
+            ("spot", "patch", tr("Fjern flekker og riper: klikk på dem")), ("eye", "eye", tr("Røde øyne: klikk på hvert øye")))}
+        for b in self.menders.values():
+            b.setCheckable(True)
+        self.mending = ""                       # which of them is in use
+        self.mend_box = QWidget()
+        mb = QVBoxLayout(self.mend_box)
+        mb.setContentsMargins(0, 0, 0, 0)
+        self.mend_size = Slider(Qt.Orientation.Horizontal, minimum=MEND_LEAST, maximum=MEND_MOST, value=MEND_SIZE)
+        self.mend_size.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.mend_size.setAccessibleName(tr("Størrelse"))
+        self.mend_size.valueChanged.connect(lambda _v: self._show_brush())
+        self.mend_hint = QLabel(wordWrap=True)
+        self.mend_hint.setProperty("muted", True)
+        inside = QVBoxLayout()
+        inside.setContentsMargins(12, 0, 12, 4)
+        for w in (self.mend_hint, QLabel(tr("Størrelse")), self.mend_size):
+            inside.addWidget(w)
+        mb.addLayout(inside)
         self.crop_bar = QWidget()
         self.shape = Choice()
         self.shape.addItems([label for label, _v in SHAPES])
@@ -781,10 +811,10 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight)
-        crop_row, straight_row = self.only_pictures
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), *self.menders.values()))
+        crop_row, straight_row, mend_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
-                          pair(tr("Speil"), self.b_fliph, self.b_flipv), straight_row, 8, *map(left, self.autos.values()), 8, fill),
+                          pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, straight_row, 8, *map(left, self.autos.values()), 8, fill),
                      page(4, *(x for light in lights for x in (light, 4))), page(4, effects)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
@@ -1065,6 +1095,8 @@ class Viewer(QWidget):
             self._stand_still()
         self.editing = on
         self.side.setVisible(on)
+        if not on:
+            self._mend("")
         if on and self.b_about.isChecked() and self.width() < BOTH_ROOM:       # the picture needs the room more
             self.b_about.setChecked(False)
             self.about.hide()
@@ -1550,6 +1582,8 @@ class Viewer(QWidget):
         self._tiles_due.start()
 
     def _open_tab(self, n: int) -> None:
+        if n and self.mending:
+            self._mend("")
         for i, (b, w) in enumerate(zip(self.tab_buttons, self.tabs)):
             b.setChecked(i == n)
             w.setVisible(i == n)
@@ -1607,7 +1641,7 @@ class Viewer(QWidget):
         for colour, b in self.tints.items():
             b.setChecked(colour == (tone.tint or TINTED.get(tone.look)))
         self.spot_hint.setVisible(tone.look in SPOTTED)
-        self.canvas.pointing = tone.look in SPOTTED
+        self.canvas.pointing = tone.look in SPOTTED or bool(self.mending)
         self._redraw.start()
 
     def _change_tone(self, tone: Tone, slider: str = "") -> None:
@@ -1630,7 +1664,40 @@ class Viewer(QWidget):
     def _tinted(self, colour: str) -> None:
         self._change_tone(replace(self.tone, tint="" if colour == TINTED[self.tone.look] else colour))
 
+    def _mend(self, kind: str) -> None:
+        self.mending = kind if self.editing and self.canvas.image is not None else ""
+        self.mend_hint.setText(tr("Klikk på flekken eller ripa. Ringen må gå litt utenfor den. Esc avslutter.") if kind == "spot" else
+                               tr("Klikk midt i hvert røde øye. Ringen må dekke pupillen. Esc avslutter."))
+        self._show_brush()
+
+    def _show_brush(self) -> None:
+        for kind, b in self.menders.items():
+            b.setChecked(kind == self.mending)
+        self.mend_box.setVisible(bool(self.mending))
+        self.canvas.pointing = bool(self.mending) or self.tone.look in SPOTTED
+        self.canvas.brush = self.mend_size.value() / 1000 if self.mending else 0.0
+        self.canvas.update()
+
+    def _put_right(self, at: QPointF) -> None:
+        kind, image = self.mending, self.canvas.image
+        shown, size = (image.width(), image.height()), self.mend_size.value() / 1000
+
+        def draw() -> None:
+            if self.storing or self._raw is None or self.mending != kind:
+                return
+            degrees = self.tone.straighten / 100 * STRAIGHTEN
+            turned = self._raw.size() if self.edits.angle % 180 == 0 else self._raw.size().transposed()
+            left, top, right, bottom = self.edits.shown_crop()
+            shrink = render.level_shrink(max(1, turned.width() * (right - left)), max(1, turned.height() * (bottom - top)), degrees)
+            x, y = mend.place(at, shown, degrees, shrink, self.edits)
+            r = size * max(shown) / max(self._raw.width(), self._raw.height())
+            new = mend.spot(mend.mended(self._raw, self.edits.mends), x, y, r) if kind == "spot" else Mend(kind, x, y, r)
+            self._apply(replace(self.edits, mends=(*self.edits.mends, new)))
+        self._with_raw(draw)
+
     def _pointed(self, at: QPointF) -> None:
+        if self.mending:
+            return self._put_right(at)
         if self.editing and self.tone.look in SPOTTED and not self.storing:
             self._change_tone(replace(self.tone, spot=(at.x(), at.y())))
 
@@ -1654,6 +1721,7 @@ class Viewer(QWidget):
         self._undo.clear()
         self._redo.clear()
         self._last_slider = ""
+        self._mend("")
 
     def _go(self, source: list, back: list) -> None:
         if source and self.canvas.crop is None and not self.storing:
@@ -1686,7 +1754,7 @@ class Viewer(QWidget):
 
     def _save(self, then=None) -> None:
         """On the picture itself."""
-        self._save_copy(then, over=True) if self.tone != Tone() or self.local else self._save_edits(then)
+        self._save_copy(then, over=True) if self._lit or self.local else self._save_edits(then)
 
     def _send_copy(self, c, info: dict, state: tuple[Edits, Tone], ticket: int, over: bool) -> None:
         self._copies += 1
@@ -1780,9 +1848,14 @@ class Viewer(QWidget):
         self._show()
         self._typed = typed                     # a caption that was begun meanwhile
 
+    @property
+    def _lit(self) -> bool:
+        """Something Immich cannot keep as an edit, so the picture itself becomes another."""
+        return self.tone != Tone() or bool(self.edits.mends)
+
     def _only_copy(self) -> str:
         """Why what has been done here cannot be saved on the picture itself."""
-        return "" if not self.info or self.tone == Tone() and not self.local else render.why_not_over(self.client, self.info)
+        return "" if not self.info or not self._lit and not self.local else render.why_not_over(self.client, self.info)
 
     @property
     def half_done(self) -> bool:
@@ -1841,7 +1914,7 @@ class Viewer(QWidget):
         if whole != self.canvas.whole:
             self.canvas.whole = whole
             self.canvas.update()
-        dirty, lit = self.edits != self.saved, self.tone != Tone()
+        dirty, lit = self.edits != self.saved, self._lit
         ready = image and known and self._plain is not None and not self.storing
         bent = dirty or bool(self.tone.straighten)          # not the picture the server knows
         for b in self.tools:
@@ -1865,7 +1938,7 @@ class Viewer(QWidget):
         for kind, tile in self.looks.items():
             tile.setVisible(not video or kind in LIVE)
         self.b_before.setEnabled((ready or live) and not cropping and (lit or dirty))
-        for w in (*self.autos.values(), *self.looks.values(), *self.sliders.values()):
+        for w in (*self.autos.values(), *self.looks.values(), *self.sliders.values(), *self.menders.values()):
             w.setEnabled((ready or live) and not cropping)
         can_mark = ready and self.writable and known and not (bent or cropping or self.in_trash)
         self.b_person.setEnabled(can_mark)
@@ -1942,6 +2015,7 @@ class Viewer(QWidget):
         self._refresh()
 
     def _crop_start(self) -> None:
+        self._mend("")
         def begin():
             if self.storing or not self.editing:    # the wait was long enough to do something else
                 return
@@ -2048,7 +2122,7 @@ class Viewer(QWidget):
         box = Message(QMessageBox.Icon.Question, tr("Lagre endringene?"), tr("Bildet har endringer som ikke er lagret.") +
                           (" " + only if only else
                            tr(" Lagrer du på bildet, tas originalen vare på.") if self.local else
-                           tr(" Lagrer du på bildet, legges det gamle i papirkurven i Immich.") if self.tone != Tone() else
+                           tr(" Lagrer du på bildet, legges det gamle i papirkurven i Immich.") if self._lit else
                            tr(" Originalen beholdes i Immich.")),
                           B.SaveAll | B.Discard | B.Cancel | (B.NoButton if only else B.Save), parent=self)
         if not only:
@@ -2068,6 +2142,8 @@ class Viewer(QWidget):
 
     def go_back(self) -> None:
         """One step: out of what one is doing, then out of the full screen or the editing, then to the library."""
+        if self.mending:
+            return self._mend("")
         if self.canvas.marking:
             self.canvas.set_marking(False)
         elif self.full.on:

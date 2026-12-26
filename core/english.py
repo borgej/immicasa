@@ -875,4 +875,10 @@ WORDS: dict[str, str] = {
     "Blå": "Blue",
     "Lilla": "Purple",
     "Klikk i bildet der effekten skal være.": "Click in the picture where the effect is to be.",
+    "Fjern flekker og riper: klikk på dem": "Remove spots and scratches: click on them",
+    "Røde øyne: klikk på hvert øye": "Red eyes: click on each eye",
+    "Størrelse": "Size",
+    "Retusjer": "Retouch",
+    "Klikk på flekken eller ripa. Ringen må gå litt utenfor den. Esc avslutter.": "Click on the spot or scratch. The ring must reach a little outside it. Esc ends.",
+    "Klikk midt i hvert røde øye. Ringen må dekke pupillen. Esc avslutter.": "Click in the middle of each red eye. The ring must cover the pupil. Esc ends.",
 }

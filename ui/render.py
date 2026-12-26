@@ -19,6 +19,7 @@ from core.api import ImmichError
 from core.edits import FULL, Edits, original_size
 from core.problems import explain
 from ui.effects import mapped, pixel_format, pixels, with_effect
+from ui.mend import mended
 
 
 QImageReader.setAllocationLimit(config.DECODE_MB)
@@ -105,6 +106,7 @@ def moves(data: bytes) -> bool:
 
 
 def edited(image: QImage, e: Edits, cropped: bool = True) -> QImage:
+    image = mended(image, e.mends)
     if cropped and e.crop != FULL:
         w, h = image.width(), image.height()
         x, y = round(e.crop[0] * w), round(e.crop[1] * h)
@@ -115,11 +117,15 @@ def edited(image: QImage, e: Edits, cropped: bool = True) -> QImage:
     return turned(image, t)
 
 
+def level_shrink(w: int, h: int, degrees: float) -> float:
+    a = math.radians(abs(degrees))
+    return 1 / max(math.cos(a) + h / w * math.sin(a), math.cos(a) + w / h * math.sin(a))
+
+
 def straightened(image: QImage, degrees: float) -> QImage:
     """Turned a little, and cropped to the largest frame of the same shape without empty corners."""
     w, h = image.width(), image.height()
-    a = math.radians(abs(degrees))
-    shrink = 1 / max(math.cos(a) + h / w * math.sin(a), math.cos(a) + w / h * math.sin(a))
+    shrink = level_shrink(w, h, degrees)
     out = QImage(max(1, int(w * shrink)), max(1, int(h * shrink)), pixel_format(image))
     out.fill(Qt.GlobalColor.transparent)
     p = QPainter(out)

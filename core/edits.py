@@ -7,10 +7,21 @@ left-right", so that is all the state there is. Rectangles are fractions 0..1.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 Rect = tuple[float, float, float, float]        # left, top, right, bottom
 FULL: Rect = (0.0, 0.0, 1.0, 1.0)
+
+
+@dataclass(frozen=True)
+class Mend:
+    """Something put right in a round place on the original picture. All are fractions; r of the longest side."""
+    kind: str                                   # "spot" or "eye"
+    x: float
+    y: float
+    r: float
+    from_x: float = 0.0                         # where a spot is covered from
+    from_y: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -18,14 +29,15 @@ class Edits:
     crop: Rect = FULL                           # of the original picture
     angle: int = 0
     mirrored: bool = False
+    mends: tuple[Mend, ...] = ()                # Immich cannot keep these, so they are saved as a new picture
 
     def turned(self, degrees: int) -> Edits:
         d = -degrees if self.mirrored else degrees
-        return Edits(self.crop, (self.angle + d) % 360, self.mirrored)
+        return replace(self, angle=(self.angle + d) % 360)
 
     def flipped(self, axis: str) -> Edits:
         extra = 180 if axis == "vertical" else 0
-        return Edits(self.crop, (self.angle + extra) % 360, not self.mirrored)
+        return replace(self, angle=(self.angle + extra) % 360, mirrored=not self.mirrored)
 
     def _show(self, x: float, y: float) -> tuple[float, float]:
         for _ in range(self.angle // 90):
@@ -49,7 +61,13 @@ class Edits:
         return self._box(self._show(a, b), self._show(c, d))
 
     def with_shown_crop(self, r: Rect) -> Edits:
-        return Edits(self._box(self._unshow(r[0], r[1]), self._unshow(r[2], r[3])), self.angle, self.mirrored)
+        return replace(self, crop=self._box(self._unshow(r[0], r[1]), self._unshow(r[2], r[3])))
+
+    def behind(self, x: float, y: float) -> tuple[float, float]:
+        """The place in the original of one in the cropped and turned picture."""
+        x, y = self._unshow(x, y)
+        left, top, right, bottom = self.crop
+        return left + x * (right - left), top + y * (bottom - top)
 
     def to_api(self, width: int, height: int) -> list[dict]:
         out: list[dict] = []
