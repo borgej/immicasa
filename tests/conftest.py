@@ -1,0 +1,22 @@
+"""No test may touch the settings, the library or the keys of whoever runs them. This comes before all else: a window that is
+closed after a test has put its own folder back would otherwise write in the real one, and the address of the server is lost."""
+
+import atexit
+import os
+import shutil
+import tempfile
+
+import pytest
+
+HOME = tempfile.mkdtemp(prefix="immicasa_test_")
+os.environ["IMMICHASA_HOME"] = HOME
+atexit.register(shutil.rmtree, HOME, True)
+
+
+@pytest.fixture(autouse=True)
+def no_real_keys(monkeypatch):
+    from core import credentials
+    kept: dict[str, str] = {}
+    monkeypatch.setattr(credentials, "save_key", kept.__setitem__)
+    monkeypatch.setattr(credentials, "load_key", kept.get)
+    monkeypatch.setattr(credentials, "delete_key", lambda server: kept.pop(server, None))

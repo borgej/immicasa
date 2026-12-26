@@ -224,7 +224,9 @@ def test_one_bad_picture_does_not_stop_the_rest(lib, monkeypatch):
             raise ValueError("MemoryError")
         return real(self, name, *given)
     monkeypatch.setattr(Eyes, "ask", ask)
-    turn_on(lib)
+    lib.recognition.turn_on()                   # two of three is too few for a person, so the number of them depends on which it was
+    lib._look_for_faces()
+    lib.until(lambda: lib.recognition.state == DONE)
     assert lib.catalog.face_facts()["left"] == 1
 
 

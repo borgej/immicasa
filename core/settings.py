@@ -22,32 +22,64 @@ def data_dir() -> Path:
     return path
 
 
+_known: dict[str, dict] = {}                    # what this process last read or wrote, by folder
+
+
+def _read(path: Path) -> dict | None:
+    """None when it is not there, or not to be read."""
+    for wait in (*SAVE_TRIES, 0):
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            return stored if isinstance(stored, dict) else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):           # another window, a backup or a virus scanner is at it
+            time.sleep(wait)
+    return None
+
+
+def _stored() -> dict:
+    """The copy is used when the file itself is lost or damaged: the address of the server must not be."""
+    path = data_dir() / "settings.json"
+    stored = _read(path)
+    return (_read(path.with_suffix(".bak")) or {}) if stored is None else stored
+
+
 def load() -> dict:
-    try:
-        stored = json.loads((data_dir() / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        stored = {}
-    if not isinstance(stored, dict):
-        stored = {}
+    stored = _stored()
 
     def fits(value, default) -> bool:           # a damaged value must not keep the app from starting
         return type(value) is type(default) or (type(default) is float and type(value) is int)
-    return {k: stored[k] if k in stored and fits(stored[k], v) else v for k, v in DEFAULTS.items()}
+    values = {k: stored[k] if k in stored and fits(stored[k], v) else v for k, v in DEFAULTS.items()}
+    _known[str(data_dir())] = dict(values)
+    return values
 
 
 def save(values: dict) -> bool:
-    """False if they could not be stored. They still hold until the app is closed, so nothing has to stop because of it."""
+    """False if they could not be stored. They still hold until the app is closed, so nothing has to stop because of it.
+    Only what was changed here is written: an older window that is still open, or an older version of the app, must not put
+    back what was there when it started."""
     try:
-        path = data_dir() / "settings.json"
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(values, indent=2), encoding="utf-8")
-        for wait in SAVE_TRIES:
-            try:
-                os.replace(tmp, path)
-                return True
-            except PermissionError:             # a backup or a virus scanner is reading it
-                time.sleep(wait)
-        os.replace(tmp, path)
+        path, known = data_dir() / "settings.json", _known.get(str(data_dir()), {})
+        stored = _stored()
+        text = json.dumps({**stored, **{k: v for k, v in values.items() if k not in stored or k not in known or known[k] != v}}, indent=2)
+        _write(path, text)
+        _known[str(data_dir())] = dict(values)
+        _write(path.with_suffix(".bak"), text)
     except OSError:
         return False
     return True
+
+
+def _write(path: Path, text: str) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        for wait in SAVE_TRIES:
+            try:
+                return os.replace(tmp, path)
+            except PermissionError:             # a backup or a virus scanner is reading it
+                time.sleep(wait)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)

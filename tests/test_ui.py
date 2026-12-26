@@ -1248,7 +1248,8 @@ def test_drags_never_stick(win, plain_prefs):
 def test_a_damaged_settings_file_is_survived(tmp_path, monkeypatch, plain_prefs, win, text):
     from core import settings
     from ui.settings_dialog import SettingsDialog
-    (settings.data_dir() / "settings.json").write_text(text, encoding="utf-8")
+    for name in ("settings.json", "settings.bak"):
+        (settings.data_dir() / name).write_text(text, encoding="utf-8")
     conf = settings.load()
     assert conf == settings.DEFAULTS
     plain_prefs.use(conf)
