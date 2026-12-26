@@ -756,6 +756,7 @@ WORDS: dict[str, str] = {
     "Denne dagen": "On this day",
     "I dag, {when}": "Today, {when}",
     "1 år siden": "1 year ago",
+    "Dette endrer bare hvordan videoen vises nå. Filen blir ikke endret.": "This only changes how the video is shown now. The file is not changed.",
     "{n} år siden": "{n} years ago",
     "Vis som lysbilder": "Show as slides",
     "Forrige": "Previous",

@@ -11,6 +11,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Locally* (this PC) and *Immich* at the top.
 - **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour. “On this day” shows the same date every year.
 - **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
+- **Video in another light.** Turn, zoom, and change light, colour and effects while a video plays. The file is not changed.
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces (Immich), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
@@ -32,6 +33,10 @@ Click *Edit* while you look at a picture. The tools are on three tabs, and you s
 | Highlights, shadows, brightness, contrast, gamma and colour temperature. | 15 effects, shown on your own picture, with a slider for the strength: sharper, sepia, black and white, warmer, film grain, saturation, soft focus, glow, vignette, Lomo, 1960s, infrared, duotone, poster and negative. |
 
 Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
+
+The same tools work on a video while it plays. There they only change what you see, never the file:
+
+![A video with the effects open](docs/video-effekter.jpg)
 
 ## Your pictures are safe
 
@@ -75,7 +80,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
+Retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

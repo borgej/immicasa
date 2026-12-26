@@ -675,6 +675,7 @@ def test_the_mouse_goes_back_from_the_bars_and_the_video(immich):
     source(w, "Alle bilder")
     look_at(w, (0, 0))
     v = w.viewer
+    v._plain_video()                            # the one that is used when the graphics card cannot be
     v.video.winId()                             # it gets its own when a video plays
     v.toggle_full()
     w.until(lambda: v.full.on)

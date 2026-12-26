@@ -119,6 +119,7 @@ MOVING_MOST = 60 << 20
 BAR_LEAST = 420                 # below it the buttons for zoom are left out of the bar under the picture
 WORDS_ROOM = 620                # and below this the caption of a picture, while it is edited
 CAPTION_ROOM, BAR_ROOM, SEEK_LEAST = 1000, 800, 120     # below them a video has no caption field, and fewer words
+VIDEO_ROOM = 980                # below it the time line of a video needs the room of the words, and of the button for slides
 VOLUME_WIDTH, VOLUME_STEP, SAVE_SOON_MS = 96, 5, 400
 CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
 CHOSEN_LEAST, CHOSEN_MOST, CHOSEN_FEW = 110, 420, 200      # pixels; more pictures than this are asked for in pages

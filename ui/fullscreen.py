@@ -86,6 +86,8 @@ class FullScreen(QObject):
 
     def over_video(self) -> None:
         """Those that are out already must lie on top of the video too."""
+        if not self._viewer.video_on_top:
+            return
         for bar in self._out:
             _own_window(bar)
             _to_front(bar)
@@ -132,7 +134,7 @@ class FullScreen(QObject):
 
     # ---- the edges
     def _room(self, bar: QWidget) -> QRect:
-        gap = 0 if self._viewer.showing_video else EDGE         # over a video there is nothing to see around them
+        gap = 0 if self._viewer.video_on_top else EDGE          # over a video there is nothing to see around them
         w, h = self._viewer.width() - 2 * gap, self._viewer.height() - 2 * gap
         top, bottom = self._top.sizeHint().height(), self._bottom.sizeHint().height()
         if bar is self._top:
@@ -151,7 +153,7 @@ class FullScreen(QObject):
         if out:
             self._out.add(bar)
             if bar.isHidden():
-                if self._viewer.showing_video:      # only a window of its own can lie on top of the video's
+                if self._viewer.video_on_top:       # only a window of its own can lie on top of the video's
                     _own_window(bar)
                 bar.setGeometry(QRect(away, room.size()))
                 bar.show()

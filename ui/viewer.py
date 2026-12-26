@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
 from core.edits import Edits, original_size
 from core.library import Asset
@@ -31,6 +31,7 @@ from ui.volume import Volume
 from ui.dialogs import PersonDialog, ask
 from ui.effects import EFFECTS, with_effect
 from ui.glide import Glide
+from ui.screen import Screen
 from ui.info import LOCKED, Facts, Histogram, People, describe
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
@@ -727,8 +728,10 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.tabs = [page(pair(tr("Beskjær"), self.b_crop), self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
-                          pair(tr("Speil"), self.b_fliph, self.b_flipv), 8, straight, 8, *map(left, self.autos.values()), 8, fill),
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight)
+        crop_row, straight_row = self.only_pictures
+        self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
+                          pair(tr("Speil"), self.b_fliph, self.b_flipv), straight_row, 8, *map(left, self.autos.values()), 8, fill),
                      page(4, *(x for light in lights for x in (light, 4))), page(4, effects, 4, self.strength_box)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
@@ -759,7 +762,10 @@ class Viewer(QWidget):
         self._detail_due = QTimer(self, singleShot=True, interval=DETAIL_WAIT_MS)
         self._detail_due.timeout.connect(lambda: self._want_detail(True))
         self.faces.hovered.connect(self._point_at)
-        self.video = QVideoWidget()
+        self.video: Screen | QVideoWidget = Screen()
+        self.video.stepped.connect(self.step)
+        self.video.began.connect(self._film_began)
+        self.video.broken.connect(self._plain_video, Qt.ConnectionType.QueuedConnection)
         self.player: QMediaPlayer | None = None
         self.stack = QStackedWidget()
         self.stack.addWidget(self.canvas)
@@ -783,8 +789,8 @@ class Viewer(QWidget):
         self.b_trash = button("trash", tr("&Papirkurv"), lambda: self.trash_wanted.emit(self.asset),
                               tr("Flytt til papirkurven i Immich (Delete)"))
         self.b_before = button("compare", "", lambda: None, tr("Hold inne for å se bildet før endringene"))
-        self.b_before.pressed.connect(lambda: self.canvas.set_image(prefs.shown(self._plain), keep_zoom=True))
-        self.b_before.released.connect(self._draw_tone)
+        self.b_before.pressed.connect(lambda: self._compare(True))
+        self.b_before.released.connect(lambda: self._compare(False))
         self.b_slides = button("slides", "", self.slideshow_wanted.emit, tr("Lysbilder (Ctrl+4)"))
         self.b_full = button("full", "", self.toggle_full, tr("Fullskjerm (F11)"))
         self.b_about = button("info", "", self._show_about,
@@ -805,8 +811,8 @@ class Viewer(QWidget):
         bar.addWidget(self.volume)
         bar.addWidget(self.caption, 1)
         bar.addStretch(0)                       # takes the room when neither of those with a stretch is there
-        self.b_out, self.b_in = (button("zoom_out", "", lambda: self.canvas.zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
-                                 button("zoom_in", "", lambda: self.canvas.zoom(BUTTON_ZOOM), tr("Zoom inn")))
+        self.b_out, self.b_in = (button("zoom_out", "", lambda: self._zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
+                                 button("zoom_in", "", lambda: self._zoom(BUTTON_ZOOM), tr("Zoom inn")))
         for w in (self.b_out, self.b_in,
                   self.b_slides, self.b_full, self.b_before, self.b_star, self.b_trash, self.b_about):
             bar.addWidget(w)
@@ -852,6 +858,53 @@ class Viewer(QWidget):
     def showing_video(self) -> bool:
         return self.stack.currentWidget() is self.video
 
+    @property
+    def video_on_top(self) -> bool:
+        """Without the graphics card a video has a window of its own, and covers everything that is not one too."""
+        return self.showing_video and not isinstance(self.video, Screen)
+
+    @property
+    def live(self) -> bool:
+        """A video that can be seen in another light, turned and zoomed. The file stays as it is."""
+        return self.showing_video and isinstance(self.video, Screen) and self.video.ready
+
+    def _film_began(self) -> None:
+        self._refresh()
+        self._tiles_due.start()
+
+    def _plain_video(self) -> None:
+        """The graphics card cannot be used: the video is played as it is."""
+        old, self.video = self.video, QVideoWidget()
+        if not isinstance(old, Screen):
+            self.video = old
+            return
+        shown = self.stack.currentWidget() is old
+        self.stack.addWidget(self.video)
+        self.video.installEventFilter(self)
+        if self.player:
+            self.player.setVideoOutput(self.video)
+        if shown:
+            self.stack.setCurrentWidget(self.video)
+            self.full.over_video()
+        self.stack.removeWidget(old)
+        old.deleteLater()
+        if shown:
+            self._set_tone(Tone())
+            self.edits = self.saved
+            self._forget()
+            self._refresh()
+
+    def _zoom(self, factor: float) -> None:
+        (self.video if self.live else self.canvas).zoom(factor)
+
+    def _compare(self, on: bool) -> None:
+        if self.live:
+            self.video.compare(on)
+        elif on:
+            self.canvas.set_image(prefs.shown(self._plain), keep_zoom=True)
+        else:
+            self._draw_tone()
+
     def eventFilter(self, w, e) -> bool:
         if w is self.video and e.type() == e.Type.MouseButtonDblClick and e.button() == Qt.MouseButton.LeftButton:
             self.toggle_full()
@@ -882,7 +935,7 @@ class Viewer(QWidget):
             return
         self._about_was = self.b_about.isChecked()
         self.b_about.setChecked(False)
-        self.canvas.dark = True
+        self.canvas.dark = self.video.dark = True
         self.b_full.set_glyph("full_end")
         self.b_full.setToolTip(tr("Avslutt fullskjerm (F11 eller Esc)"))
         self._outer.setContentsMargins(0, 0, 0, 0)
@@ -893,7 +946,7 @@ class Viewer(QWidget):
     def leave_full(self) -> None:
         if not self.full.on:
             return
-        self.canvas.dark = False
+        self.canvas.dark = self.video.dark = False
         self._outer.setContentsMargins(EDGE, EDGE, EDGE, EDGE)
         self.full.leave()
         self._lay_picture()
@@ -923,12 +976,12 @@ class Viewer(QWidget):
             width = self.width() - 2 * EDGE - (SIDE + EDGE) * (self.editing + self.b_about.isChecked())
         crowded = video or self.editing
         self.caption.setVisible(not crowded or width >= (CAPTION_ROOM if video else WORDS_ROOM) or self.caption.hasFocus())
-        roomy = not crowded or width >= BAR_ROOM
+        roomy = not crowded or width >= (VIDEO_ROOM if video else BAR_ROOM)
         self.b_slides.setVisible(roomy)
-        for w in (self.b_out, self.b_in):       # nothing to zoom in a video yet, and the wheel does it too
-            w.setVisible(not video and width >= BAR_LEAST)
+        for w in (self.b_out, self.b_in):       # the wheel does it too
+            w.setVisible(width >= BAR_ROOM and self.live if video else width >= BAR_LEAST)
         words = tr("&Gjenopprett") if self.in_trash else tr("&Papirkurv")
-        said = words if width >= BAR_ROOM else ""
+        said = words if width >= (VIDEO_ROOM if video else BAR_ROOM) else ""
         if self.b_trash.text() != said:
             self.b_trash.shorten(said)
         self.b_trash.setAccessibleName(words.replace("&", ""))
@@ -1140,6 +1193,10 @@ class Viewer(QWidget):
         self._full_wanted, self._mapped = False, None
         self.saved = self.edits = Edits()
         self._forget()
+        if isinstance(self.video, Screen):
+            self.video.clear()
+            self.video.compare(False)
+            self.video.show_edits(self.edits)
         self._raw_waiting, self._typed = [], None
         self._copying = self._saving = None
         self.caption.clear()
@@ -1167,7 +1224,7 @@ class Viewer(QWidget):
             self.info, items, faces = result
             self.named.emit(self.info.get("originalFileName") or "")
             w, h = original_size(self.info)
-            if w and h:
+            if w and h and a.is_image:
                 self.saved = self.edits = Edits.from_api(items, w, h)
             self.caption.setText((self.info.get("exifInfo") or {}).get("description") or "" if self._typed is None else self._typed)
             self.caption.setModified(self._typed is not None)
@@ -1259,7 +1316,7 @@ class Viewer(QWidget):
             sound = QAudioOutput(self)
             self.volume.use(sound)
             self.player.setAudioOutput(sound)
-            self.player.setVideoOutput(self.video)
+            self.player.setVideoSink(self.video.sink) if isinstance(self.video, Screen) else self.player.setVideoOutput(self.video)
             self.player.durationChanged.connect(self.seek.setMaximum)
             self.player.durationChanged.connect(lambda _v: self._tell_time())
             self.player.positionChanged.connect(lambda v: self.seek.isSliderDown() or self.seek.setValue(v))
@@ -1288,6 +1345,7 @@ class Viewer(QWidget):
         self.canvas.set_image(None)
         self.canvas.message = tr("Kunne ikke spille av videoen: {why}", why=NO_PLAY.get(code, NO_PLAY[QMediaPlayer.Error.FormatError]))
         self.stack.setCurrentWidget(self.canvas)
+        self._refresh()
 
     def _tell_time(self) -> None:
         end = length(self.player.duration())
@@ -1416,10 +1474,15 @@ class Viewer(QWidget):
             w.setVisible(i == n)
         self._tiles_due.start()
 
+    def _picture(self) -> QImage | None:
+        """What the automatic fixes look at, and the small effects are drawn on."""
+        return self.video.still() if self.live else self._base
+
     def _draw_tiles(self) -> None:
-        if self._base is None or not self.tabs[2].isVisible():
+        base = self._picture() if self.tabs[2].isVisible() else None
+        if base is None or base.isNull():
             return
-        small = self._base.scaled(160, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        small = base.scaled(160, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         small = render.toned(small, replace(self.tone, look="", straighten=0))
         for kind, tile in self.looks.items():
             tile.preview = QPixmap.fromImage(prefs.shown(with_effect(small, kind, 100)))
@@ -1436,7 +1499,11 @@ class Viewer(QWidget):
         self.setFocus()                         # Enter and Esc belong to the frame again
 
     def _draw_tone(self) -> None:
-        if self._base is not None:
+        if self.showing_video:
+            if isinstance(self.video, Screen):
+                self.video.set_look(self.tone, prefs.tables())
+                self._tiles_due.start()
+        elif self._base is not None:
             self._present(self._base, keep_zoom=True)
 
     def _set_tone(self, tone: Tone) -> None:
@@ -1464,13 +1531,17 @@ class Viewer(QWidget):
 
     def _auto(self, kind: str) -> None:
         kind = "" if self.tone.auto == kind else kind
-        self._change_tone(self.tone.with_auto(kind, render.small_pixels(self._base)))
+        base = self._picture()
+        if base is not None and not base.isNull():
+            self._change_tone(self.tone.with_auto(kind, render.small_pixels(base)))
 
     def _look(self, kind: str) -> None:
         self._change_tone(replace(self.tone, look="" if self.tone.look == kind else kind, strength=100))
 
     def _carry(self) -> None:
         """Light, colour and effect, but not what belongs to this picture alone."""
+        if self.asset and not self.asset.is_image:
+            return
         tone = replace(self.tone, straighten=0, levels=None)
         if self.info and tone != Tone():
             self.carried.emit(self.info["originalFileName"], tone)
@@ -1637,6 +1708,8 @@ class Viewer(QWidget):
 
     @property
     def unsaved(self) -> bool:
+        if self.asset and not self.asset.is_image:      # only the view was changed
+            return False
         state = self.edits, self.tone
         return state != (self.saved, Tone()) and state not in (self._copying, (self._saving, Tone()))
 
@@ -1660,8 +1733,9 @@ class Viewer(QWidget):
         return bool(self.box.view_data and self.box.view_data.trash)
 
     def _refresh(self) -> None:
-        image = bool(self.asset and self.asset.is_image)
-        self.b_edit.setEnabled(image or self.editing)
+        image, live = bool(self.asset and self.asset.is_image), self.live
+        video = bool(self.asset) and not image
+        self.b_edit.setEnabled(image or live or self.editing)
         cropping = self.canvas.crop is not None
         known = self.info is not None and all(original_size(self.info))
         whole = None
@@ -1675,24 +1749,26 @@ class Viewer(QWidget):
         ready = image and known and self._plain is not None and not self.storing
         bent = dirty or bool(self.tone.straighten)          # not the picture the server knows
         for b in self.tools:
-            b.setEnabled(image and known and not cropping and not self.storing)
+            b.setEnabled((image and known or live) and not cropping and not self.storing)
+        for w in (*self.only_pictures, self.b_carry):
+            w.setVisible(not video)
         self.b_undo.setEnabled(bool(self._undo) and not cropping and not self.storing)
         self.b_redo.setEnabled(bool(self._redo) and not cropping and not self.storing)
         self.b_carry.setEnabled(replace(self.tone, straighten=0, levels=None) != Tone() and not cropping)
         self.b_reset.setEnabled((lit or self.edits != Edits()) and not cropping and not self.storing)
-        copy, only = (lit or dirty) and not cropping, self._only_copy()
+        copy, only = (lit or dirty) and not cropping and not video, self._only_copy()
         self.b_save.setEnabled(copy and self.writable and known and not only and not self.in_trash and not self.storing)
         self.crop_bar.setVisible(cropping)
         self.undo_bar.setVisible(not cropping and (bool(self._undo or self._redo) or lit or self.edits != Edits()))
         self.b_save.setVisible(copy and not only)
         self.b_copy.setVisible(copy)
-        self.b_back.setVisible(not (lit or dirty or cropping) and bool(self.info and self.info.get("kept")))
+        self.b_back.setVisible(not (video or lit or dirty or cropping) and bool(self.info and self.info.get("kept")))
         self.b_back.setEnabled(self.writable and not self.storing)
         self.b_copy.setEnabled(self.writable and known and not self.in_trash and not self.storing)
         self.strength_box.setVisible(bool(self.tone.look))
-        self.b_before.setEnabled(ready and not cropping and (lit or dirty))
+        self.b_before.setEnabled((ready or live) and not cropping and (lit or dirty))
         for w in (*self.autos.values(), *self.looks.values(), *self.sliders.values()):
-            w.setEnabled(ready and not cropping)
+            w.setEnabled((ready or live) and not cropping)
         can_mark = ready and self.writable and known and not (bent or cropping or self.in_trash)
         self.b_person.setEnabled(can_mark)
         self.b_person.setToolTip(LOCKED if not self.writable else tr("Lagre eller angre endringene først") if bent else
@@ -1704,7 +1780,8 @@ class Viewer(QWidget):
         self.refresh_star()
         self.b_trash.set_glyph("reset" if self.in_trash else "trash")
         self.b_trash.setToolTip(trash_tip(self.in_trash, self.local))
-        self.hint.setText(tr("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre.") if (dirty or lit) and not self.writable
+        self.hint.setText(tr("Dette endrer bare hvordan videoen vises nå. Filen blir ikke endret.") if live
+                          else tr("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre.") if (dirty or lit) and not self.writable
                           else only if copy and only
                           else tr("Når du lagrer, tas originalen vare på, så du kan hente den tilbake.") if copy and self.local
                           else tr("Når du lagrer, overtar det nye bildet plassen, og det gamle legges i papirkurven i Immich.") if copy and lit
@@ -1715,7 +1792,6 @@ class Viewer(QWidget):
         self.caption.setReadOnly(not self.writable)
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
         self.b_trash.setEnabled(self.writable and self.asset is not None)
-        video = bool(self.asset and not self.asset.is_image)
         self.b_play.setVisible(video)
         self.seek.setVisible(video)
         self.volume.setVisible(video)
@@ -1759,6 +1835,11 @@ class Viewer(QWidget):
         if remember:
             self._remember()
         self.edits = edits
+        if self.asset and not self.asset.is_image:
+            if isinstance(self.video, Screen):
+                self.video.show_edits(edits)
+                self._tiles_due.start()
+            return self._refresh()
         self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None)))
         self._refresh()
 
@@ -1914,7 +1995,8 @@ class Viewer(QWidget):
             self.step(prefs.step_for(e))
         elif ctrl and e.key() == K.Key_R and self.b_left.isEnabled():
             back = e.modifiers() & Qt.KeyboardModifier.ShiftModifier
-            self._set_editing(True)             # so that the change can be seen, undone and saved
+            if self.asset and self.asset.is_image:
+                self._set_editing(True)         # so that the change can be seen, undone and saved
             self._apply(self.edits.turned(270 if back else 90))
         elif e.key() in (K.Key_Up, K.Key_Down) and self.showing_video:
             self.volume.step(1 if e.key() == K.Key_Up else -1)
