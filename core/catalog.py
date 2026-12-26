@@ -27,7 +27,7 @@ from typing import BinaryIO
 from core.language import many, tr
 from core import colours, config, inscribe, metadata, rename
 from core.faces import KEPT, SCHEMA as FACES, Faces
-from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES
+from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES, cache_key
 from core.shared import Shared
 from core.transfer import free_path, safe_name
 
@@ -561,6 +561,11 @@ class Catalog(Faces):
         rows = self.db.execute("SELECT * FROM files LEFT JOIN marks ON file = id WHERE id IN (SELECT value FROM json_each(?))",
                                (json.dumps(ids),))
         return [self._dto(r) for r in rows]
+
+    def located(self) -> list[tuple[str, float, float, str]]:
+        """Id, place and the name of the thumbnail of all that have a place, the newest first."""
+        return [(r["id"], r["lat"], r["lon"], cache_key(r["id"], _version(r))) for r in
+                self.db.execute("SELECT id, lat, lon, size, mtime FROM files WHERE lat IS NOT NULL AND lon IS NOT NULL AND NOT (lat = 0 AND lon = 0) ORDER BY taken DESC")]
 
     def look_again(self) -> None:
         """Pictures nobody could draw the last time. Windows may have learned it since."""

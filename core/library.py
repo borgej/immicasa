@@ -14,6 +14,7 @@ from functools import wraps
 from core import language
 from core.language import decimal, many, tr
 from core import colours, config
+from core.api import ImmichError
 
 MONTHS = [tr("januar"), tr("februar"), tr("mars"), tr("april"), tr("mai"), tr("juni"), tr("juli"), tr("august"), tr("september"),
           tr("oktober"), tr("november"), tr("desember")]
@@ -34,7 +35,11 @@ class Asset:
     @property
     def cache_key(self) -> str:
         """Changes when the picture changes (an edit gives a new thumbhash)."""
-        return self.id + "-" + hashlib.sha1((self.thumbhash or "").encode()).hexdigest()[:8]
+        return cache_key(self.id, self.thumbhash)
+
+
+def cache_key(ident: str, thumbhash: str | None) -> str:
+    return ident + "-" + hashlib.sha1((thumbhash or "").encode()).hexdigest()[:8]
 
 
 @dataclass(slots=True)
@@ -79,6 +84,29 @@ def month_title(bucket: str) -> str:
         return SIZES[int(what)][1] if kind == SIZE else what
     year, month = bucket[:4], int(bucket[5:7])
     return f"{MONTHS[month - 1].capitalize()} {year}"
+
+
+def chosen_view(client, title: str, ids: list[str], known: dict[str, Asset] | None = None) -> View:
+    """These pictures, the newest first. known: what has been read from Immich already, and is added to here."""
+    if client.is_local:
+        assets = [asset_from_dto(d) for d in client.some(ids)]
+    else:
+        known = {} if known is None else known
+        if sum(i not in known for i in ids) > config.MAP_ASK:
+            known.update({a.id: a for some in load_all(timeline_view(client, title)) for a in some})
+
+        def one(ident: str) -> Asset | None:
+            try:
+                return asset_from_dto(client.asset(ident))
+            except ImmichError:                 # deleted since the map was opened
+                return None
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:         # also those that lie in a stack, which the timeline leaves out
+            known.update({a.id: a for a in pool.map(one, [i for i in ids if i not in known]) if a})
+        assets = [known[i] for i in ids if i in known]
+    months: dict[str, list[Asset]] = {}
+    for a in sorted(assets, key=lambda a: a.taken, reverse=True):
+        months.setdefault(a.taken[:7] + "-01", []).append(a)
+    return View(title, [Section(month_title(m), len(found), m, found) for m, found in months.items()])
 
 
 def assets_from_bucket(d: dict) -> list[Asset]:

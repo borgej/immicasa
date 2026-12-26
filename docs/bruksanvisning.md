@@ -119,6 +119,18 @@ Du velger selv hvordan endringene lagres:
 
 Sletter du et redigert bilde på PC-en, legges originalen også i papirkurven.
 
+## Kart
+
+Velg **Kart** i listen til venstre for å se bildene der de er tatt. Bilder nær hverandre vises som ett, med antallet i hjørnet.
+
+- Dra for å flytte kartet, og bruk hjulet, dobbeltklikk eller pluss og minus for å gå nærmere og lenger unna. Piltastene flytter også.
+- Klikk på et bilde for å se alle som er tatt der, eller trykk **Vis bildene her** for alle på den delen av kartet du ser.
+- Søk etter et sted og trykk Enter for å gå dit.
+- Klikk på stedet i «Om bildet» og velg **Vis på kartet her** for å se hvor ett bilde er tatt.
+
+Kartet kommer fra OpenStreetMap og hentes først når du åpner det. De ser hvilket område du ser på, som ofte
+er der bildene er tatt, og hva du søker etter. Bildene selv og opplysninger om dem sendes aldri. Kartbitene lagres på PC-en, så steder du har sett før, vises også uten nett.
+
 ## Kollasj
 
 Velg to til hundre bilder og trykk **Kollasj** nederst, eller høyreklikk. Oppsettene er mosaikk, ett stort bilde med de

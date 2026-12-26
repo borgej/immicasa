@@ -1,0 +1,223 @@
+"""The map. No test asks the real servers: the pieces come from a transport that answers here."""
+
+import os
+import time
+
+import httpx
+import pytest
+from PySide6.QtCore import QBuffer, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
+
+from core import config
+from core.atlas import Atlas
+from core.places import to_world
+from test_ui import app  # noqa: F401
+from test_ui_local import open_local, win  # noqa: F401
+
+
+def piece() -> bytes:
+    image = QImage(256, 256, QImage.Format.Format_RGB32)
+    image.fill(QColor("#e8e0d0"))
+    b = QBuffer()
+    b.open(QBuffer.OpenModeFlag.WriteOnly)
+    image.save(b, "PNG")
+    return bytes(b.data())
+
+
+class World:
+    def __init__(self):
+        self.asked, self.status = [], 200
+        self.png = piece()
+
+    def __call__(self, request):
+        self.asked.append(request)
+        if request.url.path == "/search":
+            return httpx.Response(200, json=[{"display_name": "Tromsø, Norge", "lat": "69.65", "lon": "18.96", "boundingbox": ["69.6", "69.7", "18.8", "19.1"]}])
+        return httpx.Response(self.status, content=self.png)
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World()
+    w.atlas = Atlas(tmp_path / "map", transport=httpx.MockTransport(w))
+    yield w
+    w.atlas.close()
+
+
+def test_a_piece_is_kept_for_a_week_and_an_old_one_is_better_than_none(world):
+    a = world.atlas
+    assert a.tile(3, 1, 2) == world.png == a.tile(3, 1, 2) and len(world.asked) == 1
+    assert world.asked[0].headers["User-Agent"].startswith("ImmiCasa/") and "3/1/2" in str(world.asked[0].url)
+    path = a.folder / "3" / "1" / "2.png"
+    os.utime(path, (time.time() - 8 * 86400,) * 2)
+    world.status = 304
+    assert a.tile(3, 1, 2) == world.png and "If-Modified-Since" in world.asked[1].headers
+    assert a.tile(3, 1, 2) and len(world.asked) == 2                # it is as good as new
+    os.utime(path, (time.time() - 8 * 86400,) * 2)
+    world.status = 500
+    assert a.tile(3, 1, 2) == world.png
+    with pytest.raises(httpx.HTTPError):
+        a.tile(3, 1, 3)
+    os.utime(path, (time.time() - 61 * 86400,) * 2)
+    a.tidy()
+    assert not path.exists()
+
+
+def test_the_same_search_is_asked_once(world):
+    assert world.atlas.search("Tromsø", "no")[0].name == world.atlas.search(" tromsø ", "no")[0].name == "Tromsø, Norge"
+    assert len(world.asked) == 1
+
+
+@pytest.fixture
+def mapped(win, world):  # noqa: F811
+    open_local(win)
+    ids = [r[0] for r in win.client.db.execute("SELECT id FROM files ORDER BY taken DESC")]
+    with win.client.write() as db:
+        for n, i in enumerate(ids[:3]):
+            db.execute("UPDATE files SET lat = ?, lon = ? WHERE id = ?", (*((69.65, 18.96), (69.651, 18.961), (59.9, 10.7))[n], i))
+    win.map.pieces.atlas = win.map.atlas = world.atlas
+    win._show_map()
+    win.until(lambda: win.map.wall.points)
+    return win, ids
+
+
+def test_the_pictures_are_on_the_map_and_open_from_it(mapped):
+    win, ids = mapped                           # noqa: F811
+    wall = win.map.wall
+    assert sorted(len(g.ids) for g in wall.groups) == [1, 2] and wall.seen() == ids[:3] and win.map.b_here.isEnabled()
+    two = wall.groups[-1]
+    wall.viewport().grab()
+    win.until(lambda: wall.pieces._memory)
+    QTest.mouseClick(wall.viewport(), Qt.MouseButton.LeftButton, pos=wall._box(two).center().toPoint())
+    win.until(lambda: win.middle.currentWidget() is win.library and win.box.loaded_assets())
+    assert [a.id for a in win.box.loaded_assets()] == ids[:2]
+    zoom, x = wall.zoom, wall.x
+    win.b_back.click()
+    assert win.middle.currentWidget() is win.map and (wall.zoom, wall.x) == (zoom, x)
+
+
+def test_dragging_zooming_and_keys(mapped):
+    win, _ids = mapped                          # noqa: F811
+    wall, opened = win.map.wall, []
+    wall.opened.connect(opened.append)
+    at = QPointF(100, 300)
+    world_at = lambda: (wall.x + (at.x() - wall.middle().x()) / wall.size_now, wall.y + (at.y() - wall.middle().y()) / wall.size_now)
+    was = world_at()
+    wall.nearer(2, at)
+    assert world_at() == pytest.approx(was)
+    start = wall.spot(*to_world(59.9, 10.7))
+    v = wall.viewport()
+    QTest.mousePress(v, Qt.MouseButton.LeftButton, pos=QPoint(300, 300))
+    wall.move_by(0, 0)
+    wall.move_by(50, 0)
+    assert wall.spot(*to_world(59.9, 10.7)).x() == pytest.approx(start.x() - 50)
+    QTest.keyClick(wall, Qt.Key.Key_Plus)
+    QTest.keyClick(wall, Qt.Key.Key_Left)
+    for _ in range(30):
+        wall.nearer(1)
+    assert wall.zoom == config.MAP_MOST and not win.map.b_in.isEnabled() or win.until(lambda: not win.map.b_in.isEnabled()) is None
+    assert not opened
+
+
+def test_a_search_goes_there_and_a_place_beside_a_picture_too(mapped, world):
+    win, _ids = mapped                          # noqa: F811
+    m = win.map
+    m.search.setText("Tromsø")
+    m._search()
+    win.until(lambda: m.wall.zoom > 8)
+    assert (m.wall.x, m.wall.y) == pytest.approx(to_world(69.65, 18.95), abs=1e-3)
+    win._show_people()
+    win._follow(("map", (59.9, 10.7), ""))
+    assert win.middle.currentWidget() is m and (m.wall.x, m.wall.y) == pytest.approx(to_world(59.9, 10.7))
+
+
+def test_without_a_net_it_says_so(mapped, world):
+    win, _ids = mapped                          # noqa: F811
+    world.status = 503
+    win.map.wall.nearer(3)
+    win.map.wall.viewport().grab()
+    win.until(lambda: win.map.pieces.failing and "nett" in win.map.status.text())
+
+
+def test_what_is_not_a_piece_of_map_is_not_kept(world):
+    good, world.png = world.png, b"<html>log in to the hotel</html>"
+    with pytest.raises(httpx.HTTPError):
+        world.atlas.tile(3, 1, 2)
+    path = world.atlas.folder / "3" / "1" / "2.png"
+    assert not path.exists()
+    world.png = good
+    world.atlas.tile(3, 1, 2)
+    path.write_bytes(good[:40])                                     # damaged on the disk
+    assert world.atlas.tile(3, 1, 2) == good == path.read_bytes()
+
+
+def test_the_map_asks_again_by_itself(mapped, world, monkeypatch):
+    win, _ids = mapped                          # noqa: F811
+    pieces = win.map.pieces
+    monkeypatch.setattr(config, "MAP_RETRY", .2)
+    pieces._again.setInterval(250)
+    world.status = 503
+    win.map.wall.nearer(3)
+    win.map.wall.viewport().grab()
+    win.until(lambda: pieces.failing)
+    world.status = 200
+    pieces.changed.connect(win.map.wall.viewport().grab)            # the window of a test is not drawn by itself
+    win.until(lambda: not pieces.failing and pieces._memory)
+
+
+def test_back_from_the_place_of_a_picture(mapped):
+    win, ids = mapped                           # noqa: F811
+    m = win.map
+    win._open_all()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)
+    win._follow(("map", (59.9, 10.7), ""))
+    assert not m.b_back.isHidden()
+    m.opened.emit(ids[:1])
+    win.until(lambda: win.middle.currentWidget() is win.library and len(win.box.loaded_assets()) == 1)
+    win.go_back()
+    assert win.middle.currentWidget() is m and not m.b_back.isHidden()
+    win.go_back()
+    assert win.middle.currentWidget() is win.library and len(win.box.loaded_assets()) == 4
+    win._show_map()
+    assert m.b_back.isHidden()
+
+
+def test_many_places_are_quick(mapped):
+    import random
+    win, _ids = mapped                          # noqa: F811
+    wall, r = win.map.wall, random.Random(1)
+    points = [(str(n), r.random(), r.uniform(.2, .8)) for n in range(50_000)]
+    wall.show_points(points, {i: "map-" + i for i, _x, _y in points})
+    wall.x, wall.y, wall.zoom = .999, .5, 12
+    wall._group()
+    began = time.perf_counter()
+    for _ in range(20):
+        wall.group_at(QPointF(300, 300))
+        near = wall.seen()
+    assert time.perf_counter() - began < .2
+    top, bottom = wall._pads
+    room = wall.viewport().rect().adjusted(0, top, 0, -bottom)
+    assert near == [i for i, x, y in points if room.contains(wall.spot(x, y).toPoint())]
+
+
+def test_a_large_group_in_immich_is_read_once():
+    from core.api import ImmichError
+    from core.library import chosen_view
+
+    class Server:
+        is_local, asked = False, []
+
+        def buckets(self, **_f):
+            self.asked.append("all")
+            return []
+
+        def asset(self, i):
+            self.asked.append(i)
+            if i == "3":
+                raise ImmichError("gone")
+            return {"id": i, "localDateTime": "2025-05-01T10:00:00", "type": "IMAGE", "isFavorite": False, "ownerId": "me"}
+    c, known, ids = Server(), {}, [str(n) for n in range(80)]
+    assert chosen_view(c, "x", ids, known).total == 79 and c.asked.count("all") == 1
+    c.asked.clear()
+    assert chosen_view(c, "x", ids, known).total == 79 and c.asked == ["3"]

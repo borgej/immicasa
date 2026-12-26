@@ -25,6 +25,10 @@ def use(choice: str) -> None:
         _words = {}
 
 
+def current() -> str:
+    return "en" if english else "no"
+
+
 def _windows() -> int:
     return ctypes.windll.kernel32.GetUserDefaultUILanguage()
 

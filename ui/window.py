@@ -22,12 +22,13 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
 from shiboken6 import isValid
 
 from core.language import many, tr, number
+from core.atlas import Atlas
 from core import alike, colours, config, credentials, parts, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
-from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
+from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
 from core.people import together, find, in_order
 from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
@@ -39,6 +40,7 @@ from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
+from ui.map import MapPage
 from ui import batch, collage, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
@@ -522,6 +524,12 @@ class Window(QMainWindow):
         self.duplicates.trashed.connect(self._duplicates_gone)
         self.duplicates.settled.connect(lambda: self.reload(tree_only=True))
         self.middle.addWidget(self.duplicates)
+        self.atlas = Atlas(settings.data_dir() / "map", self.conf["map_tiles"], self.conf["map_search"])
+        self.map = MapPage(self.thumbs, self.tasks, self.atlas)
+        self.map.notice.connect(self.toast)
+        self.map.opened.connect(self._open_places)
+        self.middle.addWidget(self.map)
+        self._mapped: tuple = None, 0, {}       # what has been read about the pictures on it
         self.side_glass = Glass(None, lambda _area: self._glow)
         self._glow = None                       # the colours of the pictures that are showing
         inside = QVBoxLayout(self.side_glass)
@@ -690,6 +698,19 @@ class Window(QMainWindow):
         self.middle.setCurrentWidget(self.duplicates)
         self.duplicates.open()
 
+    def _show_map(self, at: tuple[float, float] | None = None, leave=None) -> None:
+        self._turn_page()
+        self.box.clear_selection()
+        self.middle.setCurrentWidget(self.map)
+        self.map.open(at, leave)
+
+    def _open_places(self, ids: list[str]) -> None:
+        c, title = self.client, tr("Bilder på kartet")
+        if self._mapped[:2] != (c, self._edition):
+            self._mapped = c, self._edition, {}
+        known = self._mapped[2]
+        self._visit(title, lambda: chosen_view(c, title, ids, known), None)
+
     def _duplicates_gone(self, ids: set[str]) -> None:
         self._something_else()
         self._stale = True
@@ -716,6 +737,11 @@ class Window(QMainWindow):
     def _follow(self, link: tuple) -> None:
         """A date, person, place, camera or tag was clicked beside a picture."""
         kind, value, title = link
+        if kind == "map":
+            go_back = self._way_back(self.viewer.asset)
+            self.pages.setCurrentIndex(0)
+            self._select_source(("map",))
+            return self._show_map(value, go_back)
         if kind in ("alike", "yearly"):
             return self.find_alike(value) if kind == "alike" else self.same_day(value)
         c = self.client
@@ -780,13 +806,15 @@ class Window(QMainWindow):
             if asset:
                 self._reopen(asset, next((month for month, i in place.points.values() if i == asset.id), asset.taken[:7]))
 
+        leave = self.map.leave
+
         def go_back():
             self._pause.stop()
             self.search.setText(words)
             if page is not self.library:
                 self._select_source(spec)
                 self._back = None
-                return self._show_people() if page is self.people else self._show_duplicates()
+                return {self.people: self._show_people, self.map: lambda: self._show_map(leave=leave)}.get(page, self._show_duplicates)()
             outdated = view is None or self._copied or arranged != self._as_shown       # or it had not come yet
             if old and (outdated or edition != self._edition):
                 self._fetch_view(old, title, place=place, shown=reopen, calm=True)
@@ -1608,6 +1636,7 @@ class Window(QMainWindow):
     def _use(self, client) -> None:
         """Show this library."""
         self.client, self._online = client, not client.is_local
+        self.map.set_client(client)
         self._all = self._make = None
         self._back = None
         self._trail.clear()
@@ -1752,6 +1781,7 @@ class Window(QMainWindow):
         named = [p for p in self.viewer.people if p.get("count") != 0]
         self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
         self._faces_changed()
+        add(root, tr("Kart"), ("map",), None, "place", "green")
         if folders:
             self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         node = add(root, tr("Personer"), ("people",), len(named) or None, "people", "pink")
@@ -1814,6 +1844,8 @@ class Window(QMainWindow):
             self._fetch_view(lambda: timeline_view(c, now(), personId=spec[1], **self._as_shown), name)
         elif kind == "duplicates":
             self._show_duplicates()
+        elif kind == "map":
+            self._show_map()
         elif kind == "jump":
             self._open_all(spec[1])
         elif kind == "today":                   # the date is looked up each time: the window may be open past midnight
@@ -2862,6 +2894,8 @@ class Window(QMainWindow):
             self.viewer.go_back()
         elif self._back and self.middle.currentWidget() is self.library:
             self._back()
+        elif self.map.leave and self.middle.currentWidget() is self.map:
+            self.map.leave()
         elif self._trail:
             self._trail.pop()()
 
@@ -2889,7 +2923,7 @@ class Window(QMainWindow):
             self.tray_bar.raise_()
         self.left.setContentsMargins(0, 0, 0, taken)
         self.beside.setContentsMargins(0, 0, 0, taken)
-        for over in (self.over, self.people.over, self.duplicates.over):
+        for over in (self.over, self.people.over, self.duplicates.over, self.map.over):
             if over.rest != taken:
                 over.rest = taken
                 over.arrange()
@@ -3024,5 +3058,7 @@ class Window(QMainWindow):
             if self.relay:
                 self.relay.close()
             self.thumbs.stop()
+            self.map.pieces.stop()
+            self.atlas.close()
         finally:
             e.accept()                          # or the app would run on where nobody sees it

@@ -201,6 +201,7 @@ class Facts(QWidget):
         for name, address in map_pages(*at):
             mark(menu.addAction(name, lambda to=address: QDesktopServices.openUrl(QUrl(to))), "globe")
         menu.addSeparator()
+        mark(menu.addAction(tr("&Vis på kartet her"), lambda: self.linked.emit(("map", at, ""))), "place")
         mark(menu.addAction(tr("&Kopier koordinatene"),
                             lambda: QGuiApplication.clipboard().setText("{:.6f}, {:.6f}".format(*at))), "duplicates")
         button = self.findChild(QPushButton, "maps")

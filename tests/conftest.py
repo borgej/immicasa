@@ -20,3 +20,10 @@ def no_real_keys(monkeypatch):
     monkeypatch.setattr(credentials, "save_key", kept.__setitem__)
     monkeypatch.setattr(credentials, "load_key", kept.get)
     monkeypatch.setattr(credentials, "delete_key", lambda server: kept.pop(server, None))
+
+
+@pytest.fixture(autouse=True)
+def no_real_maps(monkeypatch):
+    from core import config
+    monkeypatch.setattr(config, "MAP_TILES", "http://127.0.0.1:9/{z}/{x}/{y}.png")
+    monkeypatch.setattr(config, "MAP_SEARCH", "http://127.0.0.1:9/search")

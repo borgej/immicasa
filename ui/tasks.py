@@ -161,7 +161,8 @@ class Thumbnails(QObject):
     def fetch(self, client, key: str, kind: str, ident: str) -> QImage:
         """From the disk, or from the client. Any thread may ask."""
         path = self._dir / key[:2] / key
-        by_hand = kind == "person" and client.is_local      # another picture may show them better tomorrow
+        by_hand = kind == "person" and client.is_local or kind == "map"    # another picture may show them better tomorrow, and
+        # Immich does not say when a picture on the map was changed
         if path.exists() and not by_hand:
             image = in_file(str(path))
             if not image.isNull():

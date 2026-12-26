@@ -140,6 +140,10 @@ class ImmichClient:
     def faces(self, asset_id: str) -> list[dict]: return self._get("/faces", id=asset_id)
     def edits(self, asset_id: str) -> list[dict]: return self._get(f"/assets/{asset_id}/edits")["edits"]
     def markers(self) -> list[dict]: return self._get("/map/markers")
+    def located(self) -> list[tuple[str, float, float, str]]:
+        """Id, place and a name for the thumbnail. Immich does not say when they changed, or when they were taken."""
+        return [(m["id"], m["lat"], m["lon"], "map-" + m["id"]) for m in self.markers() if m["lat"] or m["lon"]]
+
     def buckets(self, **filters: Any) -> list[dict]: return self._get("/timeline/buckets", **filters)
 
     def bucket(self, time_bucket: str, **filters: Any) -> dict:

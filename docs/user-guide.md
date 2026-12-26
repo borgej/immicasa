@@ -119,6 +119,19 @@ You choose how the changes are saved:
 
 If you delete an edited picture on the PC, the original goes to the recycle bin too.
 
+## Map
+
+Choose **Map** in the list on the left to see the pictures where they were taken. Pictures near each other are shown as one, with
+the number in the corner.
+
+- Drag to move the map, and use the wheel, a double-click or plus and minus to go nearer and further away. The arrow keys move it too.
+- Click a picture to see all that were taken there, or press **Show the pictures here** for all on the part of the map you see.
+- Search for a place and press Enter to go there.
+- Click the place in “About the picture” and choose **Show on the map here** to see where one picture was taken.
+
+The map comes from OpenStreetMap and is not fetched until you open it. They see which area you look at, which is
+often where the pictures were taken, and what you search for. The pictures themselves and facts about them are never sent. The pieces of map are kept on the PC, so places you have seen before are shown offline too.
+
 ## Collage
 
 Choose two to a hundred pictures and press **Collage** at the bottom, or right-click. The layouts are mosaic, one large picture
