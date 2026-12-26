@@ -1,0 +1,177 @@
+"""Background work: one-off calls, and the thumbnail pipeline."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
+from PySide6.QtGui import QImage, QPixmap
+
+from core import config
+from ui import prefs
+
+
+class Tasks(QObject):
+    """run(fn, done, failed): fn on a worker thread, the callbacks on the GUI thread.
+    quiet: nobody is waiting for it, or it shows how far it has come in its own way."""
+    busy = Signal(bool)                         # someone is waiting
+    _finished = Signal(object, object, bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(4)
+        self.pool.setExpiryTimeout(-1)          # each thread keeps its connection to the library on the PC
+        self._finished.connect(self._deliver)
+        self._awaited = 0
+
+    def run(self, fn, done=None, failed=None, quiet: bool = False) -> None:
+        if not quiet:
+            self._awaited += 1
+            if self._awaited == 1:
+                self.busy.emit(True)
+
+        def work():
+            try:
+                cb, value = done, fn()
+            except Exception as exc:        # reported to the user by `failed`
+                cb, value = failed, exc
+            try:
+                self._finished.emit(cb, value, quiet)
+            except RuntimeError:            # the window closed meanwhile
+                pass
+        self.pool.start(work)       # not QRunnable.create: its wrappers corrupt later Qt objects
+
+    @Slot(object, object, bool)
+    def _deliver(self, cb, value, quiet):
+        try:
+            if cb:
+                cb(value)                       # may well start the next job
+        finally:
+            if not quiet:
+                self._awaited -= 1
+                if not self._awaited:
+                    self.busy.emit(False)
+
+
+class Thumbnails(QObject):
+    """Memory cache -> disk cache -> server. Only what is on screen is fetched:
+    each repaint replaces the queue, so fast scrolling never builds a backlog."""
+    ready = Signal(str)
+    _loaded = Signal(str, QImage)
+
+    def __init__(self, cache_dir: Path, parent=None):
+        super().__init__(parent)
+        self._dir = cache_dir
+        self._client = None
+        self._memory: OrderedDict[str, QPixmap] = OrderedDict()
+        self._queue: OrderedDict[str, tuple[str, str]] = OrderedDict()
+        self._extra: OrderedDict[str, tuple[str, str]] = OrderedDict()      # tray and faces, after the grid
+        self._busy: set[str] = set()
+        self._failed: dict[str, float] = {}                                 # key -> when to try again
+        self._cond = threading.Condition()
+        self._stop = False
+        self._loaded.connect(self._store)
+        self._threads = [threading.Thread(target=self._work, daemon=True) for _ in range(config.THUMB_WORKERS)]
+        for t in self._threads:
+            t.start()
+
+    def set_client(self, client) -> None:
+        with self._cond:
+            self._client = client
+            self._queue.clear()
+            self._extra.clear()
+            self._failed.clear()
+        self._memory.clear()
+
+    def get(self, key: str) -> QPixmap | None:
+        pm = self._memory.get(key)
+        if pm is not None:
+            self._memory.move_to_end(key)
+        return pm
+
+    def want(self, items: list[tuple[str, str, str]], replace: bool = True) -> None:
+        """items: (cache key, kind 'asset'|'person', id). replace=False adds to a second, slower queue."""
+        now = time.monotonic()
+        for key, *_ in reversed(items):         # those that are here already must not make room for the new ones
+            self.get(key)
+        with self._cond:
+            queue = self._queue if replace else self._extra
+            if replace:
+                queue.clear()
+            for key, kind, ident in items:
+                if key not in self._memory and key not in self._busy and self._failed.get(key, 0) <= now:
+                    queue[key] = (kind, ident)
+            self._cond.notify_all()
+
+    def redraw(self) -> None:
+        """The display gamma changed. Whoever shows pictures asks for them again."""
+        self._memory.clear()
+
+    def forget_failures(self) -> None:
+        with self._cond:
+            self._failed.clear()
+
+    def stop(self) -> None:
+        with self._cond:
+            self._stop = True
+            self._cond.notify_all()
+        for t in self._threads:
+            t.join(0.3)
+
+    def _work(self) -> None:
+        while True:
+            with self._cond:
+                while not self._stop and (not (self._queue or self._extra) or self._client is None):
+                    self._cond.wait()
+                if self._stop:
+                    return
+                key, (kind, ident) = (self._queue or self._extra).popitem(last=False)
+                self._busy.add(key)
+                client = self._client
+            image, retry = QImage(), float("inf")       # unreadable data stays an empty tile
+            try:
+                image = self.fetch(client, key, kind, ident)
+            except Exception:                           # server or network: worth another try
+                retry = time.monotonic() + config.THUMB_RETRY_S
+            with self._cond:
+                self._busy.discard(key)
+                if image.isNull():
+                    self._failed[key] = retry
+            if not image.isNull():
+                try:
+                    self._loaded.emit(key, image)
+                except RuntimeError:
+                    return
+
+    def fetch(self, client, key: str, kind: str, ident: str) -> QImage:
+        """From the disk, or from the client. Any thread may ask."""
+        path = self._dir / key[:2] / key
+        if path.exists():
+            image = QImage.fromData(path.read_bytes())
+            if not image.isNull():
+                return image
+        data = client.person_thumbnail(ident) if kind == "person" else client.thumbnail(ident)
+        image = QImage.fromData(data)
+        if not image.isNull():
+            tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_bytes(data)
+                os.replace(tmp, path)
+            except OSError:                     # a full disk, or somebody else is saving the same one: it can be shown anyway
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+        return image
+
+    @Slot(str, QImage)
+    def _store(self, key: str, image: QImage) -> None:
+        self._memory[key] = QPixmap.fromImage(prefs.shown(image))
+        while len(self._memory) > config.THUMBS_IN_MEMORY:
+            self._memory.popitem(last=False)
+        self.ready.emit(key)

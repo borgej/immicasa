@@ -1,0 +1,69 @@
+"""How pictures are shown and browsed, as chosen in the settings. Never touches a file or the server."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QKeyCombination, Qt
+from PySide6.QtGui import QImage, QKeySequence
+
+from core import config
+from ui.effects import mapped
+
+AREA_BUTTONS = {"middle": Qt.MouseButton.MiddleButton, "right": Qt.MouseButton.RightButton, "off": None}
+
+FITS = ("whole", "own", "actual", "width", "height", "fill")
+
+gamma = 1.0
+next_key = previous_key = ""
+area = "middle"                                 # the button that drags a frame to zoom to
+wheel = "step"                                  # or "zoom"
+autoplay, loop, second_screen = True, False, False
+keep_zoom = False                               # also when going to the next picture
+fit = "whole"                                   # how large a picture is when it is opened; see FITS
+_tables: tuple[bytes, bytes, bytes] | None = None
+
+
+def use(conf: dict) -> None:
+    global next_key, previous_key, area, wheel, fit, keep_zoom, autoplay, loop, second_screen
+    next_key, previous_key = conf["key_next"], conf["key_previous"]
+    area = conf["zoom_area"] if conf["zoom_area"] in AREA_BUTTONS else "middle"
+    wheel = "zoom" if conf["wheel"] == "zoom" else "step"
+    fit = conf["fit"] if conf["fit"] in FITS else "whole"
+    keep_zoom, autoplay, loop, second_screen = (bool(conf[k]) for k in ("keep_zoom", "autoplay", "loop", "second_screen"))
+    set_gamma(conf["gamma"])
+
+
+def set_gamma(value: float) -> None:
+    global gamma, _tables
+    least, most = config.GAMMA_SHOWN
+    gamma = min(most, max(least, float(value)))
+    curve = bytes(round(255 * (v / 255) ** (1 / gamma)) for v in range(256))
+    _tables = None if gamma == 1.0 else (curve,) * 3
+
+
+def tables():
+    """What `shown` does right now, for a thread that must not see it change. None: nothing."""
+    return _tables
+
+
+def shown_with(image: QImage | None, curves) -> QImage | None:
+    if curves is None or image is None or image.isNull():
+        return image
+    out = mapped(image, curves)
+    out.setColorSpace(image.colorSpace())
+    return out
+
+
+def shown(image: QImage | None) -> QImage | None:
+    """The picture as it should look on this screen."""
+    return shown_with(image, _tables)
+
+
+def step_for(event) -> int:
+    """1 for the next picture, -1 for the previous one, 0 for any other key."""
+    key, mods = event.key(), event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+    if not mods and key in (Qt.Key.Key_Right, Qt.Key.Key_PageDown):
+        return 1
+    if not mods and key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp):
+        return -1
+    pressed = QKeySequence(QKeyCombination(mods, Qt.Key(key))).toString(QKeySequence.SequenceFormat.PortableText)
+    return 0 if not pressed else 1 if pressed == next_key else -1 if pressed == previous_key else 0

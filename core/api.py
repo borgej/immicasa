@@ -1,0 +1,291 @@
+"""Immich 4.x REST client. Qt-free and safe to share between threads.
+
+Every request goes through `ImmichClient.request`, which enforces read-only
+mode: anything that is not a known read is refused before it reaches the network.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from core import config
+
+# Immich uses POST for searches because the query is a JSON body. They change nothing.
+READ_ONLY_POSTS = frozenset({"/search/metadata", "/search/smart", "/search/statistics"})
+
+
+class ImmichError(Exception):
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class ReadOnlyError(ImmichError):
+    pass
+
+
+class NoAnswer(ImmichError):
+    """The server is not there, or too slow."""
+
+
+def _unreachable(exc: httpx.HTTPError) -> ImmichError:
+    return NoAnswer("Serveren brukte for lang tid på å svare." if isinstance(exc, httpx.TimeoutException) else
+                    "Får ikke kontakt med serveren.")
+
+
+def _refused(status: int, detail: str = "") -> ImmichError:
+    """detail: what Immich itself says, in English."""
+    text = {401: "Serveren godtar ikke API-nøkkelen", 403: "API-nøkkelen har ikke lov til dette"}.get(
+        status, "Serveren sa nei" if status < 500 else "Det skjedde en feil på serveren")
+    return ImmichError(f"{text} ({detail or f'HTTP {status}'}).", status)
+
+
+def _json(r: httpx.Response) -> Any:
+    try:
+        return r.json()
+    except ValueError as exc:                   # a web page, from a router or from a login in front of the server
+        raise ImmichError("Adressen svarer, men det er ikke Immich.") from exc
+
+
+def is_key(text: str) -> bool:
+    """Whether it can be sent at all. A shortened copy often has a character that cannot."""
+    return bool(text) and text.isascii() and text.isprintable() and " " not in text
+
+
+def normalize_server(url: str) -> str:
+    """'http://host:8283/photos' (as copied from the browser) -> 'http://host:8283'."""
+    url = url.strip()
+    if "://" not in url:
+        url = "http://" + url
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError
+        server = urlunsplit((parts.scheme, parts.netloc, "", "", ""))
+        httpx.URL(server).host.encode("idna")   # stricter, also about the port and letters other than a to z
+    except (ValueError, httpx.InvalidURL):      # UnicodeError is a ValueError too
+        raise ValueError("Adressen til serveren er ikke gyldig.") from None
+    return server
+
+
+def is_read(method: str, path: str) -> bool:
+    method = method.upper()
+    return method == "GET" or (method == "POST" and path in READ_ONLY_POSTS)
+
+
+class ImmichClient:
+    is_local = False
+
+    def __init__(self, server: str, api_key: str, read_only: bool = True,
+                 transport: httpx.BaseTransport | None = None):
+        self.server = normalize_server(server)
+        self.read_only = read_only
+        # Redirects stay off: following one could hand the API key to another host.
+        self._http = httpx.Client(
+            base_url=self.server + "/api", headers={"x-api-key": api_key}, follow_redirects=False,
+            timeout=httpx.Timeout(config.READ_TIMEOUT, connect=config.CONNECT_TIMEOUT), transport=transport,
+            limits=httpx.Limits(max_connections=config.MAX_CONNECTIONS))
+
+    def close(self) -> None:
+        self._http.close()
+
+    def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        if self.read_only and not is_read(method, path):
+            raise ReadOnlyError("Skrivebeskyttet: ingenting ble endret.")
+        try:
+            r = self._http.request(method, path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise _unreachable(exc) from exc
+        if not r.is_success:
+            try:
+                detail = r.json().get("message", "")
+            except (ValueError, AttributeError):
+                detail = ""
+            if isinstance(detail, list):
+                detail = "; ".join(map(str, detail))
+            raise _refused(r.status_code, detail)
+        return r
+
+    def _get(self, path: str, **params: Any) -> Any:
+        clean = {k: (str(v).lower() if isinstance(v, bool) else v) for k, v in params.items() if v is not None}
+        return _json(self.request("GET", path, params=clean))
+
+    # ---- reads
+    def me(self) -> dict:
+        me = self._get("/users/me")
+        if not isinstance(me, dict) or "id" not in me:
+            raise ImmichError("Adressen svarer, men det er ikke Immich.")
+        return me
+
+    def version(self) -> dict: return self._get("/server/version")
+    def albums(self) -> list[dict]: return self._get("/albums")
+    def features(self) -> dict: return self._get("/server/features")
+
+    def duplicates(self) -> list[dict]:
+        """A read, but Immich tidies up on the way: a picture left alone in its group loses its duplicate mark."""
+        return self._get("/duplicates")
+
+    def folder_tree(self) -> list[dict]: return []        # only the library on the PC has one
+
+    def tags(self) -> list[dict]: return self._get("/tags")
+    def folders(self) -> list[str]: return self._get("/view/folder/unique-paths")
+    def folder(self, path: str) -> list[dict]: return self._get("/view/folder", path=path)
+    def asset(self, asset_id: str) -> dict: return self._get(f"/assets/{asset_id}")
+    def faces(self, asset_id: str) -> list[dict]: return self._get("/faces", id=asset_id)
+    def edits(self, asset_id: str) -> list[dict]: return self._get(f"/assets/{asset_id}/edits")["edits"]
+    def markers(self) -> list[dict]: return self._get("/map/markers")
+    def buckets(self, **filters: Any) -> list[dict]: return self._get("/timeline/buckets", **filters)
+
+    def bucket(self, time_bucket: str, **filters: Any) -> dict:
+        return self._get("/timeline/bucket", timeBucket=time_bucket, **filters)
+
+    def people(self, hidden: bool = False) -> list[dict]:
+        out: list[dict] = []
+        page = 1
+        while True:
+            data = self._get("/people", page=page, size=500, withHidden=str(hidden).lower())
+            out += data["people"]
+            if not data.get("hasNextPage"):
+                return out
+            page += 1
+
+    def search(self, query: str, smart: bool = True, page: int = 1, size: int = config.SEARCH_PAGE, **filters: Any) -> dict:
+        body = {"page": page, "size": size, **filters}
+        if smart:
+            body["query"] = query
+        elif query:
+            body["originalFileName"] = query
+        found = self.request("POST", "/search/smart" if smart else "/search/metadata", json=body)
+        return _json(found)["assets"]
+
+    def thumbnail(self, asset_id: str, size: str = "thumbnail", edited: bool = True) -> bytes:
+        """The server leaves out the user's edits unless asked for them."""
+        return self.request("GET", f"/assets/{asset_id}/thumbnail",
+                            params={"size": size, "edited": str(edited).lower()}).content
+
+    def original(self, asset_id: str) -> bytes:
+        """The file as it was uploaded, without edits."""
+        return self.request("GET", f"/assets/{asset_id}/original", params={"edited": "false"},
+                            timeout=httpx.Timeout(config.UPLOAD_TIMEOUT, connect=config.CONNECT_TIMEOUT)).content
+
+    def person_count(self, person_id: str) -> int: return self._get(f"/people/{person_id}/statistics")["assets"]
+
+    def media_types(self) -> set[str]:
+        d = self._get("/server/media-types")
+        return {x.lower() for x in d["image"] + d["video"]}
+
+    def edited_suffix(self, asset_id: str) -> str:
+        """File type of the edited version, e.g. '.jpg' for an edited HEIC."""
+        with self._http.stream("GET", f"/assets/{asset_id}/original", params={"edited": "true"}) as r:
+            kind = r.headers.get("content-type", "").split(";")[0]
+        return {"image/jpeg": ".jpg", "image/webp": ".webp", "image/png": ".png"}.get(kind, "")
+
+    def download(self, asset_id: str, path, cancel) -> bool:
+        """Stream the full picture to `path`. False if cancelled."""
+        try:
+            with self._http.stream("GET", f"/assets/{asset_id}/original", params={"edited": "true"}) as r:
+                if not r.is_success:
+                    raise _refused(r.status_code)
+                with open(path, "wb") as out:
+                    for chunk in r.iter_bytes(512 * 1024):
+                        if cancel.is_set():
+                            return False
+                        out.write(chunk)
+            return True
+        except httpx.HTTPError as exc:
+            raise _unreachable(exc) from exc
+
+    def stream_video(self, asset_id: str, headers: dict):
+        return self._http.stream("GET", f"/assets/{asset_id}/video/playback", headers=headers)
+
+    def person_thumbnail(self, person_id: str) -> bytes:
+        return self.request("GET", f"/people/{person_id}/thumbnail").content
+
+    # ---- writes (refused in read-only mode)
+    def update_assets(self, ids: list[str], **changes: Any) -> None:
+        self.request("PATCH", "/assets", json={"ids": ids, **changes})
+
+    def trash_assets(self, ids: list[str]) -> None:
+        self.request("DELETE", "/assets", json={"ids": ids, "force": False})
+
+    def restore_assets(self, ids: list[str]) -> None:
+        self.request("POST", "/trash/restore/assets", json={"ids": ids})
+
+    def resolve_duplicates(self, groups: list[tuple[str, list[str], list[str]]]) -> list[dict]:
+        """groups: (id, keep, trash). With one kept, Immich gives it the albums, star and tags of the others."""
+        return self.request("POST", "/duplicates/resolve", json={"groups": [
+            {"duplicateId": i, "keepAssetIds": keep, "trashAssetIds": trash} for i, keep, trash in groups]}).json()
+
+    def create_album(self, name: str, ids: list[str]) -> dict:
+        return self.request("POST", "/albums", json={"albumName": name, "assetIds": ids}).json()
+
+    def add_to_album(self, album_id: str, ids: list[str]) -> list[dict]:
+        return self.request("PUT", f"/albums/{album_id}/assets", json={"ids": ids}).json()
+
+    def remove_from_album(self, album_id: str, ids: list[str]) -> list[dict]:
+        return self.request("DELETE", f"/albums/{album_id}/assets", json={"ids": ids}).json()
+
+    def set_edits(self, asset_id: str, edits: list[dict]) -> None:
+        if edits:
+            self.request("PUT", f"/assets/{asset_id}/edits", json={"edits": edits})
+        else:
+            self.request("DELETE", f"/assets/{asset_id}/edits")
+
+    def upload_asset(self, name: str, fh, mime: str, created: str, sha1: str, sidecar: bytes | None = None) -> dict:
+        files = {"assetData": (name, fh, mime)}
+        if sidecar:
+            files["sidecarData"] = (name + ".xmp", sidecar, "application/xml")
+        return self.request("POST", "/assets", headers={"x-immich-checksum": sha1},
+                            data={"fileCreatedAt": created, "fileModifiedAt": created, "filename": name},
+                            files=files,
+                            timeout=httpx.Timeout(config.UPLOAD_TIMEOUT, connect=config.CONNECT_TIMEOUT)).json()
+
+    def store_copy(self, info: dict, name: str, data: bytes, mime: str) -> tuple[str, bool]:
+        """An edited copy of the picture `info`. Returns its id, and whether Immich had the same copy already."""
+        new = self.upload_asset(name, io.BytesIO(data), mime, info["fileCreatedAt"], hashlib.sha1(data).hexdigest())
+        return new["id"], new.get("status") == "duplicate"
+
+    def copy_details(self, source: str, target: str) -> None:
+        """Same albums and star. Not shared links: an edited copy is not published by itself."""
+        self.request("PUT", "/assets/copy", json={"sourceId": source, "targetId": target, "albums": True,
+                     "favorite": True, "sharedLinks": False, "stack": False, "sidecar": False})
+
+    def labels_of(self, ids: list[str]) -> dict[str, int]:
+        """The labels on these pictures, and on how many of them each is. One question to the server per picture."""
+        found: dict[str, int] = {}
+        for i in ids:
+            for tag in self.asset(i).get("tags") or []:
+                found[tag["value"]] = found.get(tag["value"], 0) + 1
+        return found
+
+    def change_labels(self, ids: list[str], add: list[str], remove: list[str]) -> None:
+        if add:
+            tags = self.request("PUT", "/tags", json={"tags": add}).json()
+            self.request("PUT", "/tags/assets", json={"tagIds": [t["id"] for t in tags], "assetIds": ids})
+        if remove:
+            for tag in self.tags():
+                if tag["value"] in remove:      # off these pictures; the label itself stays
+                    self.request("DELETE", f"/tags/{tag['id']}/assets", json={"ids": ids})
+
+    def create_person(self, name: str) -> str:
+        return self.request("POST", "/people", json={"name": name}).json()["id"]
+
+    def name_person(self, person_id: str, name: str) -> None:
+        self.request("PATCH", f"/people/{person_id}", json={"name": name})
+
+    def add_face(self, asset_id: str, person_id: str, box: tuple[int, int, int, int], size: tuple[int, int]) -> None:
+        """box: x, y, width, height on the picture as shown (with edits), which is `size` pixels."""
+        x, y, w, h = box
+        self.request("POST", "/faces", json={"assetId": asset_id, "personId": person_id, "x": x, "y": y, "width": w,
+                     "height": h, "imageWidth": size[0], "imageHeight": size[1]})
+
+    def move_face(self, face_id: str, person_id: str) -> None:
+        self.request("PUT", f"/faces/{person_id}", json={"id": face_id})
+
+    def remove_face(self, face_id: str) -> None:
+        self.request("DELETE", f"/faces/{face_id}", json={"force": False})

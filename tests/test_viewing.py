@@ -1,0 +1,471 @@
+"""Going through the pictures: those beside are ready, full screen, animations."""
+
+import struct
+import time
+
+import pytest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+
+import ui.fullscreen as fullscreen
+from test_ui import app  # noqa: F401
+from test_ui_local import open_local, win  # noqa: F401
+from ui import prefs, render
+from version import __version__
+
+
+def viewing(win, pos=(0, 0)):  # noqa: F811
+    open_local(win)
+    win.resize(1200, 800)
+    win.box.go_to(pos)
+    win._open_viewer()
+    win.until(lambda: win.viewer._plain is not None and win.viewer.info)
+    return win.viewer
+
+
+def test_the_next_picture_is_ready(win, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    after = win.box.asset_at(win.box.step(v.pos, 1))
+    win.until(lambda: v.ahead.has(after))
+    v.step(1)
+    assert v.asset is after and v._plain is not None            # at once, without waiting for anything
+    asked = []
+    real = v.client.thumbnail
+    monkeypatch.setattr(v.client, "thumbnail", lambda *a, **k: asked.append(a[0]) or real(*a, **k))
+    v.step(-1)
+    assert v._plain is not None and v.asset.id not in asked     # the last one is kept
+    v.ahead.forget(v.asset.id)
+    assert not v.ahead.has(v.asset)
+    v.leave()
+    assert not v.ahead._kept and not v.ahead._bytes
+
+
+def test_a_picture_under_way_is_not_fetched_twice(win, monkeypatch):  # noqa: F811
+    import threading
+    v = viewing(win)
+    a, gate, asked, got = v.asset, threading.Event(), [], []
+    v.ahead.clear()
+    real = v.client.thumbnail
+    monkeypatch.setattr(v.client, "thumbnail", lambda i, *r, **k: asked.append(i) or gate.wait(5) and real(i, *r, **k))
+    v.ahead.want([a])
+    win.until(lambda: asked)
+    v.ahead.ask(a, got.append, got.append)
+    v.ahead.want([])                                            # someone still waits for it
+    gate.set()
+    win.until(lambda: got)
+    assert len(asked) == 1 and got[0].width() == v._plain.width()
+
+
+def test_what_is_kept_has_a_limit(win, monkeypatch):  # noqa: F811
+    from core import config
+    v = viewing(win)
+    monkeypatch.setattr(config, "AHEAD_BYTES", 1)
+    v.ahead.clear()
+    assets = win.box.loaded_assets()
+    v.ahead.want(assets)
+    win.until(lambda: not v.ahead._under_way)
+    assert len(v.ahead._kept) == 1 and v.ahead._bytes == next(iter(v.ahead._kept.values())).sizeInBytes()
+
+
+@pytest.fixture
+def slow(monkeypatch):
+    monkeypatch.setattr(fullscreen, "still", lambda: True)      # no sliding: at once
+
+
+def test_full_screen_and_what_slides_in(win, slow, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    full = v.full
+    was = win.geometry()
+    QTest.keyClick(v, Qt.Key.Key_F11)
+    full._look.stop()                                           # the test holds the mouse
+    assert win.isFullScreen() and v.canvas.dark
+    win.until(lambda: v.canvas.size() == v.size())
+    assert v.top_bar.isHidden() and v.bottom_bar.isHidden() and v.about.isHidden()
+    middle = QPoint(v.width() // 2, v.height() // 2)
+    full.look(middle)
+    full.look(QPoint(middle.x(), 5))
+    assert not v.top_bar.isHidden() and v.bottom_bar.isHidden() and v.canvas.size() == v.size()
+    full.look(QPoint(middle.x(), v.top_bar.height() - 3))       # on the strip itself it stays
+    assert not v.top_bar.isHidden()
+    full.look(QPoint(middle.x(), v.height() - 5))
+    assert v.top_bar.isHidden() and not v.bottom_bar.isHidden()
+    full.look(QPoint(v.width() - 5, middle.y()))
+    assert not v.about.isHidden() and v.about.geometry().right() == v.width() - 1
+    full.look(middle)
+    assert v.about.isHidden()
+    QTest.keyClick(v, Qt.Key.Key_I)
+    full.look(middle + QPoint(5, 5))
+    assert not v.about.isHidden()
+    monkeypatch.setattr(fullscreen, "FULL_REST_S", -1)
+    full.look(middle + QPoint(5, 5))
+    assert v.canvas.cursor().shape() == Qt.CursorShape.BlankCursor and not v.about.isHidden()
+    QTest.keyClick(v, Qt.Key.Key_Right)
+    assert v.pos != (0, 0)
+    QTest.keyClick(v, Qt.Key.Key_Escape)
+    assert not win.isFullScreen() and not v.canvas.dark and v.isVisible()
+    assert not v.top_bar.isHidden() and not v.bottom_bar.isHidden() and not v.about.isHidden()
+    assert v.canvas.cursor().shape() != Qt.CursorShape.BlankCursor
+    win.until(lambda: win.size() == was.size())
+    assert v.top_bar.geometry().bottom() < v.stack.geometry().top() < v.bottom_bar.geometry().top()
+
+
+def test_ways_out_of_full_screen(win, slow):  # noqa: F811
+    v = viewing(win)
+    QTest.mouseDClick(v.canvas, Qt.MouseButton.LeftButton, pos=QPoint(50, 50))
+    assert win.isFullScreen()
+    QTest.keyClick(v, Qt.Key.Key_E)                             # the tools need room
+    assert not win.isFullScreen() and v.editing
+    v.toggle_full()
+    assert win.isFullScreen() and not v.editing
+    v.leave()
+    assert not win.isFullScreen() and win.pages.currentWidget() is not v and v.top_bar.parent() is v
+    win.full_screen()
+    assert win.isFullScreen() and win.pages.currentWidget() is v
+    win.close()
+    assert not win.isVisible()
+
+
+def gif(frames=3) -> bytes:
+    out = b"GIF89a" + struct.pack("<HHBBB", 1, 1, 0x80, 0, 0) + b"\xff\x00\x00\x00\xff\x00"
+    out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+    for n in range(frames):
+        out += b"\x21\xf9\x04\x00\x02\x00\x00\x00" + b"\x2c" + struct.pack("<HHHHB", 0, 0, 1, 1, 0)
+        out += b"\x02\x02" + (b"\x44" if n % 2 == 0 else b"\x4c") + b"\x01\x00"
+    return out + b"\x3b"
+
+
+def test_an_animation_moves_until_it_is_edited(win):  # noqa: F811
+    assert render.moves(gif()) and not render.moves(gif(1)) and not render.moves(b"\xff\xd8\xff")
+    (win.pictures / "Ferie" / "vink.gif").write_bytes(gif())
+    win._library().set_modes({str(win.pictures): "always"})
+    win.open_source("local")
+    win.until(lambda: len(win.box.loaded_assets()) == 5 and not win.finder.running)
+    pos = next(win.box.find(a.id) for a in win.box.loaded_assets()
+               if win.client.asset(a.id)["originalFileName"] == "vink.gif")
+    win.box.go_to(pos)
+    win._open_viewer()
+    v, seen = win.viewer, set()
+    win.until(lambda: v.canvas.image is not None and (seen.add(v.canvas.image.pixel(0, 0)) or len(seen) > 1) and v.movie)
+    v.toggle_editing()
+    assert v.movie is None
+    now, end = v.canvas.image.pixel(0, 0), time.time() + .1
+    while time.time() < end:
+        win.until(lambda: True)
+        assert v.canvas.image.pixel(0, 0) == now
+    v.toggle_editing()
+
+
+def test_the_video_choices_are_followed(win, monkeypatch):  # noqa: F811
+    from core import settings
+    from ui.settings_dialog import SettingsDialog
+    d = SettingsDialog(win, win.conf)
+    d.autoplay.setChecked(False)
+    d.loop.setChecked(True)
+    for w in (d.autoplay, d.loop, d.keep_zoom):
+        assert w.text().count("&") == 1
+    conf = {**settings.DEFAULTS, **d.values()}
+    was = {k: getattr(prefs, k) for k in ("autoplay", "loop", "second_screen", "keep_zoom", "fit", "wheel", "area")}
+    try:
+        prefs.use(conf)
+        assert (prefs.autoplay, prefs.loop, prefs.second_screen) == (False, True, False)
+    finally:
+        for k, value in was.items():
+            setattr(prefs, k, value)
+    d.deleteLater()
+
+
+def test_the_volume_is_remembered(win):  # noqa: F811
+    from core import settings
+    from PySide6.QtMultimedia import QAudioOutput
+    v, bar = win.viewer, win.viewer.volume
+    out = QAudioOutput(win)
+    bar.use(out)
+    bar.restore(100, False)
+    assert out.volume() == 1.0 and not out.isMuted()
+    bar.slider.setValue(40)
+    assert 0 < out.volume() < .4                                # by ear, not by the number
+    win.until(lambda: settings.load()["volume"] == 40)
+    bar.toggle()
+    assert out.isMuted() and bar.slider.value() == 0 and bar.button.accessibleName().startswith("Slå på")
+    win.until(lambda: settings.load()["muted"])
+    bar.toggle()
+    assert bar.slider.value() == 40 and not out.isMuted()
+    bar.slider.setValue(0)
+    assert out.isMuted()
+    bar.toggle()                                                # from nothing to something that can be heard
+    assert bar.slider.value() == 50
+    v.stack.setCurrentWidget(v.video)
+    QTest.keyClick(v, Qt.Key.Key_Up)
+    QTest.keyClick(v, Qt.Key.Key_Up)
+    QTest.keyClick(v, Qt.Key.Key_Down)
+    assert bar.level == 55
+    QTest.keyClick(v, Qt.Key.Key_M)
+    assert bar.muted
+    v.stack.setCurrentWidget(v.canvas)
+    QTest.keyClick(v, Qt.Key.Key_M)
+    assert bar.muted                                            # there is no sound in a picture
+    bar.restore(400, False)
+    assert bar.level == 100
+
+
+def test_a_video_has_its_own_buttons(win):  # noqa: F811
+    v = viewing(win)
+    assert v.volume.isHidden() and not v.b_in.isHidden() and not v.histogram.isHidden()
+    v.asset = v.asset.__class__(**{**v.asset.__dict__, "is_image": False}) if hasattr(v.asset, "__dict__") else v.asset
+    v.asset.is_image = False
+    v._refresh()
+    assert not v.volume.isHidden() and v.b_in.isHidden() and v.histogram.isHidden()
+    v.asset.is_image = True
+
+
+def test_room_for_the_place_in_a_video(win):  # noqa: F811
+    from ui.viewer import length
+    assert [length(x) for x in (0, 7400, 750_000, 3_723_000)] == ["0:00", "0:07", "12:30", "1:02:03"]
+    v = viewing(win)
+    v.asset.is_image = False
+    v._refresh()
+    win.resize(940, 640)
+    win.until(lambda: v.caption.isHidden() and v.seek.width() >= 120)
+    assert v.about_title.text() == "Om videoen"
+    assert v.bottom_bar.minimumSizeHint().width() <= v.bottom_bar.width() and not v.b_trash.text()
+    v.about.hide()
+    win.resize(1500, 800)
+    win.until(lambda: not v.caption.isHidden())
+    v.asset.is_image = True
+    v._refresh()
+    win.resize(940, 640)
+    win.until(lambda: not v.caption.isHidden())
+
+
+def test_a_chosen_picture_stays_where_it_is(win):  # noqa: F811
+    open_local(win)
+    win.resize(1200, 800)
+    box = win.box
+    asked = []
+    real = box._tiles.get
+    box._tiles.get = lambda pm, size, *rest: asked.append((pm.cacheKey(), size.width(), size.height())) or real(pm, size, *rest)
+    try:
+        a = box.loaded_assets()[0]
+        win.until(lambda: win.thumbs.get(a.cache_key) is not None)
+        mine = lambda: {x for x in asked if x[0] == win.thumbs.get(a.cache_key).cacheKey()}
+        box.viewport().grab()
+        plain, asked[:] = mine(), []
+        box.selected[a.id] = a
+        box.viewport().grab()
+        assert mine() == plain and plain                        # the same size with and without the frame
+    finally:
+        box._tiles.get = real
+
+
+def test_the_strip_stands_over_the_picture(win, slow):  # noqa: F811
+    v = viewing(win)
+
+    def fits():
+        film, picture = v.film, v.stack
+        middle = film.mapTo(v, film.rect().center()).x() - picture.mapTo(v, picture.rect().center()).x()
+        return (abs(middle) <= 1 and (film.width() - 4 + film.GAP) % (film.SIZE + film.GAP) == 0
+                and v.b_edit.geometry().right() == v.top_bar.width() - 13 and v.b_edit.x() >= film.geometry().right())
+    win.until(fits)
+    assert v.b_edit.mapTo(v, QPoint(0, 0)).y() < v.about.mapTo(v, QPoint(0, 0)).y()
+    v.b_about.click()
+    win.until(fits)
+    v.b_about.click()
+    v.toggle_editing()
+    win.until(fits)
+    v.toggle_editing()
+    win.resize(940, 640)
+    win.until(fits)
+
+
+def test_the_name_of_the_file_is_in_the_title(win):  # noqa: F811
+    v = viewing(win)
+    name = v.info["originalFileName"]
+    assert name and win.windowTitle() == f"{name} – ImmiCasa"
+    v.step(1)
+    win.until(lambda: v.info and win.windowTitle() == f"{v.info['originalFileName']} – ImmiCasa" != f"{name} – ImmiCasa")
+    v.leave()
+    win.until(lambda: win.windowTitle() == f"ImmiCasa {__version__}")
+
+
+def test_typing_in_full_screen(win, slow, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    v.toggle_full()
+    v.full._look.stop()
+    middle = QPoint(v.width() // 2, v.height() // 2)
+    v.full.look(middle)
+    v.full.look(QPoint(middle.x(), v.height() - 4))
+    monkeypatch.setattr(win, "focusWidget", lambda: v.caption)
+    v.full.look(middle)
+    assert not v.bottom_bar.isHidden()                          # it stays while someone types there
+    monkeypatch.setattr(win, "focusWidget", lambda: v)
+    v.full.look(middle + QPoint(9, 9))
+    assert v.bottom_bar.isHidden()
+    v.full.look(QPoint(v.width() + 300, 3))                     # the mouse is on the screen beside this one
+    assert v.top_bar.isHidden() and v.about.isHidden()
+    v.leave_full()
+
+
+def test_a_large_window_keeps_its_normal_size(win, slow, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    normal = win.geometry()
+    win.showMaximized()
+    win.until(lambda: win.isMaximized())
+    v.toggle_full()
+    v.leave_full()
+    assert win.isMaximized() and win.normalGeometry().size() == normal.size()
+
+
+def test_facts_about_what_is_chosen(win):  # noqa: F811
+    open_local(win)
+    box, told = win.box, win.count
+    first, second = box.loaded_assets()[:2]
+    box.selected[first.id] = first
+    box._changed()
+    name = win.client.asset(first.id)["originalFileName"]
+    win.until(lambda: told.title == name)
+    assert "kl." in told.detail and told.detail.endswith("B")
+    box.selected[second.id] = second
+    box._changed()
+    win.until(lambda: told.detail.endswith("til sammen"))
+    assert told.title == "2 bilder" and set(win.sizes._known) == {first.id, second.id}
+    win.hold()
+    win.until(lambda: "2 holdt" in told.title)
+
+
+def test_sizes_come_in_pages_when_many_are_chosen(app, monkeypatch):  # noqa: F811
+    from core.api import ImmichError
+    from core.library import Asset
+    import ui.chosen as chosen
+    monkeypatch.setattr(chosen, "CHOSEN_FEW", 3)
+
+    def settle(app, there):
+        end = time.time() + 5
+        while not there():
+            assert time.time() < end, "timed out"
+            app.processEvents()
+            time.sleep(.002)
+    pages, single = [], []
+
+    class Server:
+        is_local = False
+
+        def asset(self, i):
+            single.append(i)
+            if i == "gone":
+                raise ImmichError("no", 404)
+            return {"exifInfo": {"fileSizeInByte": 5}}
+
+        def search(self, _q, _smart, page, _size, **how):
+            pages.append((page, how["takenAfter"][:10], how["takenBefore"][:10]))
+            return {"items": [{"id": f"{page}-{n}", "exifInfo": {"fileSizeInByte": 100}} for n in range(4)],
+                    "nextPage": str(page + 1) if page < 3 else None}
+    make = lambda i, day="2026-05-10": Asset(i, day + "T10:00:00")
+    s = chosen.Sizes()
+    s.set_client(Server())
+    s.want([make(f"{p}-{n}") for p in (1, 2) for n in range(4)])
+    settle(app, lambda: s.total() == (800, 0, 0))
+    assert pages == [(1, "2025-12-30", "2027-01-02"), (2, "2025-12-30", "2027-01-02")] and not single
+    s.want([make("3-0"), make("a")])                            # few: one by one
+    settle(app, lambda: s.total() == (10, 0, 0))
+    s.want([make(f"lost{n}") for n in range(5)])                # they are nowhere
+    settle(app, lambda: s.total() == (0, 0, 5))
+    assert [p[0] for p in pages] == [1, 2, 3]
+    s.want([make("gone"), make("a"), make("b")])                # one that is gone does not take the others with it
+    settle(app, lambda: not s._busy)
+    assert s.total() == (10, 0, 1)
+    pages.clear()
+    s.want([make(f"new{n}") for n in range(4)])                 # uploaded since that year was gone through
+    settle(app, lambda: s.total()[2] == 4)
+    assert not pages
+    s.forget()
+    s.want([make("1-1"), *(make(f"new{n}") for n in range(4))])
+    settle(app, lambda: s.total()[2] == 4)
+    assert [p[0] for p in pages] == [1, 2, 3]
+    pages.clear()
+    single.clear()
+    s.set_client(Server())
+    s.want([make("1-0"), make("1-1"), make("1-2"), make("1-3"), make("old", "2005-01-01")])
+    settle(app, lambda: s.total() == (405, 0, 0))
+    assert len(pages) == 1 and single == ["old"]                # not all the years in between
+
+
+def test_the_picture_stands_still_when_the_tools_come(win):  # noqa: F811
+    v = viewing(win)
+    before = v.stack.mapTo(v, QPoint(0, 0)), v.stack.size()
+    assert v.side.isHidden() and v.between.isHidden() and v.stack.x() == 0
+    v.toggle_editing()
+    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() > 200)
+    assert (v.stack.mapTo(v, QPoint(0, 0)), v.stack.size()) == before
+    assert v.side.x() == v.between.x() == v.about.x() and v.side.geometry().bottom() < v.between.y() < v.about.y()
+    assert v.about.geometry().bottom() >= v.height() - 2        # and the facts have all the rest
+    v._open_tab(2)                                              # a taller tab pushes the facts down
+    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() and v.about.y() == v.side.geometry().bottom() + 9)
+    win.resize(1200, 560)
+    win.until(lambda: v.about.height() >= 160 and v.about.geometry().bottom() < v.height() and v.side.height() >= 200)
+    v.b_about.click()
+    assert v.between.isHidden() and not v.side.isHidden()
+    v.b_about.click()
+    v.toggle_editing()
+    assert v.side.isHidden() and v.between.isHidden() and not v.about.isHidden()
+
+
+def test_the_tools_stay_at_the_top_without_the_facts(win):  # noqa: F811
+    v = viewing(win)
+    v.toggle_editing()
+    top = v.top_bar.height()
+    win.until(lambda: v.side.y() == top)
+    v.b_about.click()
+    win.until(lambda: v.about.isHidden() and v.side.y() == top)
+    v.b_about.click()
+    win.until(lambda: v.about.geometry().bottom() >= v.height() - 2 and v.side.y() == top)
+    v.toggle_editing()
+    v.toggle_full()
+    v.leave_full()
+    v.toggle_editing()
+    win.until(lambda: v.side.y() == top and v.about.geometry().bottom() >= v.height() - 2 and v.about.y() > v.side.geometry().bottom())
+
+
+def test_the_sizes_are_not_asked_for_while_a_picture_is_shown(win, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    asked = []
+    monkeypatch.setattr(win.sizes, "want", lambda items: asked.append([a.id for a in items]))
+    v.step(1)
+    win.until(lambda: v.info and v.info["id"] == v.asset.id)
+    assert not asked
+    v.leave()
+    assert asked and asked[-1] == [a.id for a in win.strip.items]
+
+
+def test_from_many_to_one(app):  # noqa: F811
+    from core.library import Asset
+    from ui.chosen import Chosen, Sizes
+    row, sizes = Chosen(), Sizes()
+    row.isVisible = lambda: True
+    many = [Asset(str(n), "2026-05-10T10:00:00") for n in range(3)]
+    row.show_chosen(many, 0, sizes)
+    assert row.title == "3 bilder"
+    row.show_chosen(many[:1], 0, sizes)
+    assert (row.title, row.detail) == ("1 bilde", "")           # not the three, until it is known
+    row.show_text("a.jpg", "x")
+    row.show_chosen(many[1:2], 0, sizes)
+    assert row.title == "a.jpg"                                 # from one to another it does not flicker
+
+
+def test_an_old_place_in_another_view(win):  # noqa: F811
+    v = viewing(win)
+    assert win.box.step((99, 0), 0) is None and win.box.step((99, 3), -2) is None
+    v.pos = (99, 0)
+    v._fill_film()
+
+
+def test_an_edited_picture_is_measured_again(win, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(win.box, "isVisible", lambda: True)
+    open_local(win)
+    asset = win.box.loaded_assets()[0]
+    win.box.selected.clear()
+    win.box.selected[asset.id] = asset
+    win.box._changed()
+    win.until(lambda: win.sizes.facts())
+    old = win.sizes.facts()
+    win._picture_changed(asset)
+    win.until(lambda: win.sizes.facts() and win.sizes.facts() is not old)

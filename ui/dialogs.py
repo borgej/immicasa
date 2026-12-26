@@ -1,0 +1,311 @@
+"""Questions to the user."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+                               QPushButton, QVBoxLayout)
+
+from core.config import FACE, LABELS_SHOWN
+from core.labels import rank, settle
+from core.people import key, tidy
+from ui.glide import Glide
+from ui.theme import icon, paint_icon, round_pixmap, theme
+
+PERSON = Qt.ItemDataRole.UserRole
+GAP = 6                         # between a picture and the words after it in a list
+
+
+def _beside_faces(glyph: str) -> QIcon:
+    """As wide as the faces, so that all names begin at the same place."""
+    pm = QPixmap((FACE + GAP) * 2, FACE * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    paint_icon(p, glyph, QRectF((FACE - 20) / 2, (FACE - 20) / 2, 20, 20), theme().text)
+    p.end()
+    return QIcon(pm)
+
+
+def ask(parent, title: str, text: str, action: str) -> bool:
+    """A question whose buttons say what they do. The letter of the first one is never that of «Avbryt»."""
+    box = QMessageBox(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
+    box.setInformativeText(text)
+    letter = next(i for i, x in enumerate(action) if x.isalpha() and x not in "Aa")
+    yes = box.addButton(f"{action[:letter]}&{action[letter:]}", QMessageBox.ButtonRole.AcceptRole)
+    yes.setProperty("kind", "primary")
+    box.setDefaultButton(box.addButton("&Avbryt", QMessageBox.ButtonRole.RejectRole))
+    box.exec()
+    return box.clickedButton() is yes
+
+
+class PersonDialog(QDialog):
+    """Pick someone, or type a new name. The answer is in `choice`: (person id or None, name)."""
+
+    def __init__(self, parent, people: list[dict], thumbs):
+        super().__init__(parent)
+        self.thumbs = thumbs
+        self.choice: tuple[str | None, str] | None = None
+        self.setWindowTitle("Hvem er dette?")
+        self.resize(380, 520)
+        self.name = QLineEdit(placeholderText="Søk, eller skriv et nytt navn", clearButtonEnabled=True)
+        self.name.setAccessibleName("Navn")
+        self.list = QListWidget()
+        self.list.setAccessibleName("Personer")
+        Glide(self.list)
+        self.list.setIconSize(QSize(FACE + GAP, FACE))
+        for p in people:
+            QListWidgetItem(p["name"], self.list).setData(PERSON, p["id"])
+        self.new = QListWidgetItem("", self.list)       # last: those who exist come first
+        for i in range(self.list.count()):
+            self.list.item(i).setSizeHint(QSize(0, FACE + 12))
+        self.ok = QPushButton("&Velg", default=True)
+        self.ok.setProperty("kind", "primary")
+        self.ok.clicked.connect(self._accept)
+        cancel = QPushButton("&Avbryt")
+        cancel.clicked.connect(self.reject)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch()
+        row.addWidget(cancel)
+        row.addWidget(self.ok)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(12)
+        title = QLabel("Hvem er dette?")
+        title.setProperty("title", True)
+        for w in (title, self.name, self.list):
+            lay.addWidget(w)
+        lay.addLayout(row)
+        self.name.textChanged.connect(self._filter)
+        self.list.currentItemChanged.connect(lambda *_: self._choice_changed())
+        self.list.itemDoubleClicked.connect(lambda _i: self._accept())
+        thumbs.ready.connect(self._face_ready)
+        thumbs.want([("person-" + p["id"], "person", p["id"]) for p in people], replace=False)
+        self._items = {"person-" + p["id"]: self.list.item(i) for i, p in enumerate(people)}
+        self.restyle()
+        self._filter()
+
+    def restyle(self) -> None:
+        """Also when the theme changes while this is open."""
+        nobody = _beside_faces("people")
+        for key, item in self._items.items():
+            item.setIcon(nobody)
+            self._face_ready(key)
+        self.new.setIcon(_beside_faces("add_person"))
+
+    def keyPressEvent(self, e) -> None:
+        """Up and down move in the list while the cursor stays in the name."""
+        n = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1}.get(e.key())
+        if n is None:
+            return super().keyPressEvent(e)
+        row = self.list.currentRow() + n if self.list.currentItem() else 0
+        while 0 <= row < self.list.count() and self.list.item(row).isHidden():
+            row += n
+        if 0 <= row < self.list.count():
+            self.list.setCurrentRow(row)
+
+    def _face_ready(self, key: str) -> None:
+        item, pm = self._items.get(key), self.thumbs.get(key)
+        if item is not None and pm:
+            item.setIcon(QIcon(round_pixmap(pm, FACE, GAP)))
+
+    def _filter(self) -> None:
+        text = tidy(self.name.text())
+        best, first, exact = None, None, False
+        for i in range(self.list.count() - 1):
+            item = self.list.item(i)
+            item.setHidden(key(text) not in key(item.text()))
+            same = key(item.text()) == key(text)
+            fits = rank(item.text(), text)      # "an" is Anna before it is Hans
+            if fits is not None and (best is None or fits < best):
+                best, first = fits, item
+            exact = exact or same
+        self.new.setText(f"Ny person: {text}")
+        self.new.setHidden(not text or exact)
+        # Without text nothing is chosen, so that Enter cannot name someone by accident.
+        self.list.setCurrentItem((first or self.new) if text else None)
+        self._choice_changed()
+
+    def _choice_changed(self) -> None:
+        self.ok.setEnabled(self._picked() is not None)
+        self.ok.setText("&Lag ny person" if self.list.currentItem() is self.new else "&Velg")
+
+    def _picked(self) -> tuple[str | None, str] | None:
+        item = self.list.currentItem()
+        if item is None or item.isHidden():
+            return None
+        return (None, tidy(self.name.text())) if item is self.new else (item.data(PERSON), item.text())
+
+    def _accept(self) -> None:
+        self.choice = self._picked()
+        if self.choice:
+            self.accept()
+
+
+def tick(state: Qt.CheckState) -> QIcon:
+    """A box that can be seen in both themes, on a plain row and on the chosen one."""
+    t, side, out = theme(), 18, QIcon()
+    for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
+        pm = QPixmap((side + GAP) * 3, side * 3)
+        pm.setDevicePixelRatio(3)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        on, chosen = state != Qt.CheckState.Unchecked, mode == QIcon.Mode.Selected
+        line, mark = QColor(t.on_accent if chosen else t.accent if on else t.muted), QColor(t.accent if chosen else t.on_accent)
+        p.setPen(QPen(line, 1.5))
+        p.setBrush(line if on else Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(2, 2, 14, 14), 3, 3)
+        p.setPen(QPen(mark, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        if state == Qt.CheckState.Checked:
+            p.drawPolyline([QPointF(5.5, 9.2), QPointF(8, 11.7), QPointF(12.5, 6.5)])
+        elif on:
+            p.drawLine(QPointF(6, 9), QPointF(12, 9))
+        p.end()
+        out.addPixmap(pm, mode)
+    return out
+
+
+ON = {Qt.CheckState.Checked: "på", Qt.CheckState.PartiallyChecked: "på noen av bildene", Qt.CheckState.Unchecked: "ikke på"}
+
+
+class LabelDialog(QDialog):
+    """Labels for one or many pictures. A few letters and Enter puts one on, and Enter once more saves.
+    The answer is in `add` and `remove`."""
+
+    def __init__(self, parent, count: int, known: list[str], recent: list[str], note: str = "", waiting: bool = False):
+        super().__init__(parent)
+        self.count, self.known = count, list(dict.fromkeys([*recent, *sorted(known, key=str.casefold)]))
+        self.waiting = waiting                  # for show_current
+        self.had: dict[str, int] = {}
+        self.state: dict[str, bool] = {}        # what the user has said here
+        self.add, self.remove = [], []
+        what = "bildet" if count == 1 else f"{count} bilder"
+        self.setWindowTitle(f"Etiketter på {what}")
+        self.resize(400, 540)
+        title = QLabel(f"Etiketter på {what}")
+        title.setProperty("title", True)
+        self.name = QLineEdit(placeholderText="Skriv noen bokstaver og trykk Enter", clearButtonEnabled=True)
+        self.name.setAccessibleName("Etikett")
+        self.list = QListWidget()
+        self.list.setAccessibleName("Etiketter")
+        Glide(self.list)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.list.setUniformItemSizes(True)
+        self.list.setIconSize(QSize(18 + GAP, 18))
+        self.ticks = {state: tick(state) for state in ON}
+        self.list.setFocusPolicy(Qt.FocusPolicy.NoFocus)        # the arrow keys reach it from the text field
+        self.note = note or "Skråstrek gir nivåer: Ferie/Italia"
+        self.hint = QLabel(self.note, wordWrap=True)
+        self.hint.setProperty("muted", True)
+        self.ok = QPushButton("&Lagre", autoDefault=False)
+        self.ok.setProperty("kind", "primary")
+        self.ok.clicked.connect(self._accept)
+        cancel = QPushButton("&Avbryt", autoDefault=False)
+        cancel.clicked.connect(self.reject)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch()
+        row.addWidget(cancel)
+        row.addWidget(self.ok)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(12)
+        for w in (title, self.name, self.list, self.hint):
+            lay.addWidget(w)
+        lay.addLayout(row)
+        self.name.textChanged.connect(self._fill)
+        self.list.itemClicked.connect(self._clicked)
+        self._fill()
+
+    def restyle(self) -> None:
+        """The theme changed while this is open."""
+        self.ticks, row = {state: tick(state) for state in ON}, self.list.currentRow()
+        self._fill()
+        self.list.setCurrentRow(row)
+
+    def show_current(self, had: dict[str, int]) -> None:
+        """What the pictures have already; it may come after the user has begun."""
+        self.had, self.waiting = had, False
+        item = self.list.currentItem()
+        chosen = item.data(PERSON) if item else None
+        self._fill()
+        for i in range(self.list.count()):      # what Enter is about to do must not change
+            if self.list.item(i).data(PERSON) == chosen:
+                self.list.setCurrentRow(i)
+
+    def _on(self, label: str) -> Qt.CheckState:
+        if label in self.state:
+            return Qt.CheckState.Checked if self.state[label] else Qt.CheckState.Unchecked
+        n = self.had.get(label, 0)
+        return (Qt.CheckState.Unchecked if not n else
+                Qt.CheckState.Checked if n >= self.count else Qt.CheckState.PartiallyChecked)
+
+    def _fill(self) -> None:
+        text = settle(self.name.text(), [*self.known, *self.had, *self.state])
+        everything = list(dict.fromkeys([*self.state, *sorted(self.had, key=str.casefold), *self.known]))
+        if text:
+            ranks = {label: rank(label, text) for label in everything}
+            shown = sorted((x for x in everything if ranks[x] is not None), key=ranks.get)
+        else:
+            shown = sorted(everything, key=lambda x: self._on(x) == Qt.CheckState.Unchecked)
+        self.hint.setText(f"Viser {LABELS_SHOWN} av {len(shown)}. Skriv for å finne flere." if len(shown) > LABELS_SHOWN else
+                          self.note)
+        self.list.clear()
+        for label in shown[:LABELS_SHOWN]:
+            item = QListWidgetItem(label, self.list)
+            item.setData(PERSON, label)
+            item.setToolTip(label)
+            self._mark(item)
+        if text and text not in everything:
+            item = QListWidgetItem(icon("tag", size=18, gap=GAP), f"Ny etikett: {text}", self.list)
+            item.setData(PERSON, text)
+        for i in range(self.list.count()):
+            self.list.item(i).setSizeHint(QSize(0, 34))
+        if text:
+            self.list.setCurrentRow(0)
+
+    def _mark(self, item: QListWidgetItem) -> None:
+        on = self._on(item.data(PERSON))
+        item.setIcon(self.ticks[on])
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{item.text()}, {ON[on]}")
+
+    def _set(self, item: QListWidgetItem, on: bool) -> None:
+        self.state[item.data(PERSON)] = on
+        if self.name.text():
+            self.name.clear()                   # fills the list again
+        else:
+            self._mark(item)
+        self.name.setFocus()
+
+    def _clicked(self, item: QListWidgetItem) -> None:
+        self._set(item, self._on(item.data(PERSON)) != Qt.CheckState.Checked)
+
+    def keyPressEvent(self, e) -> None:
+        K = Qt.Key
+        n = {K.Key_Up: -1, K.Key_Down: 1}.get(e.key())
+        if n:
+            at = self.list.currentRow()
+            self.list.setCurrentRow(max(0, min(self.list.count() - 1, at + n)))
+        elif e.key() in (K.Key_Return, K.Key_Enter):
+            item, button = self.list.currentItem(), self.focusWidget()
+            if isinstance(button, QPushButton):
+                button.click()
+            elif item is not None and not e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                # After typing, Enter always means "this one", also when it is on already.
+                self._set(item, True) if tidy(self.name.text()) else self._clicked(item)
+                self.list.setCurrentItem(None)  # so that the next Enter saves
+            else:
+                self._accept()
+        else:
+            super().keyPressEvent(e)
+
+    def _accept(self) -> None:
+        if tidy(self.name.text()) and self.list.currentItem():      # typed, but not confirmed with Enter
+            self.state[self.list.currentItem().data(PERSON)] = True
+        self.add = [x for x, on in self.state.items() if on and self.had.get(x, 0) < self.count]
+        self.remove = [x for x, on in self.state.items() if not on and (self.waiting or self.had.get(x))]
+        self.accept()

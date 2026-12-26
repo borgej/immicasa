@@ -1,0 +1,158 @@
+"""Tuning values, all in one place."""
+
+# Network (seconds)
+CONNECT_TIMEOUT, READ_TIMEOUT, UPLOAD_TIMEOUT = 8, 30, 300
+MAX_CONNECTIONS = 12
+SEARCH_PAGE, SEARCH_LIMIT = 200, 1000
+TYPING_PAUSE_MS = 180            # so long after the last letter the hits are found, for pictures on the PC
+FILTER_PAGE, FILTER_LIMIT = 1000, 5000      # everything from one place or camera
+
+# Thumbnails
+THUMB_WORKERS, THUMBS_IN_MEMORY, THUMB_RETRY_S = 8, 1500, 30
+CELL_MIN, CELL_DEFAULT, CELL_MAX = 110, 190, 360      # height of a row of pictures
+
+# Lightbox layout (pixels)
+ROW_FIT = 1.25                  # rows keep their height by stretching or squeezing pictures up to this much
+HEADER, GAP, MARGIN, SECTION_SPACE = 48, 6, 20, 18
+RATIO_GUESS, RATIO_MIN, RATIO_MAX = 1.2, 0.45, 3.2      # guess: for months not loaded yet
+HEAD = 40                       # height of the line with the page title
+CHECK = 22                      # the round tick on a picture
+SCREENS_AHEAD, SCREENS_BEHIND = 3, 0.5     # pictures fetched beyond what is seen, the way the wall is scrolled
+ARRIVED_MS = 25                 # small pictures that arrive this close together are drawn together
+SETTLE_MS = 60                  # scrolling must rest this long before anything is fetched
+
+# Viewer
+SIDE, FACT_WIDTH = 272, 208     # the panels on each side, and the text in them
+FACE = 40                       # a face in the panel
+FACE_LEAST = 0.01               # a smaller frame than this is a slip of the mouse
+GAMMA_SHOWN = 0.5, 2.0          # limits of the display gamma
+SAME_SHAPE = 0.02               # how much two sizes of one picture may differ in shape
+AREA_LEAST = 8                  # a drag shorter than this many pixels is a click
+WHEEL_ZOOM, BUTTON_ZOOM, MAX_ZOOM = 1.2, 1.3, 12.0
+CROP_LEAST, CROP_GRIP = 0.03, 12
+TILES_MS = 120                  # effect previews wait until the sliders rest
+REDRAW_MS = 3000                # time the server gets to redraw an edited thumbnail
+
+# Light and colour
+BRIGHTNESS = 0.4                # a slider at 100 adds this much of the full range
+CONTRAST_UP, CONTRAST_DOWN = 1.5, 0.7
+FILL = 0.55                     # how strongly fill light lifts the shadows
+HIGHLIGHTS, SHADOWS = 0.35, 0.35         # how far white comes down and black comes up at 100
+WARMTH = 0.18                   # red up and blue down (or the other way) at 100
+STRAIGHTEN = 10                 # degrees at 100
+AUTO_COLOUR = 0.7               # how much of a colour cast "Auto farge" removes
+ENHANCE_CLIP = 0.005            # share of the pixels that may become pure black or white
+ENHANCE_BLACK, ENHANCE_WHITE = 0.15, 0.7    # never call anything brighter black, or darker white
+ENHANCE_COLOUR = 0.35           # how much of a colour cast to remove; 1 would ruin sunsets
+ENHANCE_MIDDLE, ENHANCE_BEND = 0.42, (0.75, 1.15)
+GRAIN_ACROSS = 1600             # grains along the longest side
+READABLE = {".jpg", ".jpeg", ".jpe", ".png", ".webp", ".gif", ".bmp"}      # originals Qt can open
+PICKED = READABLE | {".heic", ".heif", ".avif", ".tif", ".tiff", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2",
+                     ".raf", ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mts", ".3gp"}      # shown when choosing files
+RAW = {".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".orf", ".rw2", ".raf", ".pef", ".srw", ".raw", ".rwl",
+       ".gpr", ".3fr", ".fff", ".iiq", ".cap", ".x3f", ".erf", ".mef", ".mos", ".mrw", ".kdc", ".dcr"}     # also those that are not shown
+SAMPLE = 200                    # pixels along the longest side when colours are counted
+COPY_QUALITY = 95               # JPEG
+DECODE_MB = 1024                # largest unpacked picture
+
+# The line that shows that something is on its way: when it appears, the least time it stays, seconds per pass
+BUSY_AFTER_MS, BUSY_LEAST_MS, BUSY_ROUND_S = 400, 500, 1.4
+
+# Pictures on this PC
+VIDEOS = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mts", ".3gp"}
+HEAD_BYTES = 256 * 1024         # how much of a file is read to find date, camera and tags
+SCAN_WORKERS, SCAN_BATCH = 4, 300       # threads reading files; files stored at a time
+SCAN_TELL_S = 0.3               # how often the search says how far it has come
+SCAN_SHOW_MS = 4000             # how often new pictures are shown while it goes on
+SCAN_REST_S = 60                # coming back to the window searches again if it is longer ago than this
+DECODE_ASIDE = 1_500_000        # bytes. A larger picture would stop the window while it is unpacked straight from memory
+PIXELS_AT_ONCE = 2_000_000      # turned or given other light at a time, for the same reason
+THUMB_READ_MAX = 80 * 1024 * 1024       # larger files are left to Windows when small pictures are drawn
+THUMB_SIDE, THUMB_QUALITY = 400, 88     # pixels along the longest side; JPEG
+PREVIEW_SIDE, FULL_SIDE = 2560, 16000   # for formats only Windows can draw
+
+# Uploading
+UPLOADS_AT_ONCE = 2
+UPLOAD_WIDTH, UPLOAD_ROW, UPLOAD_ROWS = 380, 48, 5      # the panel: pixels, pixels, rows before it scrolls
+UPLOAD_EDGE, UPLOAD_VIEWER = 16, 60     # distance from the window's edge; from the bottom beside a picture
+UPLOAD_SHOWN_MS = 8000          # how long the panel stays when all went well
+
+# Duplicates
+DUP_CELL, DUP_PICTURE, DUP_GAP = 152, 114, 12           # pixels
+SMALLER_COPY = 1.3              # times as many pixels, to be the original of a smaller copy
+DUP_COMPARE = 6                 # pictures side by side in the large view
+DUP_BATCH = 100                 # groups per request; the whole list is checked before each
+DUP_REGRET_MS = 6000            # how long the last clearing can be regretted before it is sent
+DUP_LOOK_MS = 500               # what comes up next must have been on the screen this long
+DUP_RETRY_MS = 3000
+GLIDE_S = 0.07                  # the mouse wheel: about three times this until the page is at rest
+TILES_BYTES = 96 * 1024 * 1024  # pictures kept ready in the size they are shown, some screens of them
+DUP_SETTLE_MS = 60              # fetch this long after the scrolling began
+
+# Slideshow
+SLIDE_S, FADE_MS = 4, 700
+
+TOAST_MS, REGRET_MS = 5000, 12_000        # the longer one when something can be undone
+TRAY_GUARD_MS = 400             # the photo tray ignores the mouse this long after it appears
+CLOSE_WAIT_MS = 5000            # how long closing waits for a change that is being sent
+LABELS_LOOKED_UP = 50           # Immich is asked about each picture; for more, only new labels are put on
+LABELS_RECENT = 8               # those used last come first
+MENU_WIDTH = 240
+OPENING_MS = 800                # the library on the PC opens faster than this, or the user is told what the app is doing
+WINDOW = (1360, 860)            # the first time, where the screen has room for it
+WINDOW_FRAME = (16, 40)         # what Windows adds around it
+SAVE_TRIES = (0.02, 0.05, 0.1)  # seconds between the attempts when another program has the settings file open
+AHEAD_BYTES, AHEAD_WORKERS = 400 << 20, 2      # pictures ready beside the open one
+FULL_EDGE, FULL_LOOK_MS, FULL_REST_S, FULL_SLIDE_MS = 48, 50, 2.0, 140     # full screen: what slides in at the edges
+MOVING = {".gif", ".webp"}      # may be animations
+MOVING_MOST = 60 << 20
+CAPTION_ROOM, BAR_ROOM, SEEK_LEAST = 1000, 800, 120     # below them a video has no caption field, and fewer words
+VOLUME_WIDTH, VOLUME_STEP, SAVE_SOON_MS = 96, 5, 400
+CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
+CHOSEN_LEAST, CHOSEN_MOST, CHOSEN_FEW = 110, 420, 200      # pixels; more pictures than this are asked for in pages
+TOOLS_LEAST, FACTS_LEAST, BLOCK_GAP = 200, 160, 8        # heights: the tools, the facts below them, the space between
+FILM_MOST = 13                  # pictures in the strip above the open one
+KIND_PAGE = 1000                # Immich gives no more at a time
+NAMES_KEPT = 200_000            # file names whose place in the alphabet is remembered
+DETAIL_WAIT_MS = 400            # a picture is looked at this long before all of it is fetched
+TRAY_ROOMY = 1280               # narrower than this, the buttons at the bottom lose their words
+HEAD_ROOMY = 1320               # narrower than this, the buttons above the pictures lose their words
+LABELS_SHOWN = 300              # rows in the dialog; typing finds the rest
+DATE_EDIT_BYTES, DATE_EDIT_SHARE = 8192, 0.01       # how much a file may change in size when only its date is corrected
+
+# Colours of a picture (core/colours.py). Shares are from 0 to 1.
+COLOUR_SOLID = 128              # of 255: what is more see-through than this has no colour of its own
+COLOUR_POINTS = 20, 15          # points across and down that are looked at
+COLOUR_CODE_POINTS = 6, 4       # the same in the small code Immich sends with each picture, which has no more details
+COLOUR_TURN_S, COLOUR_REST_S = .002, .001       # work and rest in turns, so that the window does not stutter
+COLOUR_WORKERS, COLOUR_BATCH = 3, 60            # pictures at the same time, and how many are stored together
+COLOUR_TELL_S = 1.5             # how often the numbers grow while the pictures are looked at
+COLOUR_DOTS = {"red": "#e0382f", "orange": "#f28a1e", "yellow": "#f5cf2e", "green": "#3fa64b", "blue": "#2f78dc", "purple": "#8a4fd0",
+               "pink": "#f08fb8", "brown": "#8a5a36", "black": "#151515", "white": "#ffffff", "grey": "#8c8c8c", "mono": "#ffffff"}
+COLOUR_ROOMY = 860              # narrower than this, the row of colours has only the cross for «Alle farger»
+COLOUR_LOADERS = 4              # months asked for at the same time when Immich's pictures are gone through
+COLOURS_KEPT = 200_000          # answers remembered for pictures in Immich
+COLOUR_BLACK, COLOUR_WHITE, COLOUR_GREY, COLOUR_FAINT = .16, .82, .12, .09
+# where each colour ends on the circle, in degrees
+COLOUR_ENDS = ((14, "red"), (42, "orange"), (68, "yellow"), (165, "green"), (255, "blue"), (290, "purple"), (338, "pink"), (361, "red"))
+COLOUR_PINK = .55, .75          # red paler than the first and lighter than the second is pink
+COLOUR_BROWN_LIGHT, COLOUR_RED_FULL = .62, .6   # darker than the first is brown, but a red as full as the second stays red
+COLOUR_SKIN_FULL = .45          # orange paler than this is brown: skin, sand, wood
+COLOUR_MOSTLY = .6              # a black-and-white picture with more than this of black or white is also called that
+COLOUR_LEAST, COLOUR_LEAST_PLAIN = .12, .35     # how much of the picture a colour must fill; more for black, white and grey
+COLOUR_TINT = 4                 # below this mean difference between red, green and blue (0–255) it is a black-and-white picture
+
+# Many pictures at once
+BATCH_WORKERS = 3               # pictures being changed at the same time
+BATCH_PIXELS = 75_000_000       # and at most so many pixels in all of them: each takes up to 28 bytes of memory while it is changed
+BATCH_GIVE_UP = 3               # pictures in a row the server did not answer about, before the rest are left alone
+SAMPLES, SAMPLE_SIDE, SAMPLE_GAP = 4, 132, 8         # how many are shown first, and their size in pixels
+SAMPLE_LEAST = 72               # their size on a low screen
+TITLE_BAR = 40                  # pixels above a dialog that Windows draws itself
+CARRIED_WIDTH = 300             # most pixels for the name of the picture an edit was copied from
+BATCH_WORDS = 92                # pixels for what stands before the samples and the choices
+LOOK_ICON = 32                  # width of the small picture beside each effect in the list
+NAMES_SHOWN, RENAME_WIDTH = 5, 460
+NAME_MOST = 200                 # letters in a name; Windows allows 255 with the date, the number and the ending
+NAME_TRIES = 50                 # copies made at the same time may want the same name
+RENAME_WAITS = .05, .2, .5      # seconds between the tries when somebody is reading the file, as when its small picture is made

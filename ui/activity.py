@@ -1,0 +1,67 @@
+"""A thin moving line: something is on its way. Shown only when the wait is long enough to be noticed."""
+
+from __future__ import annotations
+
+import ctypes
+import time
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QWidget
+
+from core.config import BUSY_AFTER_MS, BUSY_LEAST_MS, BUSY_ROUND_S
+from ui.theme import theme
+
+
+def still() -> bool:
+    """The user has turned animations off in Windows."""
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
+    return not on.value
+
+
+class ActivityLine(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(3)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAccessibleName("Arbeider")
+        self._tick = QTimer(self, interval=16)
+        self._tick.timeout.connect(self.update)
+        self._begin = QTimer(self, singleShot=True, interval=BUSY_AFTER_MS)
+        self._begin.timeout.connect(self._start)
+        self._end = QTimer(self, singleShot=True)
+        self._end.timeout.connect(self.hide)
+        self._since = 0.0
+        self.still = False
+        self.hide()
+
+    def set_busy(self, busy: bool) -> None:
+        if busy:
+            self._end.stop()                    # one job after another is one wait
+            if self.isHidden() and not self._begin.isActive():
+                self._begin.start()
+        else:
+            self._begin.stop()
+            if not self.isHidden():             # a flash of a few milliseconds only looks like a fault
+                self._end.start(max(0, int(BUSY_LEAST_MS - (time.monotonic() - self._since) * 1000)))
+
+    def _start(self) -> None:
+        self._since, self.still = time.monotonic(), still()
+        self.show()
+        self.raise_()
+
+    def showEvent(self, _e) -> None:
+        if not self.still:
+            self._tick.start()
+
+    def hideEvent(self, _e) -> None:
+        self._tick.stop()
+
+    def paintEvent(self, _e) -> None:
+        p, w, t = QPainter(self), self.width(), theme()
+        p.fillRect(self.rect(), t.line)
+        if self.still:
+            return p.fillRect(self.rect(), t.accent)
+        x = (time.monotonic() - self._since) / BUSY_ROUND_S % 1
+        p.fillRect(QRectF(w * (1.35 * x - 0.35), 0, w * 0.35, self.height()), t.accent)

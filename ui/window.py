@@ -1,0 +1,2394 @@
+"""Main window: sources, the lightbox with its timeline, and the photo tray."""
+
+from __future__ import annotations
+
+import errno
+import os
+import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton,
+                               QSlider, QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from shiboken6 import isValid
+
+from core import colours, config, credentials, settings, transfer
+from core.config import (HEAD_ROOMY, SAVE_SOON_MS, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+                         UPLOAD_EDGE, UPLOAD_VIEWER, OPENING_MS, WINDOW, WINDOW_FRAME)
+from core.catalog import Catalog, Refused
+from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
+from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole)
+from core.problems import explain
+from core.rename import Folders, Halfway, plain, plan
+from core.video import VideoRelay
+from ui.activity import ActivityLine
+from ui.colour_bar import ColourBar, Counting
+from ui.dialogs import LabelDialog, ask
+from ui.duplicates import DuplicatesPage
+from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
+from ui.lightbox import Lightbox, Place
+from ui import batch, prefs, shell
+from ui.settings_dialog import SettingsDialog
+from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar, number
+from ui.chosen import Chosen, Sizes, in_words
+from ui.slideshow import Slideshow
+from ui.tasks import Tasks, Thumbnails
+from ui.theme import MODES, Button, Choice, ShortLabel, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet, theme
+from ui.timeline import Timeline
+from ui.uploads import Uploads
+from ui.viewer import Viewer, trash_tip
+from version import __version__
+
+
+NAMED = f"ImmiCasa {__version__}"
+CALM, ASKED = 1, 2                          # why the pictures are fetched anew, see `reload`
+COLOUR_WORDS = "farge", "farger"          # with Enter these open the row of colours
+PLAIN = {"by": NEWEST, "kind": "", "colour": ""}
+NO_HITS = "Fant ingen bilder. Prøv andre ord."
+ORDERS = (("Nyeste først", NEWEST, "falling"), ("Eldste først", OLDEST, "up"), ("Filnavn A–Å", NAME, "letters"),
+          ("Filnavn Å–A", NAME_DOWN, "letters"), ("Største først", SIZE, "sort"))
+
+
+class Hits:
+    """What fetches the hits on the PC, and the words they were found with."""
+
+    def __init__(self, words: str, make):
+        self.words, self._make = words, make
+
+    def __call__(self) -> View:
+        return self._make()
+
+
+class ConnectDialog(QDialog):
+    def __init__(self, server: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Koble til Immich")
+        self.setMinimumWidth(460)
+        self.server = QLineEdit(server, placeholderText="http://192.168.1.20:2283")
+        self.key = QLineEdit(echoMode=QLineEdit.EchoMode.Password)
+        self.server.setAccessibleName("Serveradresse")
+        self.key.setAccessibleName("API-nøkkel")
+        logo = QLabel()
+        logo.setPixmap(parent.windowIcon().pixmap(56, 56) if parent else QIcon().pixmap(56, 56))
+        title = QLabel("Koble til Immich")
+        title.setProperty("title", True)
+        note = QLabel("Du finner nøkkelen i Immich under Kontoinnstillinger, API-nøkler. "
+                      "Den lagres trygt i Windows, ikke i en fil.", wordWrap=True)
+        note.setProperty("muted", True)
+        self.problem = QLabel(wordWrap=True)
+        self.problem.setProperty("problem", True)
+        self.problem.hide()
+        ok = QPushButton("&Koble til", default=True)
+        ok.setProperty("kind", "primary")
+        ok.clicked.connect(self._check)
+        cancel = QPushButton("&Avbryt")
+        cancel.clicked.connect(self.reject)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addStretch()
+        row.addWidget(cancel)
+        row.addWidget(ok)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(6)
+        where, secret = QLabel("&Serveradresse"), QLabel("API-&nøkkel")
+        where.setBuddy(self.server)
+        secret.setBuddy(self.key)
+        for w in (logo, title, where, self.server, secret, self.key, note, self.problem):
+            if w in (where, secret):            # a label belongs to the field below it
+                lay.addSpacing(10)
+            lay.addWidget(w)
+        lay.addSpacing(12)
+        lay.addLayout(row)
+
+    def _check(self) -> None:
+        key, wrong, where = self.key.text().strip(), "", self.key
+        try:
+            normalize_server(self.server.text())
+        except ValueError as exc:
+            wrong, where = str(exc), self.server
+        else:
+            if key and not is_key(key):
+                wrong = "Nøkkelen har tegn som ikke hører hjemme der. Kopier hele nøkkelen på nytt."
+            elif key:
+                return self.accept()
+        self.problem.setText(wrong)
+        self.problem.setVisible(bool(wrong))
+        self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))     # Qt does not grow for a text that wraps
+        where.setFocus()
+
+
+class TrayStrip(QWidget):
+    """Small pictures of everything in the tray; held ones carry a dot."""
+    SIZE = 48
+
+    def __init__(self, thumbs: Thumbnails):
+        super().__init__()
+        self.thumbs = thumbs
+        self.items: list[Asset] = []
+        self.held: set[str] = set()
+        self.setFixedHeight(self.SIZE + 8)
+        self.setMinimumWidth(self.SIZE + 4)
+        thumbs.ready.connect(lambda _k: self.update())
+
+    def sizeHint(self) -> QSize:
+        return QSize(min(100, max(1, len(self.items))) * (self.SIZE + 4), self.SIZE + 8)
+
+    def show_items(self, items: list[Asset], held: set[str]) -> None:
+        self.items, self.held = items, held
+        self.updateGeometry()
+        room = max(1, self.width() // (self.SIZE + 4))
+        self.thumbs.want([(a.cache_key, "asset", a.id) for a in items[:room]], replace=False)
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        room = max(1, self.width() // (self.SIZE + 4))
+        shown = self.items if len(self.items) <= room else self.items[:room - 1]
+        for n, a in enumerate(shown):
+            r = QRect(n * (self.SIZE + 4), 4, self.SIZE, self.SIZE)
+            pm = self.thumbs.get(a.cache_key)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(r), 4, 4)
+            p.setClipPath(path)
+            if pm is None:
+                p.fillRect(r, t.placeholder)
+            else:
+                side = min(pm.width(), pm.height())
+                p.drawPixmap(r, pm, QRect((pm.width() - side) // 2, (pm.height() - side) // 2, side, side))
+            p.setClipping(False)
+            if a.id in self.held:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(t.accent)
+                p.drawEllipse(r.right() - 17, r.top() + 2, 16, 16)
+                paint_icon(p, "pin", QRectF(r.right() - 13, r.top() + 6, 8, 8), t.on_accent)
+        if len(shown) < len(self.items):
+            p.setPen(t.muted)
+            r = QRect(len(shown) * (self.SIZE + 4), 4, self.SIZE, self.SIZE)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, f"+{len(self.items) - len(shown)}")
+
+
+class Window(QMainWindow):
+    _progress = Signal(object, int, int, str)
+
+    def __init__(self, icon: QIcon):
+        super().__init__()
+        self.setWindowTitle(NAMED)
+        self.setWindowIcon(icon)
+        self.conf = settings.load()
+        self._take_place()
+        self.client: ImmichClient | Catalog | None = None       # the library that is showing
+        self._server = ("", "")                         # address and key of self.immich
+        self.immich: ImmichClient | None = None         # kept while the PC's own pictures are showing
+        self.catalog: Catalog | None = None             # the same the other way round
+        self._connecting = self._opening = False        # to the server, and the library on the PC
+        self._when_open: dict[str, Callable] = {}       # what to do when that library is open: "show" it, "ask" about folders
+        self._retry = None                      # what F5 does when nothing could be opened
+        self._online = False                    # False also while connecting, and after that failed
+        self._quit_asked = False
+        self._arriving = None                   # what to do when the view being fetched is shown
+        self._reopening = False                 # the way back leads to a picture that is still being found
+        self._on_way = False                    # a view is being fetched, so what is on screen is not what was asked for
+        self.tasks = Tasks(self)
+        prefs.use(self.conf)
+        self._gamma_due = QTimer(self, singleShot=True, interval=TILES_MS)
+        self._gamma_due.timeout.connect(self._redraw_thumbs)
+        self.thumbs = Thumbnails(settings.data_dir() / "thumbs", self)
+        self.held: OrderedDict[str, Asset] = OrderedDict()
+        self.albums: list[dict] = []
+        self._labels: list[str] = []
+        self._recent_labels: list[str] = []
+        self.relay: VideoRelay | None = None
+        self.show_window: Slideshow | None = None
+        self._spec: tuple | None = None         # the source on screen, if it came from the list
+        self._back = None                       # where the arrow by the title leads, if anywhere
+        self._copied = False                    # a new picture is waiting to be shown
+        self._all: View | None = None
+        self._make = None                       # refetches the shown view; None for Alle bilder
+        self._selecting: tuple[View] | None = None      # being fetched whole, to be selected
+        self._as_shown = dict(PLAIN)            # the order, kind and colour of what is on screen
+        self._entire = None                     # (a view of Immich, the same with every picture loaded)
+        self.counting = Counting(self)
+        self.counting.left.connect(self._colours_left)
+        self.counting.failed.connect(self._colours_stopped)
+        self._stale = False                     # _all no longer matches the server
+        self._edition = 0                       # goes up each time pictures are changed, so that old views can be told from new ones
+        self._gone: dict[str, int] = {}         # pictures that were deleted, and in which edition
+        self._starred: dict[str, tuple[int, bool]] = {}         # and those that got a star or lost it
+        self._fresh = 0                         # the pictures are being fetched too: ASKED for by the user, or CALM
+        self._due = False                       # the pictures shown are to be fetched again when that disturbs nobody
+        self._seeking = False                   # colours are being looked for
+        self._unseen = False                    # that stopped before all the pictures had been looked at
+        self._regret, self._regret_ends = None, False       # undoes the last change to many files; ends: another was made since
+        self._carried: tuple | None = None      # name and Tone copied from a picture
+        self._connects = self._reloads = self._counts = self._counted = 0
+        self._ticket = 0                        # only the newest view request may be shown
+        self.finder = Search(self)
+        self.finder.found.connect(self._searching)
+        self.finder.ended.connect(self._searched)
+        self._search_began = self._search_ended = 0.0
+        self._search_changed = 0
+        self._news = QTimer(self, singleShot=True, interval=SCAN_SHOW_MS)
+        self._news.timeout.connect(self._show_found)
+        self.activity = ActivityLine(self)
+        self.tasks.busy.connect(self.activity.set_busy)
+        self._build()
+        self._shortcuts()
+        self._progress.connect(self._show_progress)
+        self.restyle()
+
+    # ---- layout
+    def _take_place(self) -> None:
+        """Where the window was the last time, or a size that fits the screen."""
+        if self.conf["window"] and self.restoreGeometry(QByteArray.fromBase64(self.conf["window"].encode())):
+            return
+        wanted, room = QSize(*WINDOW), self.screen().availableGeometry().size() - QSize(*WINDOW_FRAME)
+        self.resize(wanted.boundedTo(room))
+        if wanted != wanted.boundedTo(room):
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+
+    def _build(self) -> None:
+        self.search = QLineEdit(placeholderText="Søk etter motiv, for eksempel barn på stranden", clearButtonEnabled=True)
+        self.search.setAccessibleName("Søk")
+        self.search.setMinimumWidth(240)
+        self.search.setMaximumWidth(560)
+        self.search.returnPressed.connect(self._search)
+        self.search.textEdited.connect(self._typed)
+        self._pause = QTimer(self, singleShot=True, interval=TYPING_PAUSE_MS)
+        self._pause.timeout.connect(self._look_up)
+        self.mode = Choice()
+        self.mode.addItems(["Innhold", "Filnavn"])
+        self.mode.set_glyphs("photos", "file")
+        self.mode.setMinimumWidth(136)
+        self.mode.setAccessibleName("Søk etter")
+        self.act_ro = QAction("Skrivebeskyttet", self, checkable=True, checked=self.conf["read_only"])
+        self.act_ro.triggered.connect(self._toggle_read_only)
+        self.b_lock = Button("lock", "Skrivebeskyttet", slot=self.act_ro.trigger)
+        self.b_import = Button("upload", "&Importer", "Last opp bilder til Immich. Du kan også dra dem hit fra Utforsker",
+                               kind="plain")
+        sources = QMenu(self.b_import)
+        sources.setMinimumWidth(MENU_WIDTH)      # air between the words and the keys
+        mark(sources.addAction("&Bilder …\tCtrl+M", self.import_files), "photos")
+        mark(sources.addAction("&Mappe …\tCtrl+Shift+M", self.import_folder), "folder")
+        self.b_import.setMenu(sources)
+        more = Button("more", tip="Flere valg")
+        menu = QMenu(more)
+        menu.setMinimumWidth(MENU_WIDTH)
+        mark(menu.addAction("&Oppdater\tF5", self.refresh), "refresh")
+        looks = menu.addMenu("&Utseende")
+        mark(looks.menuAction(), "brush")
+        group = QActionGroup(self)
+        for mode, label, glyph in zip(MODES, ("&Som Windows", "&Lyst", "&Mørkt"), ("pc", "sun", "moon")):
+            act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
+            act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
+            looks.addAction(mark(act, glyph))
+        mark(menu.addAction("&Innstillinger …\tCtrl+,", self.open_settings), "settings")
+        menu.addSeparator()
+        mark(menu.addAction("&Mapper på PC-en …", self.choose_folders), "folder")
+        mark(menu.addAction("&Bytt server …", self.ask_connection), "server")
+        more.setMenu(menu)
+        self.switch = Switch()                  # the name of the app is in the title bar
+        self.switch.setFixedWidth(240)
+        self.switch.wanted.connect(self.open_source)
+        top = QHBoxLayout()
+        top.setContentsMargins(8, 8, 12, 10)       # above the list of sources
+        top.setSpacing(8)
+        top.addWidget(self.switch)
+        top.addWidget(self.search, 4)         # the empty space gives way first
+        top.addWidget(self.mode)
+        top.addStretch(1)
+        self.b_folders = Button("folder", "&Mapper", "Velg hvilke mapper på PC-en som er med", self.choose_folders, "plain")
+        self.b_folders.hide()
+        for w in (self.b_lock, self.b_import, self.b_folders, more):
+            top.addWidget(w)
+
+        self.tree = Sidebar()
+        self.search_strip = SearchStrip(self._stop_search)
+        self.side = QWidget()
+        column = QVBoxLayout(self.side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.tree, 1)
+        column.addWidget(self.search_strip)
+        self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
+        self.tree.itemClicked.connect(self._clicked_again)
+        self.box = Lightbox(self.thumbs)
+        self.box.set_cell(max(CELL_MIN, min(CELL_MAX, self.conf["cell"])))
+        self.box.selection_changed.connect(self._selection)
+        self.box.section_wanted.connect(self._load_section)
+        self.box.opened.connect(lambda _a: self._open_viewer())
+        self.box.menu_wanted.connect(self._context_menu)
+        self.box.notice.connect(self.toast)
+        self.timeline = Timeline()
+        self.timeline.travelled.connect(self.box.scroll_to_bucket)
+        self.box.section_shown.connect(self.timeline.set_current)
+
+        self.b_back = Button("back", tip="Tilbake", slot=lambda: self._back and self._back())
+        self.b_back.hide()
+        self.view_title = ShortLabel()
+        self.view_title.setProperty("title", True)
+        self.view_count = QLabel("")
+        self.view_count.setProperty("muted", True)
+        self.view_count.setContentsMargins(0, 7, 0, 0)          # on the title's baseline
+        self.zoom = QSlider(Qt.Orientation.Horizontal, minimum=CELL_MIN, maximum=CELL_MAX, value=self.box.cell)
+        self.zoom.setFixedWidth(120)
+        self.zoom.setToolTip("Størrelse på bildene")
+        self.zoom.setAccessibleName("Størrelse på bildene")
+        self.zoom.valueChanged.connect(self.box.set_cell)
+        self.b_show = Button("slides", "&Lysbilder", "Lysbildefremvisning (Ctrl+4)", self.slideshow)
+        self.b_newest = Button("up", "Til &nyeste", "Gå til de nyeste bildene (Home)", self.box.go_newest)
+        self.box.verticalScrollBar().valueChanged.connect(self._at_newest)
+        self.box.verticalScrollBar().rangeChanged.connect(self._at_newest)
+        self.b_all = Button("select_all", "&Velg alle", slot=self.select_all)
+        self.order = Choice()
+        self.order.setAccessibleName("Rekkefølge")
+        self.order.setToolTip("Rekkefølgen bildene vises i")
+        self.order.activated.connect(lambda _i: self._arrange())
+        self.kind = Choice()
+        for label, kind in (("Alle typer", ""), ("Bare bilder", "image"), ("Bare video", "video")):
+            self.kind.addItem(label, kind)
+        self.kind.set_glyphs("album", "photos", "video")
+        self.kind.setAccessibleName("Bilder eller video")
+        self.kind.setToolTip("Vis bilder, video eller begge deler")
+        self.kind.activated.connect(lambda _i: self._arrange())
+        self.b_colour = Button("colour", tip="Filtrer på farge (Ctrl+Shift+F)", slot=self.filter_colours)
+        self.b_colour.setCheckable(True)
+        self.colours = ColourBar()
+        self.colours.chosen.connect(lambda _c: self._arrange())
+        self.head = head = QHBoxLayout()
+        head.setContentsMargins(20, 10, 16, 2)
+        head.addStrut(HEAD)
+        head.setSpacing(10)
+        head.addWidget(self.b_back)
+        head.addWidget(self.view_title)
+        head.addWidget(self.view_count)
+        head.addStretch()
+        head.addWidget(self.order)
+        head.addWidget(self.kind)
+        head.addWidget(self.b_colour)
+        head.addWidget(self.b_all)
+        head.addWidget(self.b_newest)
+        head.addSpacing(6)
+        head.addWidget(self.zoom)
+        head.addSpacing(6)
+        head.addWidget(self.b_show)
+        wall = QHBoxLayout()
+        wall.setSpacing(0)
+        wall.addWidget(self.box, 1)
+        wall.addWidget(self.timeline)
+
+        self.strip = TrayStrip(self.thumbs)
+        self.count, self.sizes = Chosen(), Sizes(self)
+        self.sizes.changed.connect(self._tell_chosen)
+        self.b_hold = Button("pin", "&Hold", "Behold bildene i skuffen mens du leter videre (Ctrl+H)", self.hold)
+        self.b_star = Button("star", "&Stjerne", "Legg til eller fjern stjerne (mellomrom)", self.star)
+        self.b_label = Button("tag", "&Etiketter", "Legg til eller fjern etiketter (T)", self.label)
+        self.b_album = Button("album", "Legg i &album", "Legg bildene i et album", self.add_to_album)
+        self.b_many = Button("edit", "Redi&ger", "Endre de valgte bildene på en gang (Ctrl+E)", self.edit_many)
+        self.b_export = Button("export", "E&ksporter", "Lagre kopier i en mappe (Ctrl+Shift+S)", self.export)
+        self.b_upload = Button("upload", "&Til Immich", "Last opp bildene til Immich", self.upload_tray)
+        self.b_upload.hide()
+        self.b_trash = Button("trash", "&Papirkurv", "Flytt til papirkurven i Immich (Delete)", self.trash)
+        self.b_clear = Button("close", tip="Tøm bildeskuffen", slot=self.clear_tray)
+        self.tray_bar = QWidget()
+        self.tray_bar.hide()
+        # The bar slides in under the mouse, so it waits until a double-click is over and then
+        # ignores the mouse for a moment. Otherwise a click meant for a picture hits "Stjerne".
+        self._tray_in = QTimer(self, singleShot=True, interval=QApplication.doubleClickInterval())
+        self._tray_in.timeout.connect(self._show_tray)
+        self._tray_live = QTimer(self, singleShot=True, interval=TRAY_GUARD_MS)
+        self._tray_live.timeout.connect(
+            lambda: self.tray_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False))
+        bottom = QHBoxLayout(self.tray_bar)
+        bottom.setContentsMargins(16, 6, 12, 6)
+        bottom.setSpacing(4)
+        bottom.addWidget(self.strip)
+        bottom.addSpacing(8)
+        bottom.addWidget(self.count)
+        bottom.addStretch(1)
+        bottom.addSpacing(10)
+        self._tray_words = {b: b.text() for b in (
+            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_export, self.b_upload, self.b_trash)}
+        for w in (*self._tray_words, self.b_clear):
+            bottom.addWidget(w)
+
+        library = QWidget()
+        library.setProperty("canvas", True)
+        library.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        ll = QVBoxLayout(library)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        ll.addLayout(head)
+        ll.addWidget(self.colours)
+        ll.addLayout(wall, 1)
+        self.people = PeoplePage(self.thumbs, self.conf["people_by"])
+        self.people.counts_wanted.connect(self._count_people)
+        self.people.sorted_by.connect(self._sort_people)
+        self.people.chosen.connect(self._open_person)
+        self.middle = QStackedWidget()
+        self.library = library
+        self.middle.addWidget(library)
+        self.middle.addWidget(self.people)
+        self.duplicates = DuplicatesPage(self.thumbs, self.tasks)
+        self.duplicates.notice.connect(self.toast)
+        self.duplicates.trashed.connect(self._duplicates_gone)
+        self.duplicates.settled.connect(lambda: self.reload(tree_only=True))
+        self.middle.addWidget(self.duplicates)
+        split = QSplitter()
+        split.setHandleWidth(1)
+        split.addWidget(self.side)
+        split.addWidget(self.middle)
+        split.setSizes([252, 1108])
+        split.setStretchFactor(1, 1)
+        split.setCollapsible(0, False)
+        split.setCollapsible(1, False)
+        root = QWidget()
+        lay = QVBoxLayout(root)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addLayout(top)
+        lay.addWidget(split, 1)
+        lay.addWidget(self.tray_bar)
+        self.viewer = Viewer(self.box, self.thumbs, self.tasks)
+        self.viewer.closed.connect(self._close_viewer)
+        self.viewer.named.connect(self._name_window)
+        self.viewer.volume.restore(self.conf["volume"], self.conf["muted"])
+        self._save_soon = QTimer(self, singleShot=True, interval=SAVE_SOON_MS)
+        self._save_soon.timeout.connect(lambda: settings.save(self.conf))
+        self.viewer.volume.changed.connect(self._volume_changed)
+        self.viewer.star_wanted.connect(lambda a: self.star([a]))
+        self.viewer.labels_wanted.connect(lambda a: self.label([a]))
+        self.viewer.trash_wanted.connect(lambda a: self.trash([a]))
+        self.viewer.slideshow_wanted.connect(self.slideshow)
+        self.viewer.changed.connect(self._picture_changed)
+        self.viewer.linked.connect(self._follow)
+        self.viewer.notice.connect(self.toast)
+        self.viewer.stored.connect(self._something_else)
+        self.viewer.people_changed.connect(lambda: self.reload(tree_only=True))
+        self.viewer.carried.connect(self._carry)
+        self.viewer.copied.connect(lambda: QTimer.singleShot(REDRAW_MS, self._copy_arrived))
+        self.pages = QStackedWidget()
+        self.pages.addWidget(root)
+        self.pages.addWidget(self.viewer)
+        self.setCentralWidget(self.pages)
+        self.setMinimumSize(940, 600)
+
+        self.uploads = Uploads(self)
+        self.uploads.changed.connect(self._place_uploads)
+        self.uploads.opened.connect(self._show_uploaded)
+        self.uploads.finished.connect(lambda new: new and QTimer.singleShot(REDRAW_MS, self._copy_arrived))
+        self.pages.currentChanged.connect(lambda _n: (self._place_uploads(), self._name_window("")))
+        self.setAcceptDrops(True)
+        self.search.setAcceptDrops(False)       # a file dropped on it is a picture, not words
+        self.viewer.caption.setAcceptDrops(False)
+        self._drop = QLabel("", self, objectName="drop", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
+        self._drop.setTextFormat(Qt.TextFormat.PlainText)
+        self._drop.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._drop.hide()
+        self._toast = QLabel("", self, objectName="toast", wordWrap=False)
+        self._toast.setTextFormat(Qt.TextFormat.PlainText)
+        self._toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._toast.hide()
+        self._toast_off = QTimer(self, singleShot=True, interval=TOAST_MS)
+        self._b_regret = QPushButton("Angre", self, objectName="regret")
+        self._b_regret.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # a click leaves the keyboard where it is
+        self._b_regret.clicked.connect(self.regret)
+        self._b_regret.hide()
+        self._toast_off.timeout.connect(self._end_toast)
+        self._refresh_actions()
+
+    def toast(self, text: str, regret=None) -> None:
+        """A short message that goes away by itself. regret: what "Angre" and Ctrl+Z do."""
+        self._end_toast()
+        if regret:
+            self._regret, self._regret_ends = regret, False
+        self._b_regret.setVisible(bool(regret))
+        self._toast.setProperty("whole", text)
+        self._place_toast()
+        self._toast.show()
+        self._toast.raise_()
+        self._b_regret.raise_()
+        self._toast_off.start(REGRET_MS if regret else TOAST_MS)
+
+    def _place_toast(self) -> None:
+        beside = 0 if self._b_regret.isHidden() else self._b_regret.sizeHint().width()
+        room = self.width() - 80 - beside
+        text = self._toast.property("whole") or ""
+        self._toast.setText(self._toast.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room - 40))
+        self._toast.adjustSize()
+        self._toast.resize(self._toast.width() + beside, self._toast.height())
+        self._toast.move((self.width() - self._toast.width()) // 2, self.height() - self._toast.height() - 96)
+        box = self._toast.geometry()
+        self._b_regret.setGeometry(box.right() - beside - 4, box.top() + 8, beside, box.height() - 16)
+
+    def _end_toast(self) -> None:
+        self._toast_off.stop()
+        if self._b_regret.hasFocus():
+            (self.viewer if self.pages.currentWidget() is self.viewer else self.box).setFocus()
+        self._toast.hide()
+        self._b_regret.hide()
+        if self._regret_ends:
+            self._regret, self._regret_ends = None, False
+
+    def _something_else(self) -> None:
+        """Another change was made. The last one can be undone as long as its button is there, but not after that."""
+        if self._b_regret.isHidden():
+            self._regret = None
+        self._regret_ends = self._regret is not None
+
+    def regret(self) -> None:
+        """Undo the last change to many files. It gives itself back to `toast` if it fails."""
+        undo, self._regret, self._regret_ends = self._regret, None, False
+        self._end_toast()
+        if undo:
+            undo()
+
+    def restyle(self) -> None:
+        self.setStyleSheet(stylesheet())
+        for b in self.findChildren(Button):
+            b.restyle()
+        for box in (*self.findChildren(Choice), *(d for d in self.findChildren(QDialog) if hasattr(d, "restyle"))):
+            box.restyle()
+        for a in self.findChildren(QAction):
+            if a.property("glyph"):
+                mark(a, a.property("glyph"))
+        paint_title_bar(self)
+
+    def _set_theme(self, mode: str) -> None:
+        self.conf["theme"] = mode
+        settings.save(self.conf)
+        set_mode(mode)
+        self.restyle()
+
+    def _clicked_again(self, item: QTreeWidgetItem) -> None:
+        """A click on the source already chosen: go back to it if something else is showing."""
+        spec = item.data(0, ROLE)
+        if spec and self.tree.pressed_current:
+            if spec[0] in ("jump", "people") or self._spec != tuple(spec) or self.box.view_data is None:
+                self._open_item(item)
+
+    def _show_people(self) -> None:
+        self._turn_page()
+        self.box.clear_selection()
+        self.middle.setCurrentWidget(self.people)
+
+    def _show_duplicates(self) -> None:
+        self._turn_page()
+        self.box.clear_selection()
+        self.middle.setCurrentWidget(self.duplicates)
+        self.duplicates.open()
+
+    def _duplicates_gone(self, ids: set[str]) -> None:
+        self._something_else()
+        self._stale = True
+        self._edition += 1
+        for i in ids:
+            self.held.pop(i, None)
+        self._selection()
+
+    def _open_person(self, ident: str, name: str) -> None:
+        c, self._spec = self.client, None
+        self._pause.stop()
+        self._fetch_view(lambda: timeline_view(c, name, personId=ident, **self._as_shown), name)
+        self._back = self._show_people
+        self.b_back.show()
+
+    def _follow(self, link: tuple) -> None:
+        """A date, person, place, camera or tag was clicked beside a picture."""
+        kind, value, title = link
+        c = self.client
+        order = lambda: self._as_shown          # not the boxes themselves: this runs on another thread
+        jobs = {"day": lambda: day_view(c, value, **order()), "person": lambda: timeline_view(c, title, personId=value, **order()),
+                "folder": lambda: timeline_view(c, title, folder=value, **order()),
+                "tag": lambda: timeline_view(c, title, tagId=value, **order()),
+                "filter": lambda: filter_view(c, title, **value, **order())}
+        self._visit(title, jobs[kind], self.viewer.asset)
+
+    def _way_back(self, asset: Asset | None = None):
+        """What brings back that which is shown now. asset: the picture that was open."""
+        page, view = self.middle.currentWidget(), None if self._on_way else self.box.view_data
+        place, was_all = self.box.place(), view is not None and view is self._all
+        title = view.title if view else self.view_title.text()
+        spec, old, back, arranged, edition = self._spec, self._make, self._back, self._as_shown, self._edition
+        words = old.words if isinstance(old, Hits) else "" if self.local else self.search.text()
+
+        def reopen(_view=None) -> None:
+            if asset:
+                self._reopen(asset, next((month for month, i in place.points.values() if i == asset.id), asset.taken[:7]))
+
+        def go_back():
+            self._pause.stop()
+            self.search.setText(words)
+            if page is not self.library:
+                self._select_source(spec)
+                self._back = None
+                return self._show_people() if page is self.people else self._show_duplicates()
+            outdated = view is None or self._copied or arranged != self._as_shown       # or it had not come yet
+            if old and (outdated or edition != self._edition):
+                self._fetch_view(old, title, place=place, shown=reopen, calm=True)
+            elif not old and (outdated or self._stale):
+                self._fetch_all(reopen, place, calm=True)
+            else:
+                self._make = old
+                self.middle.setCurrentWidget(self.library)
+                self._show(self._all if was_all else view)      # it may have been fetched again meanwhile
+                self.box.return_to(place)
+            self._select_source(spec)
+            self._back = back
+            self.b_back.setVisible(back is not None)
+            if self._on_way:
+                self._reopening = bool(asset)
+            else:
+                reopen()
+        return go_back
+
+    def _reopen(self, asset: Asset, bucket: str) -> None:
+        """Open it where it lies now, also when its part of the library has not been fetched yet."""
+        view, ticket = self.box.view_data, self._ticket
+        self._reopening = False
+
+        def look() -> bool:
+            pos = self.box.find(asset.id)
+            if ticket == self._ticket:
+                self._reopening = False
+                if pos and not self.box.selected and self.pages.currentIndex() == 0:
+                    self.box.go_to(pos)
+                    self._open_viewer()
+            return bool(pos)
+        if not look():
+            month = next((s for s in view.sections if s.assets is None and s.bucket.startswith(bucket)), None)
+            if month:
+                self._reopening = True
+                self._load_section(month, look)
+
+    def _visit(self, title: str, make, asset: Asset | None, shown=None) -> None:
+        """Show something beside the list of sources, with a way back. asset: the picture that was open."""
+        go_back = self._way_back(asset)
+        self._pause.stop()
+        self.search.clear()                     # the words are not about this
+        self.pages.setCurrentIndex(0)           # new copies can wait until the way back
+        self.box.setFocus()
+        self._select_source(None)
+        self._fetch_view(make, title, shown=shown)
+        self._back = go_back
+        self.b_back.show()
+
+    def _select_source(self, spec: tuple | None) -> None:
+        """Mark a source in the list without opening it."""
+        self._spec = spec
+        self.tree.blockSignals(True)
+        self.tree.setCurrentItem(self._item_for(self.tree.invisibleRootItem(), spec) if spec else None)
+        self.tree.blockSignals(False)
+
+    def _count_people(self, ids: list[str]) -> None:
+        c = self.client
+
+        def work():
+            with ThreadPoolExecutor(4) as pool:
+                return dict(zip(ids, pool.map(c.person_count, ids)))
+        self.tasks.run(work, lambda counts: c is self.client and self.people.set_counts(counts), self._failed, quiet=True)
+
+    def _sort_people(self, by: str) -> None:
+        self.conf["people_by"] = by
+        settings.save(self.conf)
+
+    def open_settings(self) -> None:
+        dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
+        dialog.gamma_moved.connect(self._show_gamma)
+        if dialog.exec():
+            self.conf.update(dialog.values())
+            settings.save(self.conf)
+            prefs.use(self.conf)
+            if self.pages.currentWidget() is self.viewer:
+                self.viewer.canvas.zoom(0)
+        else:
+            self._show_gamma(before)
+        dialog.deleteLater()
+
+    def _show_gamma(self, gamma: float) -> None:
+        if gamma == prefs.gamma:
+            return
+        prefs.set_gamma(gamma)
+        if self.pages.currentWidget() is self.viewer:
+            self.viewer.display_changed()
+        self._gamma_due.start()                 # the many small pictures wait until the slider rests
+
+    def _redraw_thumbs(self) -> None:
+        self.thumbs.redraw()
+        if self.pages.currentWidget() is self.viewer:
+            self.viewer.redraw_thumbs()
+        if self.middle.currentWidget() is self.people:
+            self.people.fetch_faces()
+        self.duplicates.wall._fetch()
+        self.strip.show_items(self.tray(), set(self.held))
+        self.box.refresh_thumbs()
+
+    def _shortcuts(self) -> None:
+        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold),
+                           ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
+                           ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
+                           ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings)):
+            a = QAction(self, shortcut=QKeySequence(keys))
+            a.triggered.connect(lambda _c=False, s=slot: s())
+            self.addAction(a)
+        for keys, slot in (("Esc", self._drop_search), ("Down", self.box.setFocus)):
+            a = QAction(self.search, shortcut=QKeySequence(keys), shortcutContext=Qt.ShortcutContext.WidgetShortcut)
+            a.triggered.connect(lambda _c=False, s=slot: s())
+            self.search.addAction(a)
+        for keys, slot in (("Ctrl+A", self.select_all), ("F11", self.full_screen), ("Space", self.star), ("T", self.label), ("Delete", self.trash),
+                           ("F2", self.rename_files), ("Ctrl+E", self.edit_many), ("Ctrl+Z", self.regret),
+                           ("Esc", self._leave_hits)):      # only while browsing
+            a = QAction(self.box, shortcut=QKeySequence(keys),
+                        shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            a.triggered.connect(lambda _c=False, s=slot: s())
+            self.box.addAction(a)
+
+    # ---- connection
+    def start(self) -> None:
+        source = self.conf["source"] or ("immich" if self.conf["server"] else "")
+        if not source:
+            dialog = Welcome(self)
+            dialog.exec()
+            dialog.deleteLater()
+            source = dialog.choice
+        self._blank("", "Velg øverst til venstre hvor bildene dine er.")
+        try:
+            if source:
+                self.open_source(source)
+            else:
+                self._show_source()
+        except Exception as exc:                # an empty window with a reason is better than none
+            self._could_not(f"Kunne ikke åpne bildene: {explain(exc)}", lambda: self.open_source(source))
+
+    def _could_not(self, why: str, again) -> None:
+        """Nothing could be opened. again: what F5 does."""
+        self._blank("", f"{why}\nTrykk F5 for å prøve igjen.")
+        self._retry = again
+        self._show_source()
+
+    def open_source(self, source: str) -> None:
+        if source == "local":
+            self.open_local()
+        elif self.immich:
+            self._connects += 1
+            self._when_open.pop("show", None)
+            self._remember_source("immich")
+            self._use(self.immich)
+        else:
+            server = self.conf["server"]
+            key = credentials.load_key(server) if server else None
+            if key:
+                self.connect_to(server, key)
+            else:
+                self.ask_connection()
+        self._show_source()
+
+    def _volume_changed(self, level: int, muted: bool) -> None:
+        self.conf["volume"], self.conf["muted"] = level, muted
+        self._save_soon.start()                 # once, when the slider has come to rest
+
+    def _remember_source(self, source: str) -> None:
+        self.conf["source"] = source
+        settings.save(self.conf)
+
+    @property
+    def local(self) -> bool:
+        return bool(self.client and self.client.is_local)
+
+    @property
+    def locked(self) -> bool:
+        """The lock is about the Immich server. On this PC the app never changes a picture."""
+        return self.conf["read_only"] and not self.local
+
+    def _show_source(self) -> None:
+        """Buttons and words that fit the library that is showing."""
+        local = self.local or self.client is None and self._opening and not self._connecting
+        self.switch.show_source("local" if local else "immich" if self.client or self._connecting else "")
+        for w in (self.b_lock, self.b_import, self.mode):
+            w.setVisible(not local)
+        self.b_folders.setVisible(local)
+        self.b_upload.setVisible(local)
+        choices = ORDERS if local else ORDERS[:2]       # Immich only knows the dates
+        if self.order.count() != len(choices):
+            self.order.clear()
+            for label, by, _glyph in choices:
+                self.order.addItem(label, by)
+            self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
+        self.order.setCurrentIndex(max(0, self.order.findData(self.conf["sort"])))
+        self.search.setPlaceholderText("Søk etter filnavn, mappe eller etikett" if local else
+                                       "Søk etter motiv, for eksempel barn på stranden")
+        if not local:
+            self.search_strip.hide()
+        self._refresh_actions()
+
+    # ---- the order, and pictures or videos
+    def _arranged(self) -> dict:
+        return {"by": self.order.currentData() or NEWEST, "kind": self.kind.currentData() or "", "colour": self.colours.colour}
+
+    def _arrange(self) -> None:
+        """The same pictures in another order, or only some of them."""
+        arranged = self._arranged()
+        if arranged == self._as_shown:
+            return
+        if self.conf["sort"] != arranged["by"]:
+            self.conf["sort"] = arranged["by"]
+            settings.save(self.conf)
+        before, self._as_shown, self._stale = self._as_shown, arranged, True
+        colour, view, make = arranged["colour"], self.box.view_data, None
+        if view and arranged | {"colour": ""} == before | {"colour": ""}:       # only another colour
+            if not self.local and not self._on_way and not self._copied:         # Immich has sent these pictures already
+                known = self._entire[1] if self._entire and self._entire[0] is (view.base or view) else view
+                make = lambda: only_colour(known, colour)
+            self._again(make, calm=True)
+        elif self._make:
+            self._again()
+        elif self.client:
+            self._open_all()
+
+    def _again(self, make=None, place: Place | None = None, calm: bool = False, stay: bool = False) -> None:
+        """What is shown now, fetched anew or made by `make`. The way back from it stays the same."""
+        source, back, shown, c = self._make, self._back, self._arriving, self.client
+        self._fetch_view(make or source or (lambda: timeline_view(c, "Alle bilder", **self._as_shown)), self.view_title.text(),
+                         place=place, shown=shown, calm=calm, stay=stay, every=source is None)
+        self._make, self._back = source, back
+        self.b_back.setVisible(back is not None)
+
+    # ---- colours
+    def filter_colours(self) -> None:
+        """Opens the row of colours, or closes it and shows every picture again."""
+        if self.middle.currentWidget() is not self.library:
+            return
+        looking = self.pages.currentWidget() is self.viewer
+        if looking:
+            if not self.viewer.may_close(self.filter_colours):
+                return
+            self.viewer.stop()
+            self._close_viewer()
+        show = looking or self.colours.isHidden()
+        if show:
+            return self._show_colours()
+        self.colours.hide()
+        self.b_colour.setChecked(False)
+        self.colours.choose("")
+        self.box.setFocus()
+
+    def _show_colours(self) -> None:
+        self.colours.show()
+        self.b_colour.setChecked(True)
+        self._want_colours()
+        self._count_colours()
+        self.colours.dots["red"].setFocus()
+
+    def _look_for_colours(self) -> None:
+        if self.local and self.conf["colours"]:
+            self._seeking, self._unseen = True, False
+            self.counting.start(self.catalog, self.thumbs)
+
+    def _colours_stopped(self, exc: Exception) -> None:
+        """What is left stays in the row, and is tried again the next time the app looks for pictures."""
+        self._seeking, self._unseen = False, True
+        if self.local:
+            self.toast(f"Fant ikke fargene i alle bildene: {explain(exc)}")
+            view = self.box.view_data
+            if view and not view.total and self._by_colour():
+                self._due = True
+                self._catch_up()
+
+    def _want_colours(self) -> None:
+        """From now on, also for new pictures."""
+        if not self.conf["colours"]:
+            self.conf["colours"] = True
+            settings.save(self.conf)
+        self._look_for_colours()
+
+    def _by_colour(self) -> bool:
+        """Whether what is shown was chosen by colour, in the row or with a word in the search."""
+        return bool(self.colours.colour or self.local and self._on_hits() and any(map(colours.word, self._make.words.split())))
+
+    def _colours_left(self, left: int) -> None:
+        self._seeking = left > 0
+        self.colours.tell_left(left if self.local else 0)
+        if not self.local:
+            return
+        self._edition += 1                      # what is chosen by colour elsewhere is not the same any more
+        if not self.colours.isHidden():
+            self._count_colours()
+        if self._by_colour():
+            view = self.box.view_data
+            self._stale = True
+            self._due = not left or bool(view and not view.total)       # the first ones come at once, the rest all together
+            self._catch_up()
+
+    def _catch_up(self) -> None:
+        """Shows what is new when the user is not choosing pictures or looking at one, so that nothing moves under the mouse."""
+        if not self.box.view_data or not self._undisturbed():
+            return
+        if self._copied:
+            if not self._fresh:                 # it is not on its way already
+                self.reload(calm=True)
+        elif self._due and self.middle.currentWidget() is self.library:
+            self._again(place=self.box.place(), calm=True, stay=True)
+
+    def _undisturbed(self) -> bool:
+        """One chosen picture is only where the user is, for example after looking at it. It stays chosen."""
+        return len(self.box.selected) < 2 and not self._reopening and self.pages.currentWidget() is not self.viewer
+
+    def _new_pictures(self) -> None:
+        self._copied = True                     # until they are shown
+        self.reload(calm=True)
+
+    def _count_colours(self) -> None:
+        view, c, kind, began = self.box.view_data, self.client, self._as_shown["kind"], self._edition
+        self._counts += 1
+        turn = self._counts
+        if self.colours.isHidden() or not view or not c:
+            return self.colours.set_counts(None)
+
+        def work():
+            every = view if c.is_local else whole(view)
+            return every, count_colours(c, every, kind)
+
+        def done(found):
+            now = self.box.view_data
+            if turn < (self._counted if c.is_local else self._counts):
+                return                          # pictures have left meanwhile, and a newer count is here or on its way
+            self._counted = turn
+            if now and (now is view or not c.is_local and (now.base or now) is (view.base or view)):
+                if not c.is_local:
+                    self._up_to_date(found[0], began)
+                    self._entire = view.base or view, found[0]
+                self.colours.set_counts(found[1])
+        self.tasks.run(work, done, self._failed, quiet=c.is_local)
+
+    # ---- pictures on this PC
+    def _with_library(self, what: str, then) -> None:
+        """then(catalog) when the library is open. That can take a while: another program may hold it, or the disk is asleep.
+        what: see `_when_open`."""
+        if self.catalog:
+            return then(self.catalog)
+        self._when_open[what] = then
+        if self._opening:
+            return
+        self._opening = True
+        QTimer.singleShot(OPENING_MS, lambda: self._opening and self.client and self.toast("Åpner biblioteket …"))
+
+        def opened(catalog):
+            self._opening, jobs = False, self._when_open
+            self._when_open = {}
+            if "show" in jobs and not catalog.modes():
+                jobs.pop("ask", None)           # it asks about the folders itself
+            for what in ("show", "ask"):
+                if what in jobs:
+                    jobs[what](catalog)
+
+        def failed(exc):
+            self._opening, self._when_open = False, {}
+            if self.client or self._connecting:         # Immich was chosen meanwhile
+                return self._failed(exc)
+            self._could_not(f"Kunne ikke åpne biblioteket: {explain(exc)}", self.open_local)
+        self.tasks.run(self._library, opened, failed)
+
+    def _library(self) -> Catalog:
+        if self.catalog is None:
+            self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
+        return self.catalog
+
+    def open_local(self) -> None:
+        self._connects += 1                     # a server that is still answering must not take over
+        self._connecting, turn = False, self._connects
+        if not self.catalog and not self.client:
+            self._leave("Åpner biblioteket …")
+        self._with_library("show", lambda catalog: turn == self._connects and self._show_local(catalog))
+
+    def _show_local(self, catalog: Catalog) -> None:
+        if self.pages.currentWidget() is self.viewer:       # opened while the library was on its way, and maybe being edited
+            self._show_source()
+            return self.toast("Biblioteket på PC-en er klart. Velg «Denne PC-en» når du er ferdig med bildet.")
+        if not catalog.modes():
+            self._ask_folders(lambda some: some and self.open_source("local"))
+            if not self.client and not self._connecting:
+                self._blank("", "Velg øverst til venstre hvor bildene dine er.")
+                self._show_source()
+            return
+        self._remember_source("local")
+        self._use(catalog)
+        self.find_pictures()
+
+    def _ask_folders(self, then) -> None:
+        """then(whether any folder is included) is called when the answer has been stored."""
+        self._with_library("ask", lambda catalog: self._ask_about(catalog, then))
+
+    def _ask_about(self, catalog: Catalog, then) -> None:
+        before = catalog.modes()
+        dialog = FolderDialog(self, before, self.tasks)
+        ok = bool(dialog.exec())
+        modes = dialog.modes
+        dialog.deleteLater()
+        if not ok:
+            return
+        some = any(m != "never" for m in modes.values())
+        if modes == before:
+            return then(some)
+        self.finder.stop()
+        self.search_strip.hide()                # taking out a large folder takes some seconds
+        self.tasks.run(lambda: catalog.set_modes(modes), lambda _: then(some), self._failed)
+
+    def choose_folders(self) -> None:
+        def then(some: bool) -> None:
+            if self.local:
+                self.reload()
+                self.find_pictures()
+            elif some:
+                self.open_source("local")
+        self._ask_folders(then)
+
+    def find_pictures(self, everything: bool = False) -> None:
+        self._search_began, self._search_changed = time.monotonic(), 0
+        self.finder.start(self.catalog, everything)
+
+    def refresh(self) -> None:
+        if not self.client and self._retry:
+            again = self._retry                 # it stays until something else is shown: the next try may fail as well
+            try:
+                return again()
+            except Exception as exc:
+                return self._could_not(f"Kunne ikke åpne bildene: {explain(exc)}", again)
+        self.reload()
+        if self.local:
+            self.find_pictures(everything=True)
+
+    def _searching(self, seen: int, changed: int, folder: str) -> None:
+        if self.local and time.monotonic() - self._search_began > 0.8:      # a quick look is not worth mentioning
+            self.search_strip.tell(seen, folder)
+        if changed != self._search_changed:
+            self._search_changed = changed
+            if not self._news.isActive():
+                self._news.start(SCAN_SHOW_MS if self._all and self._all.total else 0)
+
+    def _searched(self, changed: int, problem) -> None:
+        self._search_ended = time.monotonic()
+        self.search_strip.hide()
+        self._news.stop()
+        self._look_for_colours()
+        if problem:
+            self._failed(problem)
+        if self.local and (changed or not self.box.view_data):
+            self._show_found()
+
+    def _stop_search(self) -> None:
+        self.finder.stop()
+        self._searched(self._search_changed, None)
+        self.toast("Søket er stoppet. Trykk F5 for å fortsette.")
+
+    def _show_found(self) -> None:
+        if self.local:
+            self._new_pictures()
+
+    def changeEvent(self, e) -> None:
+        super().changeEvent(e)
+        if (e.type() == e.Type.ActivationChange and self.isActiveWindow() and self.local and not self.finder.running
+                and self._search_ended and time.monotonic() - self._search_ended > SCAN_REST_S):
+            self.find_pictures()                # the user has been away, perhaps to fetch pictures from the camera
+
+    def upload_tray(self) -> None:
+        items, catalog = self.tray(), self.client
+        if not items or not self.local:
+            return
+        server = self.conf["server"]
+        key = credentials.load_key(server) if server and not self.immich else None
+        if not self.immich and not key:
+            return self.toast("Koble til Immich først: velg Immich øverst til venstre.")
+        if self.conf["read_only"]:
+            return self.toast("Immich er skrivebeskyttet. Velg Immich og klikk på hengelåsen først.")
+        what = "1 fil" if len(items) == 1 else f"{number(len(items))} filer"
+        if not ask(self, f"Laste opp {what}?", "De lastes opp til Immich. Filene på PC-en blir ikke endret, og bilder som "
+                   "finnes fra før lastes ikke opp på nytt.", "Last opp"):
+            return
+        client = self.immich or ImmichClient(server, key, False)
+
+        def paths():
+            client.me()                         # is it there, and does the key work?
+            return [Path(catalog.path(a.id)) for a in items]
+
+        def ready(files):
+            if self.immich is None:
+                self._adopt(client, server, key)
+            elif self.immich is not client and self._server[0] != server:
+                return self.toast("Serveren ble byttet, så ingenting ble lastet opp. Prøv igjen.")
+            if self.conf["read_only"]:
+                return self.toast("Immich er skrivebeskyttet, så ingenting ble lastet opp.")
+            self.immich.read_only = False
+            self.uploads.add(self.immich, files, None, [(catalog, a.id) for a in items])
+        self.tasks.run(paths, ready, self._failed)
+
+    def show_in_explorer(self) -> None:
+        items, c = self.tray(), self.client
+        if items and self.local:
+            self.tasks.run(lambda: subprocess.Popen(f'explorer /select,"{c.path(items[0].id)}"'), None, self._failed)
+
+    def ask_connection(self) -> None:
+        dlg = ConnectDialog(self.conf["server"], self)
+        if dlg.exec():
+            server, key = normalize_server(dlg.server.text()), dlg.key.text().strip()
+            self.connect_to(server, key, remember=True)
+
+    def connect_to(self, server: str, key: str, remember: bool = False) -> None:
+        client = ImmichClient(server, key, self.conf["read_only"])
+        self._connecting = True
+        self._leave("Kobler til …")
+        self._connects += 1
+        self._when_open.pop("show", None)
+        turn = self._connects
+
+        def ok(_me):
+            if turn != self._connects:
+                return
+            if remember:
+                try:
+                    credentials.save_key(server, key)
+                except OSError as exc:          # it works for now, and is asked for the next time
+                    self.toast(f"Nøkkelen kunne ikke lagres i Windows: {explain(exc)}")
+                self.conf["server"] = server
+                settings.save(self.conf)
+            client.read_only = self.conf["read_only"]      # may have been switched while connecting
+            self._connecting = False
+            if not self.immich or self._server != (server, key):
+                self._adopt(client, server, key)
+            self._remember_source("immich")
+            self._use(self.immich)
+
+        def failed(exc):
+            if turn == self._connects:
+                self._connecting = False
+                self._could_not(f"Kunne ikke koble til {server}: {explain(exc)}", lambda: self.connect_to(server, key, remember))
+        self.tasks.run(client.me, ok, failed)
+
+    def _leave(self, message: str) -> None:
+        """No library is showing until the next one has opened."""
+        self._spec = self._retry = self._make = self._back = None
+        self._online = False
+        self.b_back.hide()
+        self.finder.stop()
+        self.search_strip.hide()
+        self.client = None
+        self.box.clear_selection()
+        self.held.clear()
+        self.tree.clear()
+        self._blank("", message)
+        self._show_source()
+
+    def _adopt(self, client: ImmichClient, server: str, key: str) -> None:
+        """This is the Immich server from now on."""
+        if self.immich:
+            self.immich.read_only = True        # the lock on screen now belongs to the new one
+            self.uploads.forget_server()
+        self.immich, self._server = client, (server, key)
+        if self.relay:
+            self.relay.close()
+        self.relay = VideoRelay(client)
+        self.duplicates.set_client(client)
+
+    def _use(self, client) -> None:
+        """Show this library."""
+        self.client, self._online = client, not client.is_local
+        self._all = self._make = None
+        self._back = None
+        self._spec = self._retry = None
+        self._stale = self._copied = False
+        self._fresh = 0
+        self.b_back.hide()
+        self._pause.stop()
+        if self._regret:                        # it was about the other library
+            self._end_toast()
+        self._regret, self._due, self._gone, self._starred = None, False, {}, {}
+        self.kind.setCurrentIndex(0)
+        self.search.clear()
+        self.tree.blockSignals(True)
+        self.tree.clear()                       # the new library opens on "Alle bilder"
+        self.tree.blockSignals(False)
+        self.thumbs.set_client(client)
+        self.sizes.set_client(client)
+        self.viewer.set_client(client, client if client.is_local else self.relay)
+        self.held.clear()
+        self._blank("", "Henter bilder …")
+        self._show_source()
+        self._as_shown = self._arranged()
+        self.reload()
+
+    def _toggle_read_only(self, on: bool) -> None:
+        if not on:
+            if not ask(self, "Tillate endringer?", "Da kan du redigere, importere, sette stjerner, legge bilder i "
+                       "album og flytte dem til papirkurven på Immich-serveren.", "Tillat endringer"):
+                self.act_ro.setChecked(True)
+                return
+        self.conf["read_only"] = on
+        if self.immich:
+            self.immich.read_only = on
+        if on:
+            self.uploads.stop()
+        self._refresh_actions()
+        settings.save(self.conf)
+
+    # ---- sources
+    def reload(self, tree_only: bool = False, calm: bool = False) -> None:
+        """Refresh the sources and, unless tree_only, the pictures being shown.
+        calm: the user did not ask for it, so the pictures wait if some have been chosen when the answer comes."""
+        c = self.client
+        if not c:
+            return
+        self.thumbs.forget_failures()
+        if not tree_only:
+            self.sizes.forget()
+            self._want_sizes()
+        if not tree_only:
+            self._fresh = max(self._fresh, CALM if calm else ASKED)
+        self._reloads += 1
+        turn, order, began = self._reloads, self._arranged(), self._edition
+
+        def done(data):
+            if c is self.client and turn == self._reloads:
+                if order != self._arranged():   # chosen while this was fetched
+                    return self.reload(tree_only=True)          # `_fresh` tells whether the pictures are wanted
+                for view in filter(None, (data[0], data[-1])):
+                    self._up_to_date(view, began)
+                self._fill_tree(data)
+                fresh, self._fresh = self._fresh, 0
+                self._refresh_view(data[-1] or data[0], fresh)
+
+        def failed(exc):
+            if c is self.client and turn == self._reloads:
+                self._fresh = 0
+            if c is self.client and turn == self._reloads and self._all is None:
+                self._blank("", f"Kunne ikke hente bildene: {explain(exc)}\nTrykk F5 for å prøve igjen.")
+            else:
+                self._failed(exc)
+
+        def work():
+            # The years in the list need the months, whatever is shown.
+            plain = order == PLAIN
+            return (timeline_view(c, "Alle bilder"), c.albums(), c.people(), c.tags(), c.folder_tree(),
+                    None if plain else timeline_view(c, "Alle bilder", **order))
+        self.tasks.run(work, done, failed)
+
+    def _refresh_view(self, fresh: View, wanted: int) -> None:
+        """wanted: 0 when only the list was, or CALM or ASKED."""
+        shown, old = self.box.view_data, self._all
+        empty = self._nothing()
+        if self.local and not fresh.total and not self.kind.currentData():
+            empty = "Leter etter bilder …" if self.finder.running else "Fant ingen bilder i mappene du har valgt."
+        if old is None:
+            self._all, self._stale, arriving = fresh, False, self._arriving
+            if self._make:                      # a search was typed before this arrived
+                return
+            self._show(fresh, empty)
+            return arriving(fresh) if arriving else None
+        if not wanted:
+            return
+        if self.pages.currentWidget() is self.viewer or wanted == CALM and not self._undisturbed():
+            self._copied = True                 # never swap pictures under the user: `_catch_up` does it later
+            return
+        self._all, self._stale, self._copied = fresh, False, False
+        self._edition += 1                      # anything may be new
+        if self.middle.currentWidget() is not self.library:     # stay there; every source is fetched when it is opened
+            return
+        place = self.box.place()
+        if not self._make and (shown is old or shown is None or not self._on_way):
+            newest, arriving = self.box.by_date() and self.box.at_newest(), self._arriving
+            self._show(fresh, empty, stay=True)
+            self.box.return_to(place)
+            if newest:
+                self.box.go_newest()
+            if arriving:                        # the same pictures were on their way for another reason too
+                arriving(fresh)
+        elif self._make:
+            back = self._back
+            self._fetch_view(self._make, self.view_title.text(), place=place, shown=self._arriving, calm=True, stay=True)
+            self._back = back
+            self.b_back.setVisible(back is not None)
+
+    def _fill_tree(self, data) -> None:
+        view, self.albums, people, tags, folders, _shown = data
+        self._labels = [t["value"] for t in tags]
+        current = self.tree.currentItem()
+        wanted = current.data(0, ROLE) if current else None if self._all or self._make else ("timeline", "Alle bilder", {})
+        was_open, there = self.tree.open_paths(), {path for path, _i in self.tree._all(self.tree.invisibleRootItem())}
+        first = [("Album",), ("Mapper",), *(("Mapper", f["name"]) for f in folders if f["parent"] is None)]
+        was_open |= {path for path in first if path not in there}       # open until the user folds them
+        self.tree.blockSignals(True)
+        self.tree.clear()
+
+        add = self.tree.add
+        root = self.tree.invisibleRootItem()
+        add(root, "Alle bilder", ("timeline", "Alle bilder", {}), view.total, "photos")
+        add(root, "Med stjerne", ("timeline", "Med stjerne", {"isFavorite": True}), None, "star", "red")
+        named = [p for p in people if p["name"] and not p["isHidden"]]
+        self.people.fill(named)
+        self.viewer.people = named
+        if folders:
+            self.tree.add_folders(add(root, "Mapper", glyph="folder", color="blue"), folders)
+        if not self.local:
+            add(root, "Personer", ("people",), len(named), "people", "pink")
+        if self.albums:
+            node = add(root, "Album", glyph="album", color="yellow")
+            for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
+                add(node, a["albumName"] or "Uten navn", ("album", a["albumName"], a["id"]), a["assetCount"])
+        if tags:
+            node = add(root, "Etiketter", glyph="tag", color="green")
+            self.tree.add_tags(node, tags)
+        node = add(root, "År", glyph="year", color="blue")
+        years: dict[str, list[Section]] = {}
+        for s in view.sections:
+            years.setdefault(s.bucket[:4], []).append(s)
+        for year, months in years.items():
+            y = add(node, year, ("jump", year), sum(m.count for m in months))
+            for m in months:
+                add(y, MONTHS[int(m.bucket[5:7]) - 1].capitalize(), ("jump", m.bucket[:7]), m.count)
+        if not self.local:                      # deleted files are in the recycle bin in Windows
+            add(root, "Duplikater", ("duplicates",), None, "duplicates", "blue")
+            add(root, "Papirkurv", ("trash", "Papirkurv"), None, "trash", "muted")
+        self.tree.setCurrentItem(self._item_for(root, wanted) if wanted else None)
+        if wanted and not current:
+            self._spec = tuple(wanted)          # so that the way back finds it again
+        self.tree.unfold_only(was_open)         # last: choosing an item opens what it lies in
+        self.tree.blockSignals(False)
+
+    def _item_for(self, parent: QTreeWidgetItem, spec) -> QTreeWidgetItem | None:
+        for i in range(parent.childCount()):
+            child = parent.child(i)
+            data = child.data(0, ROLE)
+            if data is not None and tuple(data) == tuple(spec):
+                return child
+            found = self._item_for(child, spec)
+            if found:
+                return found
+        return None
+
+    def _open_item(self, item: QTreeWidgetItem) -> None:
+        spec, c = item.data(0, ROLE), self.client
+        if not spec or not c:
+            return
+        kind = spec[0]
+        self._spec = tuple(spec)
+        self._pause.stop()
+        self.search.clear()                     # the words are not about this
+        if kind == "people":
+            self._show_people()
+        elif kind == "duplicates":
+            self._show_duplicates()
+        elif kind == "jump":
+            self._open_all(spec[1])
+        elif kind == "timeline" and not spec[2]:
+            self._open_all()
+        elif kind == "timeline":
+            self._fetch_view(lambda: timeline_view(c, spec[1], **spec[2], **self._as_shown), spec[1])
+        elif kind == "album":
+            self._fetch_view(lambda: timeline_view(c, spec[1], album_id=spec[2], **self._as_shown), spec[1])
+        elif kind == "trash":
+            self._fetch_view(lambda: timeline_view(c, spec[1], trash=True, **self._as_shown), spec[1])
+
+    def _fetch_all(self, then, place: Place | None = None, calm: bool = False) -> None:
+        c = self.client
+        self._fetch_view(lambda: timeline_view(c, "Alle bilder", **self._as_shown), "Alle bilder", place=place, shown=then, calm=calm,
+                         every=True)
+        self._make = None
+
+    def _open_all(self, bucket: str = "") -> None:
+        if bucket and self._as_shown["by"] not in (NEWEST, OLDEST):     # a month, and there are none in this order
+            self.order.setCurrentIndex(0)
+            self.conf["sort"] = NEWEST
+            self._as_shown, self._stale = self._arranged(), True
+        if self._stale or self._copied or self._all is None:
+            return self._fetch_all(lambda _view: self._go_to_month(bucket))
+        self.middle.setCurrentIndex(0)
+        if self.box.view_data is not self._all or self._make:       # or hits that are still on their way
+            self._make = None
+            self._back = None
+            self._show(self._all)
+        self._go_to_month(bucket)
+
+    def _go_to_month(self, bucket: str) -> None:
+        if not bucket or self.box.scroll_to_bucket(bucket):
+            return
+        if self.colours.colour:
+            self.toast("Ingen bilder fra da med denne fargen. Velg «Alle farger» for å se alt.")
+        elif self.kind.currentData():
+            self.toast(f"Ingen {'videoer' if self.kind.currentData() == 'video' else 'bilder'} fra da. "
+                       "Velg «Alle typer» for å se alt.")
+
+    def _search(self) -> None:
+        """Enter. On the PC the hits are there already, and the keyboard moves on to them."""
+        text, c = self.search.text().strip(), self.client
+        if not text or not c:
+            return
+        if text.casefold() in COLOUR_WORDS:
+            return self._open_colours()
+        if self.local:
+            self._look_up()
+            return self.box.setFocus()
+        words = text.split()
+        named = [w for w in words if colours.word(w)]
+        if named:                               # Immich does not know the colours, so these words are for the app
+            text = " ".join(w for w in words if w not in named)
+            if self.colours.isHidden():
+                self._show_colours()
+            self.colours.choose(next(n for n, bit in colours.BITS.items() if bit == colours.word(named[0])))
+            if len(set(map(colours.word, named))) > 1:
+                self.toast(f"I Immich kan du velge én farge om gangen. Viser {colours.NAMES[self.colours.colour]}.")
+            if not text:
+                return self.search.clear()
+        smart = self.mode.currentIndex() == 0
+        self._select_source(None)
+        self._fetch_view(lambda: search_view(c, text, smart, **self._as_shown), text, NO_HITS)
+
+    def _open_colours(self) -> None:
+        self.search.clear()
+        self._typed()                           # the word was not meant as a search
+        if self.middle.currentWidget() is not self.library:
+            self._open_all()
+        if self.colours.isHidden():
+            self._show_colours()
+
+    def _typed(self) -> None:
+        """Pictures on the PC are found while the user types. Immich gets the words with Enter, since each search costs it work."""
+        if not self.local or not self.client:
+            return
+        if self.search.text().strip():
+            return self._pause.start()
+        self._pause.stop()
+        self._leave_hits()
+
+    def _on_hits(self) -> bool:
+        return isinstance(self._make, Hits)
+
+    def _look_up(self) -> None:
+        """The first letters open the hits beside what was shown; the next ones only change them."""
+        self._pause.stop()
+        text, c, more = self.search.text().strip(), self.client, self._on_hits()
+        if not text or not self.local or not c or (more and text == self._make.words):
+            return
+        before = None if more and self._back else self._way_back()
+
+        back = before or self._back             # it clears the words as well
+        if any(map(colours.word, text.split())):
+            self._want_colours()
+        self.pages.setCurrentIndex(0)
+        self._select_source(None)
+        self._fetch_view(Hits(text, lambda: search_view(c, text, False, **self._as_shown)), f"Søk: {text}", calm=True)
+        self._back = back
+        self.b_back.show()
+
+    def _leave_hits(self) -> None:
+        """Esc among the pictures."""
+        if self._on_hits() and self._back:
+            self._back()
+
+    def _drop_search(self) -> None:
+        """Esc: out of the search first, then out of the field."""
+        if not self.search.text():
+            return self.box.setFocus()
+        self.search.clear()
+        self._typed()
+
+    def _turn_page(self) -> None:
+        """What is on its way must not take over from what is shown now."""
+        self._ticket += 1
+        self._arriving, self._on_way, self._reopening = None, False, False
+
+    def _blank(self, title: str, message: str) -> None:
+        """Nothing to show yet, or nothing at all: say why, and drop everything about the last view."""
+        self._turn_page()
+        self.middle.setCurrentIndex(0)
+        self.box.set_view(None, message)
+        self.timeline.show_sections([])
+        self.view_title.setText(title)
+        self.view_count.setText("")
+
+    def _nothing(self) -> str:
+        if self._seeking and self.local and self._by_colour():
+            return "Ser etter farger i bildene …"
+        if self._on_hits():
+            return NO_HITS
+        if self.colours.colour:
+            return ("Ingen av bildene appen har sett på, har denne fargen." if self._unseen and self.local else
+                    "Ingen bilder her med denne fargen.")
+        return {"image": "Ingen bilder her.", "video": "Ingen videoer her."}.get(self._arranged()["kind"], "Ingen bilder her.")
+
+    def _fetch_view(self, make, title: str, empty: str = "", place: Place | None = None,
+                    shown=None, calm: bool = False, stay: bool = False, every: bool = False) -> None:
+        """calm: what is on the screen stays there until the new pictures have come.
+        stay: they are the same ones, so what is chosen stays chosen. every: this is Alle bilder."""
+        self._make, self._due, self._back, self._reopening = make, False, None, False
+        self.b_back.hide()
+        if calm and self.middle.currentWidget() is self.library and self.box.view_data:
+            self._turn_page()
+        else:
+            self._blank(title, "Henter bilder …")
+        self._arriving, self._on_way = shown, True
+        ticket, began = self._ticket, self._edition
+
+        def done(view):
+            if ticket == self._ticket and calm and self.pages.currentWidget() is self.viewer:
+                self._not_now()                 # never swap pictures under the viewer
+            elif ticket == self._ticket:
+                self._up_to_date(view, began)
+                if every:
+                    self._all, self._stale, self._copied = view, False, False
+                now = self.box.place() if stay and self.box.view_data else place        # the user may have gone on meanwhile
+                self._show(view, empty or self._nothing(), stay)
+                if now:
+                    self.box.return_to(now)
+                if shown:
+                    shown(view)
+
+        def failed(exc):
+            if ticket != self._ticket:
+                return
+            if stay and self.box.view_data:     # the same pictures as those on the screen, and nobody may have asked for them
+                self._not_now()
+                return self._failed(exc)
+            self._blank(title, f"Kunne ikke hente bildene: {explain(exc)}")
+        self.tasks.run(make, done, failed)
+
+    def _not_now(self) -> None:
+        """What was fetched is not shown. `_catch_up` tries again later."""
+        self._arriving, self._on_way, self._reopening, self._copied = None, False, False, True
+
+    def _gone_since(self, began: int, view: View) -> set[str]:
+        """Pictures that were deleted while something was on its way."""
+        return set() if view.trash else {i for i, edition in self._gone.items() if edition > began}
+
+    def _up_to_date(self, view: View, began: int) -> None:
+        """What was done here while it was on its way is not in it."""
+        gone = self._gone_since(began, view)
+        for v in filter(None, (view, view.base)):
+            if gone:
+                leave_out(v, gone)
+            self._put_stars(began, *(s.assets for s in v.sections if s.assets))
+
+    def _put_stars(self, began: int, *lists: list[Asset]) -> None:
+        stars = {i: on for i, (edition, on) in self._starred.items() if edition > began}
+        for a in (a for assets in lists for a in assets if stars):
+            a.favorite = stars.get(a.id, a.favorite)
+
+    def _show(self, view: View, empty: str = "Ingen bilder her.", stay: bool = False) -> None:
+        self._turn_page()
+        self.box.set_view(view, empty, self.box.selected if stay else None)
+        for s in view.sections:
+            self._renew_held(s.assets or ())
+        self.b_back.setVisible(self._back is not None)
+        self._headline()
+        self._at_newest()
+        if not self.colours.isHidden():
+            self._count_colours()
+
+    def _renew_held(self, assets) -> None:
+        """The pictures held in the tray as they are now."""
+        new = {a.id: a for a in assets if a != self.held.get(a.id, a)} if self.held else None
+        if new:
+            self.held.update(new)
+            self.strip.show_items(self.tray(), set(self.held))
+
+    def _headline(self) -> None:
+        view = self.box.view_data
+        self.timeline.show_sections(view.sections)
+        if view.sections:
+            self.timeline.set_current(self.box.top_section() or view.sections[0])
+        self.view_title.setText(view.title)
+        self.order.setEnabled(not view.ranked)
+        self.order.setToolTip("Immich viser de som ligner mest først" if view.ranked else "Rekkefølgen bildene vises i")
+        videos = self._as_shown.get("kind") == "video"
+        self.view_count.setText(in_words(0, view.total) if videos and view.total else
+                                pictures(view.total))
+
+    def _load_section(self, section: Section, then=None) -> None:
+        view, began = self.box.view_data, self._edition
+
+        def done(assets):
+            if gone := self._gone_since(began, view):
+                assets = [a for a in assets if a.id not in gone]
+            self._put_stars(began, assets)
+            if section.assets is None:          # not fetched by "Velg alle" meanwhile
+                section.assets, section.count, section.loading = assets, len(assets), False
+            if self.box.view_data is view:
+                self.box.section_loaded(section)
+            self._renew_held(assets)
+            if then:
+                then()
+
+        def failed(exc):
+            section.loading = False
+            self._failed(exc)
+            if then:
+                then()
+        self.tasks.run(lambda: view.load(section), done, failed)
+
+    def select_all(self) -> None:
+        """Everything in the view, also what has not been shown yet. Once more: nothing."""
+        view, c = self.box.view_data, self.client
+        if not view or not view.total or (self._selecting and self._selecting[0] is view):
+            return
+        if self.box.all_selected():
+            return self.box.clear_selection()
+        missing = [s for s in view.sections if s.assets is None]
+        if not missing:
+            return self.box.select_all()
+        self._selecting = turn = (view,)        # its own for each time, so that one given up is never mistaken for the next
+
+        def work():
+            def load(section):
+                return view.load(section) if self._selecting is turn else []
+            if c.is_local:
+                return [load(s) for s in missing]
+            with ThreadPoolExecutor(4) as pool:
+                return list(pool.map(load, missing))
+
+        def done(found):
+            if self._selecting is not turn:         # the user has chosen something else meanwhile
+                return
+            self._selecting = None
+            for section, assets in zip(missing, found):
+                if section.assets is None:
+                    section.assets, section.count, section.loading = assets, len(assets), False
+            self.box.section_loaded(Section("", 0))
+            self.box.select_all()
+
+        def failed(exc):
+            if self._selecting is turn:
+                self._selecting = None
+            self._failed(exc)
+        self.tasks.run(work, done, failed)
+
+    # ---- tray
+    def tray(self) -> list[Asset]:
+        return list(OrderedDict([*self.held.items(), *self.box.selected.items()]).values())
+
+    def _selection(self) -> None:
+        self._selecting = None                  # what the user does now goes before what is still being fetched
+        self._catch_up()
+        self.strip.show_items(self.tray(), set(self.held))
+        self._want_sizes()
+        self._refresh_actions()
+
+    def _want_sizes(self) -> None:
+        if self.pages.currentWidget() is not self.viewer:       # nobody sees them there
+            self.sizes.want(self.strip.items)
+
+    def _tell_chosen(self) -> None:
+        if self.strip.items:
+            self.count.show_chosen(self.strip.items, len(self.held), self.sizes)
+
+    def _refresh_actions(self) -> None:
+        n = len(self.held.keys() | self.box.selected.keys())
+        writable = not self.locked
+        trash_view = bool(self.box.view_data and self.box.view_data.trash)
+        self._tell_chosen()
+        if not n:
+            self._tray_in.stop()
+            self.tray_bar.hide()
+            self._place_uploads()
+        elif self.tray_bar.isHidden() and not self._tray_in.isActive():
+            self._tray_in.start()
+        total = self.box.view_data.total if self.box.view_data else 0
+        every = bool(total) and self.box.all_selected()
+        if self.b_all.text():
+            self.b_all.setText("&Velg ingen" if every else "&Velg alle")
+        self.b_all.set_glyph("select_none" if every else "select_all")
+        self.b_all.setToolTip("Fjern alle valg (Ctrl+D)" if every else "Velg alle bildene i visningen (Ctrl+A)")
+        self.b_all.setAccessibleName("Velg ingen" if every else "Velg alle")
+        self.b_all.setEnabled(bool(total))
+        self.b_hold.setEnabled(bool(self.box.selected))
+        self.b_clear.setEnabled(bool(n))
+        self.b_upload.setEnabled(bool(n))
+        for b in (self.b_star, self.b_label, self.b_album, self.b_many):
+            b.setEnabled(bool(n) and writable and not trash_view)
+        self.b_trash.setEnabled(bool(n) and writable)
+        self.b_export.setEnabled(bool(n))
+        self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
+        self.b_import.setEnabled(writable)
+        self.b_trash.setAccessibleName("Gjenopprett" if trash_view else "Papirkurv")
+        if self.b_trash.text():
+            self.b_trash.setText("&Gjenopprett" if trash_view else "&Papirkurv")
+        self.act_ro.setChecked(not writable)
+        self.b_lock.setText("Endringer tillatt" if writable else "Skrivebeskyttet")
+        self.b_lock.set_glyph("unlock" if writable else "lock")
+        self.b_lock.setToolTip("Klikk for å låse, så ingenting på Immich-serveren kan endres" if writable else
+                               "Ingenting på Immich-serveren kan endres. Klikk for å tillate endringer")
+        self.b_trash.set_glyph("reset" if trash_view else "trash")
+        self.b_trash.setToolTip(trash_tip(trash_view, self.local))
+
+    def _show_tray(self) -> None:
+        self.tray_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.tray_bar.show()
+        self._place_uploads()
+        self._tray_live.start()
+
+    def _at_newest(self, *_args) -> None:
+        self.b_newest.setEnabled(not self.box.at_newest())
+
+    def hold(self) -> None:
+        self.held.update(self.box.selected)
+        self._selection()
+
+    def clear_tray(self) -> None:
+        self.box.setFocus()                 # before the button is disabled, or focus lands in a text field
+        self.held.clear()
+        self.box.clear_selection()
+
+    def _context_menu(self, pos) -> None:
+        menu = QMenu(self)
+        for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
+                        (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
+                        (self.b_export, self.export), (self.b_trash, self.trash)):
+            menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
+        if self.local:
+            menu.addSeparator()
+            menu.addAction(self.b_upload.icon(), "Last &opp til Immich …", self.upload_tray)
+            menu.addAction(icon("letters"), "Gi &nytt navn …\tF2", self.rename_files)
+            menu.addAction(self.b_folders.icon(), "&Vis i Utforsker", self.show_in_explorer)
+        menu.exec(pos)
+
+    # ---- changes on the server (all refused by the client in read-only mode)
+    def _change(self, call, done, refused=None) -> None:
+        """refused(exc): what to put right when it fails."""
+        if self.locked:
+            self.toast("Skrivebeskyttet: ingenting ble endret.")
+            return
+        def failed(exc):
+            self._failed(exc)
+            if refused:
+                refused(exc)
+            elif self.local:                    # some of it may have been done
+                self.reload()
+
+        def changed(result):
+            self._something_else()
+            done(result)
+        self.tasks.run(call, changed, failed)
+
+    def _known(self) -> list[Asset]:
+        """Every picture that is listed somewhere. The same one may be there several times."""
+        now = self.box.view_data
+        views = [v for v in (self._all, now, now and now.base, *(self._entire or ())) if v]
+        listed = [a for v in views for s in v.sections for a in s.assets or ()]
+        return list({id(a): a for a in (*listed, *self.held.values(), *self.box.selected.values(), *self.strip.items,
+                                        self.viewer.asset) if a}.values())
+
+    def star(self, items: list[Asset] | None = None) -> None:
+        items, c = items or self.tray(), self.client
+        if not items or not c or (self.box.view_data and self.box.view_data.trash):
+            return
+        on = not all(a.favorite for a in items)
+        ids = {a.id for a in items}
+
+        def done(_):
+            for a in (*items, *self._known()):
+                if a.id in ids:
+                    a.favorite = on
+            self._stale = True
+            self._edition += 1
+            self._starred |= dict.fromkeys(ids, (self._edition, on))
+            self.box.viewport().update()
+            self.viewer.refresh_star()
+        self._change(lambda: c.update_assets([a.id for a in items], isFavorite=on), done)
+
+    def label(self, items: list[Asset] | None = None) -> None:
+        items, c = items or self.tray(), self.client
+        if not items or not c or (self.box.view_data and self.box.view_data.trash):
+            return
+        if self.locked:
+            return self._change(None, None)
+        ids = [a.id for a in items]
+        few = self.local or len(ids) <= config.LABELS_LOOKED_UP
+        dialog = LabelDialog(self, len(ids), self._labels, [x for x in self._recent_labels if x in self._labels], "" if few else
+                             f"Du har valgt mer enn {config.LABELS_LOOKED_UP} bilder. Da kan du legge til etiketter, men ikke "
+                             "se eller fjerne dem bildene har fra før.", waiting=few)
+        if few:
+            self.tasks.run(lambda: c.labels_of(ids), lambda had: isValid(dialog) and dialog.show_current(had), self._failed)
+        saved = dialog.exec()
+        add, remove = dialog.add, dialog.remove
+        dialog.deleteLater()
+        if not saved or not (add or remove) or c is not self.client:
+            return
+
+        def done(_):
+            self._recent_labels = list(dict.fromkeys([*add, *self._recent_labels]))[:config.LABELS_RECENT]
+            self._labels = list(dict.fromkeys([*self._labels, *add]))
+            names = lambda labels: ", ".join(f"«{x}»" for x in labels)
+            on = "bildet" if len(ids) == 1 else f"{number(len(ids))} bilder"
+            self.toast(" ".join(filter(None, (add and f"La til {names(add)} på {on}.", remove and f"Fjernet {names(remove)} fra {on}."))))
+            self.viewer.refresh_labels(set(ids))
+            self._edition += 1
+            self.reload(tree_only=True)
+        self._change(lambda: c.change_labels(ids, add, remove), done)
+
+    def add_to_album(self) -> None:
+        items, c = self.tray(), self.client
+        if not items or not c or self.locked:
+            return
+        choices: dict[str, dict] = {}
+        for album in self.albums:
+            label = name = album["albumName"] or "Uten navn"
+            n = 2
+            while label in choices:             # albums may share a name
+                label, n = f"{name}  [{n}, {pictures(album['assetCount'])}]", n + 1
+            choices[label] = album
+        name, ok = QInputDialog.getItem(self, "Legg i album", "Velg et album, eller skriv et nytt navn:",
+                                        list(choices), 0, True)
+        name = name.strip()
+        if not ok or not name:
+            return
+        ids, match = [a.id for a in items], choices.get(name)
+
+        def done(result):
+            if match:
+                added = sum(r["success"] for r in result)
+                known = sum(r.get("error") == "duplicate" for r in result)
+                refused = len(result) - added - known
+                text = f"La {added} av {in_words(len(ids), 0)} i «{name}»."
+                text += f" {known} lå der fra før." if known else ""
+                text += f" {refused} ble avvist av serveren." if refused else ""
+            else:
+                text = f"Opprettet «{name}» med {in_words(len(ids), 0)}."
+            self.toast(text)
+            self._edition += 1                  # the album is not as it was, also where the way back leads
+            self.reload(tree_only=True)
+        self._change(lambda: c.add_to_album(match["id"], ids) if match else c.create_album(name, ids), done)
+
+    def trash(self, items: list[Asset] | None = None) -> None:
+        items, c, view = items or self.tray(), self.client, self.box.view_data
+        if not items or not c or self.locked:
+            return self._change(None, None) if items else None
+        ids = [a.id for a in items]
+        restore = bool(view and view.trash)
+        if not restore:
+            what = "bildet" if len(ids) == 1 else f"{len(ids)} bilder"
+            held = sum(i in self.held for i in ids)
+            extra = f" {held} av dem er holdt i bildeskuffen." if held and len(ids) > 1 else ""
+            if not ask(self, "Flytte til papirkurven?", f"Dette flytter {what} til papirkurven i {'Windows' if self.local else 'Immich'}.{extra} "
+                       "Du kan gjenopprette derfra.", "Flytt til papirkurven"):
+                return
+
+        if self.pages.currentIndex() == 0:
+            self.box.setFocus()
+
+        def left(ids: list[str]) -> None:
+            self.reload(tree_only=True)         # the counts in the list
+            if not restore and not c.is_local:
+                self.duplicates.forget(set(ids))
+            for i in ids:
+                self.held.pop(i, None)
+                self.box.selected.pop(i, None)
+            away, now = set(ids), self.box.view_data
+            self._edition += 1
+            self._gone = {i: n for i, n in self._gone.items() if i not in away} | ({} if restore else dict.fromkeys(ids, self._edition))
+            self._stale = self._stale or view is not self._all or now is not view       # months not fetched yet have the old count
+            for other in {id(v): v for v in (self._all, now and now.base, *(self._entire or ())) if v and v is not now}.values():
+                leave_out(other, away)          # what comes back when another colour is chosen
+            # The user may have moved on, but not to where these pictures are now.
+            if now is view or now and not restore and not now.trash and any(a.id in away for a in self.box.loaded_assets()):
+                self.box.remove_assets(away)
+                self._headline()
+                if self.pages.currentWidget() is self.viewer:
+                    self._viewer_after_removal(away)
+            else:
+                self._selection()
+            self._count_colours()
+        def refused(exc) -> None:
+            if played:
+                self.viewer.play_again(set(ids))
+            went = [i for i in ids if i not in set(exc.ids)] if isinstance(exc, Refused) else []
+            if went:
+                self._something_else()
+                left(went)
+            elif c.is_local and not isinstance(exc, Refused):       # some of it may have been done
+                self.reload()
+        played = c.is_local and self.viewer.let_go(set(ids))
+        self._change(lambda: c.restore_assets(ids) if restore else c.trash_assets(ids), lambda _: left(ids), refused)
+
+    # ---- viewer and slideshow
+    def _open_viewer(self) -> None:
+        pos = self.box.position()
+        if pos and self.client:
+            self.pages.setCurrentWidget(self.viewer)
+            self.viewer.open(pos)
+
+    def full_screen(self) -> None:
+        self._open_viewer()
+        if self.pages.currentWidget() is self.viewer:
+            self.viewer.toggle_full()
+
+    def _name_window(self, name: str) -> None:
+        looking = self.pages.currentWidget() is self.viewer
+        self.setWindowTitle(f"{name} – ImmiCasa" if name and looking else NAMED)
+
+    def _close_viewer(self) -> None:
+        self.pages.setCurrentIndex(0)
+        self.box.setFocus()
+        self._want_sizes()
+        if self._copied:
+            self.reload()
+        else:
+            self._catch_up()
+
+    def _copy_arrived(self) -> None:
+        """The server has had time to make thumbnails of a new copy."""
+        self._new_pictures()
+
+    def _viewer_after_removal(self, ids: set[str]) -> None:
+        if self.viewer.asset and self.viewer.asset.id not in ids:
+            return self.viewer.moved()
+        pos = self.viewer.pos
+        sections = self.box.view_data.sections if self.box.view_data else []
+        if not sections:
+            self.viewer.stop()
+            return self._close_viewer()
+        si = min(pos[0], len(sections) - 1)
+        self.viewer.open((si, min(pos[1], sections[si].count - 1)))
+
+    def _picture_changed(self, *assets: Asset) -> None:
+        c = self.client
+
+        def done(found):
+            news = {asset.id: info for asset, info in zip(assets, found)}
+            self._edition += 1
+            for asset in (*assets, *self._known()):
+                if info := news.get(asset.id):
+                    asset.thumbhash = info.get("thumbhash")
+                    if info.get("width") and info.get("height"):
+                        asset.ratio = info["width"] / info["height"]
+            self.box.section_loaded(Section("", 0))
+            self.sizes.forget()                 # it may have another shape and size now
+            self._want_sizes()
+
+        def ask_for(asset):
+            try:
+                return c.asset(asset.id)
+            except Exception:                   # the others are not to blame
+                return None
+        self.tasks.run(lambda: [ask_for(a) for a in assets], done, self._failed, quiet=True)
+
+    # ---- the same change to many
+    def _carry(self, name: str, tone) -> None:
+        self._carried = name, tone
+        self.toast("Lys, farge og effekt er kopiert. Velg bilder i biblioteket og trykk «Rediger» for å bruke det på dem.")
+
+    def edit_many(self) -> None:
+        items, c = self.tray(), self.client
+        if not items or not c or (self.box.view_data and self.box.view_data.trash):
+            return
+        if self.locked:
+            return self._change(None, None)
+        pos = self.box.find(items[0].id) if len(items) == 1 and items[0].is_image else None
+        if pos:                                 # one picture has more tools where it can be seen
+            self.box.go_to(pos)
+            self._open_viewer()
+            return self.viewer._set_editing(True)
+        if not any(a.is_image for a in items):
+            return self.toast("Videoer kan ikke redigeres.")
+        dialog = batch.BatchDialog(self, c, self.tasks, items, self._carried)
+        yes, recipe, wanted = dialog.exec(), dialog.recipe, dialog.pictures
+        dialog.deleteLater()
+        self.box.setFocus()
+        if not yes or c is not self.client:
+            return
+        turned = batch.on_the_picture(c, recipe)
+
+        def done(result):
+            if not result:
+                return
+            count = pictures(len(result.done))
+            if turned:
+                self._turned(c, result.done)
+            elif result.done:
+                self._something_else()
+                chosen = set(self.box.selected)
+
+                def show():                     # at once, unless the user is choosing others meanwhile
+                    self._copied = True
+                    self.reload(calm=chosen != set(self.box.selected))
+                QTimer.singleShot(0 if c.is_local else REDRAW_MS, show)
+            if turned and result.done:
+                self.toast(f"Roterte {count}.", lambda: self._turn_back(c, result.before))
+            untried = f" {pictures(result.untried)} ble ikke prøvd, fordi serveren ikke svarer." if result.untried else ""
+            if result.errors or result.lacks:
+                lacks = (" På noen av kopiene fulgte ikke album, stjerne, dato eller bildetekst med." if result.lacks else "")
+                self._report("Rediger", f"Endret {len(result.done)} av {pictures(len(wanted))}.{untried}{lacks}", result.errors, result.lacks)
+            elif not result.done:
+                self.toast("Avbrutt. Ingenting er endret.")
+            elif not turned:
+                self.toast(self._copies(len(result.done) - result.known, result.known, result.stills))
+        self._transfer("Redigerer …", lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done)
+
+    @staticmethod
+    def _copies(new: int, known: int, stills: int) -> str:
+        """What the user is told about new copies."""
+        if not new:
+            return {1: "Den samme kopien fantes fra før.", 2: "Begge kopiene fantes fra før."}.get(
+                known, f"Alle {number(known)} kopiene fantes fra før.")
+        text = "Lagret 1 ny kopi" if new == 1 else f"Lagret {number(new)} nye kopier"
+        text += f", og {number(known)} fantes fra før." if known else "."
+        text += " Originalen er urørt." if new + known == 1 else " Originalene er urørt."
+        return text + ("" if not stills else " Animasjonen ble et stillbilde." if new == 1 else " Animasjoner ble stillbilder.")
+
+    def _turned(self, c, assets: list[Asset]) -> None:
+        def drawn():                            # the server has had time to draw them
+            if c is self.client:
+                for a in assets:
+                    self.viewer.ahead.forget(a.id)
+                self._picture_changed(*assets)
+                if self._is_open({a.id for a in assets}):
+                    self.viewer._show()
+        QTimer.singleShot(REDRAW_MS, drawn)
+
+    def _is_open(self, ids: set[str]) -> bool:
+        """In the viewer, with nothing there that would be lost if it was shown anew."""
+        v = self.viewer
+        return self.pages.currentWidget() is v and v.asset is not None and v.asset.id in ids and not v.half_done
+
+    def _turn_back(self, c, before: list) -> None:
+        again = lambda: self._turn_back(c, before)
+
+        def done(result):
+            if not result:                      # `_failed` has told why
+                self._regret = again
+                return
+            self._turned(c, result.done)
+            left = len(result.before)
+            if left:
+                self.toast(f"{pictures(left)} er fortsatt rotert.",
+                           lambda: self._turn_back(c, result.before))
+            else:
+                self.toast("Bildet er som før." if len(before) == 1 else "Bildene er som før.")
+            if result.errors:
+                untried = f" {pictures(result.untried)} ble ikke prøvd, fordi serveren ikke svarer." if result.untried else ""
+                self._report("Angre", f"Noen av bildene er fortsatt rotert.{untried}", result.errors)
+        if c is not self.client:
+            return
+        if self.locked:
+            return self.toast("Skrivebeskyttet: ingenting ble endret.", again)
+        self._transfer("Angrer …", lambda p, x: batch.take_back(c, before, p, x), done)
+
+    def rename_files(self) -> None:
+        """New names for the chosen files. Only on this PC."""
+        items, c = self.tray(), self.client
+        if not items or not c or not self.local:
+            return
+
+        def look():
+            c.recover()                         # files that waited for an older name have it now, if they can
+            files = [(i, plain(path), taken) for i, path, taken in c.listed([a.id for a in items])]     # some may still wait
+            return files, Folders([path for _i, path, _taken in files])
+
+        def found(answer):
+            files, folders = answer
+            if c is not self.client or QApplication.activeModalWidget():       # F2 twice
+                return
+            if not files:
+                return self.toast("Filene finnes ikke lenger.")
+            named = [(path, taken) for _i, path, taken in files]
+            dialog = batch.RenameDialog(self, named, folders)
+            yes, wish = dialog.exec(), dialog.wish
+            dialog.deleteLater()
+            self.box.setFocus()
+            if yes and c is self.client:
+                count = "1 fil" if len(files) == 1 else f"{number(len(files))} filer"
+                work = lambda: c.rename([(i, new) for (i, *_), (_old, new) in zip(files, plan(named, wish))])
+                self._give_names(c, {i for i, *_ in files}, work, lambda: f"{count} har fått nytt navn.")
+        self.tasks.run(look, found, self._failed)
+
+    def _names_back(self, c, undo: list[tuple[str, str]]) -> None:
+        """undo: (id, the name it had)"""
+        there = undo
+
+        def work():
+            nonlocal there
+            paths = {i: path for i, path, _taken in c.listed([i for i, _old in undo])}
+            there = [(i, old) for i, old in undo if i in paths and os.path.exists(paths[i])]        # some may have been deleted since
+            if not there:
+                raise FileNotFoundError(errno.ENOENT, "", paths.get(undo[0][0], undo[0][1]))
+            return c.rename(there, back=True)
+
+        def told() -> str:
+            n, lost = len(there), len(undo) - len(there)
+            return (("Filen har det gamle navnet igjen." if n == 1 else f"{number(n)} filer har de gamle navnene igjen.")
+                    + (f" {'1 fil' if lost == 1 else f'{number(lost)} filer'} finnes ikke lenger." if lost else ""))
+        if c is self.client:
+            self._give_names(c, {i for i, _old in undo}, work, told, lambda: self._names_back(c, undo))
+
+    def _give_names(self, c, ids: set[str], work, told, undoing=None) -> None:
+        """ids: the pictures it is about. told: what to say. undoing: this is an undo, and what to offer again if it fails."""
+        played = self.viewer.let_go(ids)
+
+        def after(renamed: bool) -> None:
+            if c is not self.client:
+                return
+            if renamed and self._is_open(ids):  # its name is in the title and beside it
+                self.viewer._show()
+            elif played and self.viewer.asset:
+                self.viewer.play_again({self.viewer.asset.id})
+            if renamed:
+                self.box.moved |= ids
+                self._copied = True             # when the viewer is open, this waits until it is closed
+                self.reload()
+
+        def done(undo):
+            after(True)
+            self.toast(told(), None if undoing or not undo or c is not self.client else lambda: self._names_back(c, undo))
+
+        def failed(exc):
+            halfway = isinstance(exc, Halfway)
+            after(halfway)
+            if halfway:
+                self.find_pictures()            # tries to give back the last names as well
+            still = "Filene har fortsatt de nye navnene." if undoing else "Ingen filer fikk nytt navn."
+            self.toast(str(exc) if halfway else f"{still} {explain(exc)}", undoing if c is self.client else None)
+        self.tasks.run(work, done, failed)
+
+    def slideshow(self) -> None:
+        if not self.client or not self.box.view_data or not self.box.view_data.total:
+            return
+        pos = self.viewer.pos if self.pages.currentWidget() is self.viewer else self.box.position()
+        self.show_window = Slideshow(self.client, self.tasks, self.box, pos or (0, 0))
+        self.show_window.start()
+
+    # ---- files in and out
+    def _transfer(self, title: str, work, done) -> None:
+        """work(progress, cancel) runs in the background behind a dialog that can stop it."""
+        dlg = QProgressDialog(title, "Avbryt", 0, 0, self)
+        dlg.setWindowTitle("ImmiCasa")
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        dlg.setMinimumWidth(420)
+        dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        cancel = threading.Event()
+        dlg.canceled.connect(lambda: cancel.set())      # not the method itself: Qt would let go of it on the worker's thread
+        dlg.show()
+
+        def finish(result):
+            dlg.canceled.disconnect()
+            dlg.close()
+            dlg.deleteLater()
+            done(result)
+
+        def failed(exc):
+            finish(None)
+            self._failed(exc)
+        self.tasks.run(lambda: work(lambda n, total, name: self._progress.emit(dlg, n, total, name), cancel),
+                       finish, failed, quiet=True)
+
+    def _show_progress(self, dlg, n: int, total: int, name: str) -> None:
+        if dlg.isVisible():
+            dlg.setMaximum(total)
+            dlg.setValue(n)
+            dlg.setLabelText(f"{n + 1} av {total}" + (f": {name}" if name else ""))
+
+    def _report(self, title: str, text: str, errors: list[str], notes: Sequence[str] = ()) -> None:
+        """notes: about files that did not fail."""
+        box = QMessageBox(QMessageBox.Icon.Warning if errors or notes else QMessageBox.Icon.Information, title, text,
+                          QMessageBox.StandardButton.Ok, self)
+        if errors:
+            box.setInformativeText("1 fil feilet." if len(errors) == 1 else f"{number(len(errors))} filer feilet.")
+        if errors or notes:
+            box.setDetailedText("\n".join([*errors, *notes]))
+        box.exec()
+
+    def export(self) -> None:
+        ids, c = [a.id for a in self.tray()], self.client
+        if not ids or not c:
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Velg mappe for kopiene")
+        if folder:
+            self._transfer("Eksporterer …", lambda p, x: transfer.export(c, ids, Path(folder), p, x),
+                           lambda r: r and self._report("Eksport", f"Lagret {r[0]} av {'1 fil' if len(ids) == 1 else f'{number(len(ids))} filer'} i {folder}.", r[1]))
+
+    def _may_upload(self) -> bool:
+        if self._online and not self.conf["read_only"]:
+            return True
+        self.toast("Skrivebeskyttet: klikk på hengelåsen for å laste opp bilder." if self._online else
+                   "Velg Immich øverst til venstre for å laste opp." if self.local else "Koble til Immich først.")
+        return False
+
+    def _open_album(self) -> tuple[str, str] | None:
+        return (self._spec[2], self._spec[1]) if self._spec and self._spec[0] == "album" else None
+
+    def import_files(self) -> None:
+        if self._may_upload():
+            kinds = " ".join("*" + x for x in sorted(PICKED))
+            files, _kind = QFileDialog.getOpenFileNames(self, "Velg bildene du vil laste opp", "",
+                                                        f"Bilder og videoer ({kinds});;Alle filer (*)")
+            self.send_files(files, self._open_album())
+
+    def import_folder(self) -> None:
+        if self._may_upload():
+            folder = QFileDialog.getExistingDirectory(self, "Velg mappen du vil laste opp fra")
+            self.send_files([folder] if folder else [], self._open_album())
+
+    def paste(self) -> None:
+        paths = self._paths(QApplication.clipboard().mimeData())
+        if paths and self._may_upload():
+            self.send_files(paths, self._open_album())
+
+    def send_files(self, paths: list[str], album: tuple[str, str] | None = None) -> None:
+        """Single files are sent at once. A folder may hold thousands, so then the user is asked."""
+        c = self.client
+        if not paths or not self._may_upload():
+            return
+
+        def find():
+            files = transfer.find_media(paths, c.media_types())
+            return files, any(Path(p).is_dir() for p in paths)
+
+        def found(result):
+            files, folder = result
+            if c is not self.client or not self._may_upload():
+                return
+            if not files:
+                return self.toast("Fant ingen bilder eller videoer som Immich støtter.")
+            count = "1 fil" if len(files) == 1 else f"{number(len(files))} filer"
+            where = f"og legges i albumet «{album[1]}»" if album else ""
+            if folder and not ask(self, f"Laste opp {count}?", f"De lastes opp til Immich {where}".rstrip() + ". Filene på "
+                                  "PC-en blir ikke endret, og bilder som finnes fra før lastes ikke opp på nytt.", "Last opp"):
+                return
+            if not folder and len(files) < len(set(paths)):
+                self.toast(f"{len(set(paths)) - len(files)} av filene er ikke bilder eller videoer som Immich støtter.")
+            self.uploads.add(c, files, album)
+        self.tasks.run(find, found, self._failed)
+
+    @staticmethod
+    def _paths(mime) -> list[str]:
+        return [u.toLocalFile() for u in mime.urls() if u.isLocalFile()] if mime and mime.hasUrls() else []
+
+    def _album_at(self, pos) -> tuple[str, str] | None:
+        """The album files dropped here should go in: the one under the mouse, or the one being shown."""
+        spot = self.tree.viewport().mapFrom(self, pos)
+        if self.tree.isVisible() and self.tree.viewport().rect().contains(spot):
+            item = self.tree.itemAt(spot)
+            spec = item.data(0, ROLE) if item else None
+            return (spec[2], spec[1]) if spec and spec[0] == "album" else None
+        return self._open_album()
+
+    def dragEnterEvent(self, e) -> None:
+        if self._online and self._paths(e.mimeData()):
+            self._drag_over(e)
+
+    def dragMoveEvent(self, e) -> None:
+        self._drag_over(e)
+
+    def _drag_over(self, e) -> None:
+        e.setDropAction(Qt.DropAction.CopyAction)       # never "move": Utforsker would delete the files
+        e.accept()
+        album = self._album_at(e.position().toPoint())
+        self._drop.setText("Skrivebeskyttet. Klikk på hengelåsen først" if self.conf["read_only"] else
+                           f"Slipp for å legge bildene i «{album[1]}»" if album else "Slipp for å laste opp til Immich")
+        self._drop.setGeometry(self.width() // 2 - 260, self.height() // 2 - 70, 520, 140)
+        self._drop.show()
+        self._drop.raise_()
+
+    def dragLeaveEvent(self, _e) -> None:
+        self._drop.hide()
+
+    def dropEvent(self, e) -> None:
+        self._drop.hide()
+        paths, album = self._paths(e.mimeData()), self._album_at(e.position().toPoint())
+        e.setDropAction(Qt.DropAction.CopyAction)
+        e.accept()
+        if self._may_upload():
+            QTimer.singleShot(0, lambda: self.send_files(paths, album))      # Utforsker waits until this returns
+
+    def _place_uploads(self) -> None:
+        under = (UPLOAD_VIEWER if self.pages.currentWidget() is self.viewer else
+                 self.tray_bar.sizeHint().height() if not self.tray_bar.isHidden() else 0)
+        box = self.uploads
+        box.move(self.width() - box.width() - UPLOAD_EDGE, self.height() - box.height() - UPLOAD_EDGE - under)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._place_toast()
+        roomy = self.width() >= HEAD_ROOMY
+        if roomy != bool(self.b_show.text()):   # only the icons when it is narrow
+            for b, text in ((self.b_show, "&Lysbilder"), (self.b_newest, "Til &nyeste"), (self.b_all, "&Velg alle")):
+                b.shorten("" if not roomy else text)
+            self._refresh_actions()
+            self.view_count.setVisible(roomy)
+            self.zoom.setFixedWidth(120 if roomy else 60)
+            self.head.setSpacing(10 if roomy else 6)
+        wide = self.width() >= TRAY_ROOMY
+        if wide != bool(self.b_hold.text()):
+            for b, text in self._tray_words.items():
+                b.shorten(text if wide else "")
+            self._refresh_actions()
+        self.activity.setGeometry(0, 0, self.width(), 3)
+        self._place_uploads()
+
+    def _show_uploaded(self, ident: str, name: str) -> None:
+        if self.local:
+            return self.toast("Velg Immich øverst til venstre for å se bildet.")
+        c, asset = self.client, None
+        if self.pages.currentWidget() is self.viewer:
+            if not self.viewer.may_close(lambda: self._show_uploaded(ident, name)):
+                return
+            asset = self.viewer.asset
+            self.viewer.stop()
+
+        def shown(_view):
+            self.box.go_to((0, 0))
+            self._open_viewer()
+        self._visit(name, lambda: one_view(c, name, ident), asset, shown)
+
+    def _failed(self, exc: Exception) -> None:
+        text = "Skrivebeskyttet: ingenting ble endret." if isinstance(exc, ReadOnlyError) else f"Noe gikk galt: {explain(exc)}"
+        self.toast(text)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        paint_title_bar(self)
+        self.box.setFocus()
+
+    def _close_again(self) -> None:
+        self._quit_asked = True                 # about the uploads, before the picture was saved
+        self.close()
+
+    def closeEvent(self, e) -> None:
+        asked, self._quit_asked = self._quit_asked, False
+        e.ignore()
+        if self.uploads.left and not asked and not ask(
+                self, "Avslutte opplastingen?", ("1 fil er" if self.uploads.left == 1 else f"{number(self.uploads.left)} filer er")
+                + " ikke lastet opp ennå.", "Avslutt"):
+            return
+        if self.pages.currentWidget() is self.viewer and not self.viewer.may_close(self._close_again):
+            return
+        if self.viewer.busy(self._close_again):
+            return self.toast("Lagrer endringene. Appen lukkes når det er gjort.")
+        self.finder.stop(wait=2)
+        self.counting.stop(wait=2)
+        if self.duplicates.busy(self._close_again):
+            return self.toast("Rydder duplikater. Appen lukkes når det er gjort.")
+        self.conf["cell"] = self.zoom.value()
+        place = self.viewer.full.before if self.viewer.full.on else self.saveGeometry()
+        self.conf["window"] = bytes(place.toBase64()).decode()
+        self._when_open.clear()                 # no questions from a window that is gone
+        self.hide()                             # nobody has to look at it while the last ones finish
+        self._connects += 1                     # and nothing more is opened
+        try:
+            self.sizes.set_client(None)
+            self.uploads.abandon()
+            self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)
+            for tasks in (self.viewer.details, self.viewer.ahead._quiet, self.sizes.tasks):
+                tasks.pool.waitForDone(CLOSE_WAIT_MS)
+            self.tasks.pool.waitForDone(CLOSE_WAIT_MS)       # a change on its way must arrive
+            settings.save(self.conf)
+            self.viewer.stop()
+            if self.relay:
+                self.relay.close()
+            self.thumbs.stop()
+        finally:
+            e.accept()                          # or the app would run on where nobody sees it

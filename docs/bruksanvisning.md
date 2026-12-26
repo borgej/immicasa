@@ -1,0 +1,127 @@
+# Bruksanvisning for ImmiCasa
+
+En Windows-app for bildene på PC-en og i [Immich](https://immich.app), med arbeidsflyten fra gamle Picasa.
+Bytt mellom **Denne PC-en** og **Immich** øverst til venstre. Appen er ikke laget av eller knyttet til Immich eller Google.
+
+- **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
+- **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
+- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Album og år ligger i sidelisten.
+- **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
+- **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
+  Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
+- **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
+- **Farger:** trykk på paletten over bildene (Ctrl+Shift+F) og velg en farge. Tallet under hver viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
+- **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
+- **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet blir nye kopier, og animerte bilder blir stillbilder i kopien. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
+- **Bildevisning:** filmstripe, zoom og bildetekst. Til høyre står dato, sted, kamera, histogram og hvem som er i bildet. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
+- **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
+- **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram over «Om bildet», og **Ferdig** for å gå tilbake.
+- **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon. Esc går tilbake.
+- **Video og animasjoner:** lydstyrken huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
+- **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
+- **Redigering:** se under.
+- **Lysbilder og eksport.**
+
+## Bilder på PC-en
+
+Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk alltid**, **Søk én gang** eller **Ikke ta med**, og
+undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
+
+- Appen endrer aldri innholdet i bildefilene. Stjerner, album og bildetekster lagres i appens egen database.
+- Redigerte bilder lagres som en ny fil i samme mappe.
+- **Gi nytt navn** (F2) gir de valgte filene et felles navn med nummer, og datoen foran om du vil. Stjerner, album og etiketter følger med, og det gjør også XMP-filer fra Lightroom, darktable og digiKam. Ctrl+Z angrer. Blir appen stoppet midt i, får filene de gamle navnene igjen neste gang den starter. Er en fil i bruk i et annet program, får den navnet sitt når den er ledig.
+- Fargene i bildene finnes første gang du bruker fargefilteret. Det går i bakgrunnen, og bare én gang for hvert bilde. Bilder på en disk som ikke er koblet til, tas når den er tilbake.
+- **Papirkurv** legger filene i papirkurven i Windows.
+- **Til Immich** laster opp det du har valgt. Bilder som finnes der fra før, lastes ikke opp på nytt.
+- Nye bilder dukker opp når appen starter, når du kommer tilbake til den, eller med F5. Har du valgt flere bilder, venter de til du er ferdig, så ingenting flytter seg mens du velger.
+- Etiketter leses fra filene (fra blant annet Picasa, Lightroom, digiKam og Windows).
+- Noen formater, som HEIC og RAW, krever at Windows selv har støtte for dem.
+
+## Laste opp til Immich
+
+Dra bilder eller mapper inn i vinduet, lim inn filer kopiert i Utforsker (Ctrl+V), eller bruk **Importer**.
+Slipper du dem på et album i sidelisten, eller mens et album er åpent, legges de også i albumet.
+
+Enkeltbilder lastes opp med en gang. For mapper spør appen først. Panelet nede i hjørnet viser om hvert bilde er
+lastet opp, finnes fra før eller feilet. Klikk et bilde for å åpne det. Filene på PC-en blir aldri endret eller flyttet.
+
+## Rydde duplikater
+
+**Duplikater** i sidelisten viser gruppene Immich har funnet. Det beste bildet er valgt på forhånd: flest piksler, deretter størst fil.
+
+- **Enter** rydder gruppene du ser på skjermen, og viser de neste. **Angre** (Ctrl+Z) virker i seks sekunder, og ingenting sendes til Immich før det.
+- **Klikk** et bilde for å beholde det i stedet. Ctrl+klikk beholder flere, og B beholder alle.
+- **Mellomrom** viser bildene store, side om side.
+- **Rydd alle** tar alt i listen på én gang, etter en bekreftelse.
+
+Listen kan deles opp:
+
+- **Sikre:** samme navn, tidspunkt og utsnitt.
+- **Se over:** navnet eller tidspunktet er forskjellig, eller gruppen har flere ulike bilder. Det beste av hvert bilde beholdes.
+- **Trolig ulike:** for eksempel bilder tatt rett etter hverandre. Her foreslås ingenting fjernet.
+- **Video:** Immich har bare sammenlignet ett stillbilde.
+
+Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde beholdes, får det med seg album, stjerne og etiketter fra de andre. Beholdes flere, flyttes ikke dette.
+
+## Redigering
+
+- **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Auto kontrast, Auto farge og fyll-lys.
+- **Lys:** høylys, skygger, lysstyrke, kontrast, gamma og fargetemperatur.
+- **Effekter:** 15 effekter med styrke, blant annet sepia, svart-hvitt, vignett og Lomo.
+
+**Forbedre** strekker tonene mot svart og hvitt, demper fargestikk og justerer mellomtonene.
+
+Beskjæring, rotering og speiling lagres på bildet i Immich, og kan angres der. Alt annet lagres som en ny kopi,
+«navn (redigert).jpg», fordi Immich ikke kan lagre slike endringer. Originalen blir aldri endret.
+
+## Skrivebeskyttelse
+
+Appen starter skrivebeskyttet. Da stoppes alt som kan endre noe på serveren før det sendes.
+Klikk hengelåsen øverst når du vil bruke stjerner, album, papirkurv, redigering, ansikter og import.
+
+## Etiketter
+
+Velg ett eller flere bilder og trykk **T**. Skriv noen bokstaver og trykk Enter for å legge til etiketten, og Enter
+en gang til for å lagre. Klikk på en etikett for å fjerne den. Skråstrek gir nivåer: `Ferie/Italia`.
+
+For bilder på PC-en lagres etikettene bare i ImmiCasa, og bildefilene endres aldri. Når du bruker **Til Immich**, sendes
+etikettene og bildeteksten med i en sidecar-fil (XMP). Finnes bildet i Immich fra før, legges bare etikettene til.
+Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligger i selve bildefilen.
+
+## Innstillinger
+
+I menyen øverst til høyre (Ctrl+,) velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
+hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+
+## Utseende
+
+Appen følger lyst eller mørkt tema i Windows. Du kan velge fast tema i menyen øverst til høyre.
+
+## Tastatur
+
+| Tast | Handling |
+| --- | --- |
+| Piltaster, Enter, Esc | Forrige/neste, åpne, tilbake |
+| E | Rediger / ferdig |
+| Ctrl+E | Rediger alle de valgte bildene |
+| F2 | Gi filene på PC-en nytt navn |
+| Ctrl+Shift+F | Finn bilder etter farge |
+| Ctrl+Shift+C | Kopier redigeringen fra bildet, til bruk på andre |
+| F11 | Fullskjerm |
+| M, pil opp / ned | Lyd av / på og lydstyrke, når du ser en video |
+| Mellomrom | Stjerne |
+| Alt + understreket bokstav | Knappen eller menyvalget med den bokstaven |
+| T | Etiketter på bildet eller de valgte bildene |
+| Ctrl+A | Velg alle bildene i visningen, eller ingen |
+| Ctrl+H / Ctrl+D | Hold utvalget / opphev utvalget |
+| Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre |
+| Ctrl+Z / Ctrl+Y | Angre / gjør om |
+| I | Vis eller skjul panelet om bildet |
+| Home | Til de nyeste bildene |
+| Ctrl+4 | Lysbilder |
+| Ctrl+M / Ctrl+Shift+M | Last opp bilder / en mappe |
+| Ctrl+V | Last opp filer kopiert i Utforsker |
+| Ctrl+Shift+S | Eksporter |
+| Ctrl+, | Innstillinger |
+| F5 | Oppdater, og let etter nye bilder på PC-en |
+| Delete | Flytt til papirkurven i Immich eller Windows |

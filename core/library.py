@@ -1,0 +1,313 @@
+"""Assets and the sections (one per month) they are shown in. Qt-free."""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
+from functools import wraps
+
+from core import colours, config
+
+MONTHS = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september",
+          "oktober", "november", "desember"]
+
+
+@dataclass(slots=True)
+class Asset:
+    id: str
+    taken: str
+    is_image: bool = True
+    favorite: bool = False
+    ratio: float = 1.0
+    duration: int | None = None
+    thumbhash: str | None = None
+    owner: str = ""
+    place: str = ""
+
+    @property
+    def cache_key(self) -> str:
+        """Changes when the picture changes (an edit gives a new thumbhash)."""
+        return self.id + "-" + hashlib.sha1((self.thumbhash or "").encode()).hexdigest()[:8]
+
+
+@dataclass(slots=True)
+class Section:
+    title: str
+    count: int
+    bucket: str = ""
+    assets: list[Asset] | None = None
+    loading: bool = False
+
+
+@dataclass(slots=True)
+class View:
+    """What the lightbox is showing: a title, its sections and how to fill one."""
+    title: str
+    sections: list[Section]
+    load: Callable[[Section], list[Asset]] | None = None
+    album_id: str | None = None
+    trash: bool = False
+    filters: dict = field(default_factory=dict)
+    ranked: bool = False            # the server chose the order
+    base: View | None = None        # everything, when this is only what has a certain colour
+
+    @property
+    def total(self) -> int:
+        return sum(s.count for s in self.sections)
+
+
+NEWEST, OLDEST, NAME, NAME_DOWN, SIZE = "newest", "oldest", "name", "name_down", "size"
+SIZES = ((100 << 20, "Over 100 MB"), (20 << 20, "20–100 MB"), (5 << 20, "5–20 MB"), (1 << 20, "1–5 MB"), (0, "Under 1 MB"))
+
+
+def is_month(bucket: str) -> bool:
+    """Sorted by name or size there are other headings: 'name:A', 'size:0'."""
+    return bucket[:1].isdigit()
+
+
+def month_title(bucket: str) -> str:
+    kind, _, what = bucket.partition(":")
+    if what:
+        return SIZES[int(what)][1] if kind == SIZE else what
+    year, month = bucket[:4], int(bucket[5:7])
+    return f"{MONTHS[month - 1].capitalize()} {year}"
+
+
+def assets_from_bucket(d: dict) -> list[Asset]:
+    n = len(d["id"])
+    blank = [None] * n
+    cities, countries = d.get("city") or blank, d.get("country") or blank
+    return [Asset(d["id"][i], d["fileCreatedAt"][i], d["isImage"][i], d["isFavorite"][i], d["ratio"][i] or 1.0,
+                  d["duration"][i], d["thumbhash"][i], d["ownerId"][i],
+                  ", ".join(x for x in (cities[i], countries[i]) if x)) for i in range(n)]
+
+
+def asset_from_dto(d: dict) -> Asset:
+    w, h = d.get("width") or 0, d.get("height") or 0
+    return Asset(d["id"], d["localDateTime"], d["type"] == "IMAGE", d["isFavorite"], w / h if w and h else 1.0,
+                 d.get("duration"), d.get("thumbhash"), d["ownerId"])
+
+
+def load_all(view: View) -> list[list[Asset]]:
+    """The pictures of every section, also those nobody has seen yet. The view itself is left as it is."""
+    with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+        return list(pool.map(lambda s: view.load(s) if s.assets is None else s.assets, view.sections))
+
+
+def whole(view: View) -> View:
+    """Everything the view stands for, with all its pictures. What is on the screen is left as it is."""
+    base = view.base or view
+    if all(s.assets is not None for s in base.sections):
+        return base
+    return replace(base, sections=[Section(s.title, len(assets), s.bucket, assets) for s, assets in zip(base.sections, load_all(base))])
+
+
+def leave_out(view: View | None, ids: set[str]) -> None:
+    """Pictures that are gone, for a view that is not on the screen."""
+    for s in view.sections if view else ():
+        if s.assets is not None:
+            s.assets = [a for a in s.assets if a.id not in ids]
+            s.count = len(s.assets)
+    if view:
+        view.sections = [s for s in view.sections if s.count]
+
+
+def _colours(assets: list[Asset]) -> Iterator[tuple[Asset, int]]:
+    """Each picture in Immich and its colours. The first time takes a while when there are many. It is done in turns with
+    short rests, since all this time the window would have to wait in line for every little thing."""
+    began = time.perf_counter()
+    for a in assets:
+        yield a, colours.of_code(a.thumbhash)
+        if time.perf_counter() - began > config.COLOUR_TURN_S:
+            time.sleep(config.COLOUR_REST_S)
+            began = time.perf_counter()
+
+
+def count_colours(client, view: View, kind: str = "") -> dict[str, int]:
+    """How many of the pictures have each colour, whichever colour is shown now. For Immich the view must be whole."""
+    if client.is_local:
+        return client.count_colours(**{k: v for k, v in (view.filters or {}).items() if k != "colour"}, kind=kind)
+    each = Counter(bits for _a, bits in _colours([a for s in (view.base or view).sections for a in s.assets or ()]))
+    return {name: sum(n for bits, n in each.items() if bits & bit) for name, bit in colours.BITS.items()}
+
+
+def only_colour(view: View, colour: str) -> View:
+    """What has this colour among pictures in Immich, and with no colour everything again. Immich cannot search for
+    colours itself, but it sends a small code with each picture that tells enough."""
+    if not colour:
+        return view.base or view
+    base = whole(view)
+    bit, sections = colours.BITS[colour], []
+    having = {id(a) for a, bits in _colours([a for s in base.sections for a in s.assets]) if bits & bit}
+    for s in base.sections:
+        kept = [a for a in s.assets if id(a) in having]
+        if kept:
+            sections.append(Section(s.title, len(kept), s.bucket, kept))
+    return replace(base, sections=sections, load=None, base=base)
+
+
+def _by_colour(make):
+    """Lets what makes a view take `colour` too. The library on the PC does it by itself."""
+    @wraps(make)
+    def made(client, *args, colour: str = "", **more) -> View:
+        if not colour:
+            return make(client, *args, **more)
+        if client.is_local:
+            return make(client, *args, colour=colour, **more)
+        return only_colour(make(client, *args, **more), colour)
+    return made
+
+
+@_by_colour
+def timeline_view(client, title: str, album_id: str | None = None, trash: bool = False, by: str = NEWEST, kind: str = "",
+                  **filters) -> View:
+    """by: the order. kind: "image" or "video" for only those. Immich itself only knows the order by date."""
+    if trash:
+        filters["isTrashed"] = True
+    elif album_id:
+        filters["albumId"] = album_id
+    else:
+        filters.setdefault("visibility", "timeline")
+        filters["withStacked"] = True if set(filters) == {"visibility"} else None
+    asked, filters = filters, dict(filters)
+    if kind and not client.is_local:
+        return _one_kind(client, View(title, [], None, album_id, trash, asked), filters, by, kind)
+    if client.is_local:
+        filters |= {"by": by, "kind": kind}
+    elif by == OLDEST:
+        filters["order"] = "asc"
+    sections = [Section(month_title(b["timeBucket"]), b["count"], b["timeBucket"])
+                for b in client.buckets(**filters)]
+    return View(title, sections, lambda s: assets_from_bucket(client.bucket(s.bucket, **filters)),
+                album_id, trash, asked)
+
+
+def _one_kind(client, view: View, filters: dict, by: str, kind: str) -> View:
+    """Only pictures or only videos in Immich. Its timeline cannot tell them apart, but its search can. The videos
+    are few, so all of them are listed; the pictures are what is left of the timeline."""
+    names = {"albumId": "albumIds", "personId": "personIds", "tagId": "tagIds"}
+    asked = {names[k]: [v] for k, v in filters.items() if k in names}
+    asked |= {k: v for k, v in filters.items() if k in ("isFavorite", "visibility") and v is not None}
+    if filters.get("isTrashed"):
+        asked |= {"withDeleted": True, "trashedAfter": "1970-01-01T00:00:00.000Z"}
+    if by == OLDEST:
+        filters, asked = filters | {"order": "asc"}, asked | {"order": "asc"}
+    mine = "" if "albumIds" in asked else client.me()["id"]
+    videos: dict[str, list[Asset]] = {}
+    page: int | None = 1
+    while page:
+        result = client.search("", False, page, config.KIND_PAGE, type="VIDEO", **asked)
+        for d in result["items"]:
+            a = asset_from_dto(d)
+            if mine and a.owner != mine:        # from a partner; the timeline only has the user's own
+                continue
+            videos.setdefault(a.taken[:7] + "-01", []).append(a)
+        page = int(result["nextPage"]) if result.get("nextPage") else None
+    if kind == "video":
+        view.sections = [Section(month_title(m), len(found), m, found) for m, found in videos.items()]
+        return view
+    load = lambda bucket: [a for a in assets_from_bucket(client.bucket(bucket, **filters)) if a.is_image]
+    for b in client.buckets(**filters):
+        left = b["count"] - len(videos.get(b["timeBucket"][:7] + "-01", ()))
+        there = None
+        if left <= 0:                           # the search may know of more videos than the timeline shows
+            there = load(b["timeBucket"])
+            left = len(there)
+        if left:
+            view.sections.append(Section(month_title(b["timeBucket"]), left, b["timeBucket"], there))
+    view.load = lambda s: load(s.bucket)
+    return view
+
+
+@_by_colour
+def day_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> View:
+    """Every picture from one day ('2026-12-24'), by the clock where it was taken."""
+    if client.is_local:
+        found = filter_view(client, day_title(day), by, kind, day=day, **filters)
+        assets = [a for s in found.sections for a in s.assets]
+        return View(found.title, [Section(found.title, len(assets), day, assets)] if assets else [], filters=found.filters)
+    d = client.bucket(day[:8] + "01", visibility="timeline", withStacked=True)
+    offsets = d.get("localOffsetHours") or [0] * len(d["id"])
+    assets = [a for a, hours in zip(assets_from_bucket(d), offsets)
+              if (datetime.fromisoformat(a.taken[:19]) + timedelta(hours=hours or 0)).date().isoformat() == day and (not kind or a.is_image == (kind == "image"))]
+    if by == OLDEST:
+        assets.reverse()
+    title = day_title(day)
+    return View(title, [Section(title, len(assets), day, assets)] if assets else [])
+
+
+def pictures(n: int) -> str:
+    return "1 bilde" if n == 1 else f"{number(n)} bilder"
+
+
+def number(n: int) -> str:
+    return f"{n:,}".replace(",", "\u00a0")
+
+
+def file_size(size: int) -> str:
+    if size >= 1e9:
+        return f"{size / 1e9:.1f} GB".replace(".", ",")
+    return f"{size / 1e6:.1f} MB".replace(".", ",") if size >= 1e5 else f"{max(1, round(size / 1e3))} kB"
+
+
+def day_title(day: str) -> str:
+    return f"{int(day[8:10])}. {MONTHS[int(day[5:7]) - 1]} {day[:4]}"
+
+
+def _order(client, by: str, kind: str) -> dict:
+    if client.is_local:
+        return {"by": by, "kind": kind}
+    return ({"order": "asc"} if by == OLDEST else {}) | ({"type": kind.upper()} if kind else {})
+
+
+@_by_colour
+def filter_view(client, title: str, by: str = NEWEST, kind: str = "", **filters) -> View:
+    """Everything the server finds for e.g. city='Tromsø', newest first unless told otherwise."""
+    asked = dict(filters)
+    filters |= _order(client, by, kind)
+    assets: list[Asset] = []
+    page: int | None = 1
+    size = config.FILTER_LIMIT if client.is_local else config.FILTER_PAGE      # sorting once is enough
+    while page and len(assets) < config.FILTER_LIMIT:
+        result = client.search("", False, page, size, **filters)
+        assets += [asset_from_dto(d) for d in result["items"]]
+        page = int(result["nextPage"]) if result.get("nextPage") else None
+    if page:
+        title += f" (de {config.FILTER_LIMIT} {'nyeste' if by == NEWEST else 'første'})"
+    if by not in (NEWEST, OLDEST):
+        return View(title, [Section(title, len(assets), assets=assets)] if assets else [], filters=asked)
+    months: dict[str, list[Asset]] = {}
+    for a in assets:
+        months.setdefault(a.taken[:7] + "-01", []).append(a)
+    return View(title, [Section(month_title(m), len(found), m, found) for m, found in months.items()], filters=asked)
+
+
+def one_view(client, title: str, asset_id: str) -> View:
+    d = client.asset(asset_id)
+    a = asset_from_dto(d)
+    month = a.taken[:7] + "-01"
+    return View(title, [Section(month_title(month), 1, month, [a])], trash=bool(d.get("isTrashed")))
+
+
+@_by_colour
+def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMIT, by: str = NEWEST, kind: str = "",
+                **filters) -> View:
+    if client.is_local:                 # every hit, month by month
+        return timeline_view(client, f"Søk: {query}", by=by, kind=kind, query=query, **filters)
+    assets: list[Asset] = []
+    page: int | None = 1
+    while page and len(assets) < limit:
+        result = client.search(query, smart, page, config.SEARCH_PAGE, **_order(client, NEWEST if smart else by, kind))
+        assets += [asset_from_dto(d) for d in result["items"]]
+        page = int(result["nextPage"]) if result.get("nextPage") else None
+        if smart:                       # ranked by likeness: later pages are mostly noise
+            break
+    title = f"Søk: {query}"
+    if page and not smart:
+        title += f" (de {len(assets)} første)"
+    return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=smart)

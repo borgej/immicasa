@@ -1,0 +1,1000 @@
+"""The library on this PC. It answers the same questions as the Immich client, from a small database, so every page
+of the app works for both. Picture files are only read: stars, albums and captions live in the database, an edited
+picture is saved as a new file, and deleting goes through the Windows recycle bin. Qt-free."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import threading
+import uuid
+from collections.abc import Callable
+from contextlib import contextmanager
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import BinaryIO
+
+from core import colours, config, metadata, rename
+from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES
+from core.shared import Shared
+from core.transfer import free_path, safe_name
+
+ALWAYS, ONCE, NEVER = "always", "once", "never"
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY, path TEXT NOT NULL, folder TEXT NOT NULL, name TEXT NOT NULL, size INTEGER, mtime REAL,
+  image INTEGER, width INTEGER, height INTEGER, taken TEXT, month TEXT, make TEXT, model TEXT, aperture REAL,
+  exposure TEXT, iso INTEGER, focal REAL, lat REAL, lon REAL, caption TEXT, duration INTEGER, words TEXT,
+  shot TEXT, whole INTEGER, fresh INTEGER, colours INTEGER, place TEXT);
+CREATE INDEX IF NOT EXISTS by_month ON files (month, taken);
+CREATE INDEX IF NOT EXISTS by_folder ON files (folder);
+CREATE TABLE IF NOT EXISTS tags (file TEXT, tag TEXT, PRIMARY KEY (file, tag)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS by_tag ON tags (tag);
+CREATE TABLE IF NOT EXISTS labels (
+  file TEXT, tag TEXT, added INTEGER, PRIMARY KEY (file, tag)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS albums (id TEXT PRIMARY KEY, name TEXT);
+CREATE TABLE IF NOT EXISTS album_files (album TEXT, file TEXT, PRIMARY KEY (album, file)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS by_file ON album_files (file);
+CREATE TABLE IF NOT EXISTS lost (
+  path TEXT, name TEXT, size INTEGER, mtime REAL, star INTEGER, note TEXT, albums TEXT, just_now INTEGER);
+CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY, mode TEXT, searched INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS moving (
+  n INTEGER PRIMARY KEY, job TEXT, picture TEXT, kind INTEGER, goal TEXT, other TEXT, now TEXT, disk TEXT, inode TEXT,
+  size INTEGER, mtime INTEGER, waits INTEGER);
+"""
+# id: the same for as long as the picture is in the library, also when the app gives the file a new name. place: from the path.
+# tags: what each picture has now. labels: what the user has added to (1) or taken from (0) those in the file itself.
+# shot: the time the camera wrote; whole: the file could be read; fresh: found since the last completed search.
+# colours: see core/colours.py; empty until it has been worked out, and again when the file has changed.
+# moving: files that are getting new names right now. picture: its id; kind: empty for the picture itself, and for the notes
+# beside it which of `rename.notes` it is; goal: the name it should have if anything goes wrong; other: the new one; now: where
+# it was last seen; waits: 1 for a file that will get its goal later, since it is in use or its disk is away.
+# lost: stars, captions and albums of files that are gone, until the same file turns up again.
+COLUMNS = ("id path folder name size mtime image width height taken month make model aperture exposure iso focal lat lon "
+           "caption duration words shot whole fresh place").split()
+
+
+def ident(path: str) -> str:
+    """The same for the same path, however it is written. A new file gets this as its id, unless a picture has it already."""
+    return hashlib.sha1(os.path.normcase(path).encode("utf-8", "surrogatepass")).hexdigest()[:32]
+
+
+def inside(folder: str) -> tuple[str, list[str]]:
+    """SQL for everything in a folder and below it."""
+    start = folder.rstrip("\\") + "\\"
+    return "(folder = ? OR (folder >= ? AND folder < ?))", [folder, start, start[:-1] + "]"]    # ] comes after \
+
+
+class Refused(ValueError):
+    """Some of it could not be done. ids: the pictures that are as they were."""
+
+    def __init__(self, text: str, ids: list[str]):
+        super().__init__(text)
+        self.ids = ids
+
+
+MARKED = ("(id IN (SELECT file FROM marks) OR id IN (SELECT file FROM album_files) "
+          "OR id IN (SELECT file FROM labels))")
+
+
+class Catalog:
+    read_only = False                           # nothing here touches the user's own files
+    is_local = True
+
+    def __init__(self, database: Path, draw: Callable[[str, str], bytes], recycle: Callable[[str], bool]):
+        """draw(path, "thumbnail" | "preview" | "fullsize") gives the bytes of a picture."""
+        self.database, self._draw, self._recycle = database, draw, recycle
+        self._writing, self._opening = threading.RLock(), threading.Lock()
+        self._moving = Shared(database)         # files get new names, in any window; always taken before _writing
+        self._open: dict[int, sqlite3.Connection] = {}      # by thread; threading.local starts anew for each job in Qt
+        try:
+            self._prepare()
+        except sqlite3.DatabaseError as exc:    # damaged: keep it aside, and start over
+            self.close()
+            if isinstance(exc, sqlite3.OperationalError):       # in use, or the disk is full: nothing wrong with it
+                raise
+            os.replace(database, database.with_suffix(".damaged"))
+            for extra in ("-wal", "-shm"):
+                Path(str(database) + extra).unlink(missing_ok=True)
+            self._prepare()
+
+    def _prepare(self) -> None:
+        with self.write() as db:
+            for statement in SCHEMA.split(";"):      # not executescript: it ends the transaction, and all this is one step
+                db.execute(statement)
+            if "labels" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:     # made before 0.6
+                db.execute("ALTER TABLE lost ADD COLUMN labels TEXT DEFAULT '[]'")
+                rows = db.execute("SELECT id, path, caption, make, model FROM files").fetchall()    # without the labels
+                db.executemany("UPDATE files SET words = ? WHERE id = ?", [(_words(*r[1:]), r["id"]) for r in rows])
+            columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]
+            if "colours" not in columns:        # made before 0.9
+                db.execute("ALTER TABLE files ADD COLUMN colours INTEGER")
+            if "place" not in columns:
+                db.execute("ALTER TABLE files ADD COLUMN place TEXT")
+                db.execute("UPDATE files SET place = id")
+                self._find_words(db, [r[0] for r in db.execute("SELECT file FROM marks WHERE note IS NOT NULL")])
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS by_place ON files (place)")
+            db.execute("UPDATE OR REPLACE files SET place = id WHERE place IS NULL")     # stored by an older version meanwhile
+            db.execute("SELECT COUNT(*) FROM files").fetchone()
+
+    @property
+    def db(self) -> sqlite3.Connection:
+        """One connection per thread, so that reading never waits for the search through the folders."""
+        thread = threading.get_ident()
+        db = self._open.get(thread)
+        if db is None:
+            db = sqlite3.connect(self.database, check_same_thread=False, timeout=30, isolation_level=None)
+            with self._opening:
+                self._open[thread] = db
+            db.row_factory = sqlite3.Row
+            db.create_function("natural", 1, _natural_kept, deterministic=True)
+            db.create_function("initial", 1, initial, deterministic=True)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+        return db
+
+    @contextmanager
+    def write(self):
+        with self._writing:
+            db = self.db
+            nested = db.in_transaction
+            if not nested:
+                db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+            except BaseException:
+                if not nested and db.in_transaction:
+                    db.execute("ROLLBACK")
+                raise
+            if not nested and db.in_transaction:
+                db.execute("COMMIT")
+
+    def close(self) -> None:
+        with self._writing, self._opening:
+            for db in self._open.values():
+                db.close()
+            self._open.clear()
+
+    def leave(self) -> None:
+        """This thread is done with the catalog for good."""
+        with self._opening:
+            db = self._open.pop(threading.get_ident(), None)
+        if db:
+            db.close()
+
+    # ---- which folders
+    def modes(self) -> dict[str, str]:
+        return {r["path"]: r["mode"] for r in self.db.execute("SELECT path, mode FROM folders ORDER BY path")}
+
+    def set_modes(self, modes: dict[str, str]) -> None:
+        """What is no longer included leaves the library at once. Stars and albums are remembered."""
+        with self._moving, self.write() as db:
+            before = {r["path"]: r["searched"] for r in db.execute("SELECT * FROM folders WHERE mode = 'once'")}
+            db.execute("DELETE FROM folders")
+            db.executemany("INSERT INTO folders VALUES (?, ?, ?)",
+                           [(p, m, before.get(p, 0) if m == ONCE else 0) for p, m in modes.items()])
+            gone = [r["folder"] for r in db.execute("SELECT DISTINCT folder FROM files") if self.mode_of(r["folder"], modes) == NEVER]
+            marked = [r[0] for g in gone for r in db.execute(
+                f"SELECT id FROM files WHERE folder = ? AND {MARKED}", (g,)).fetchall()]
+            self._put_aside(db, marked)
+            db.executemany("DELETE FROM tags WHERE file IN (SELECT id FROM files WHERE folder = ?)", [(g,) for g in gone])
+            db.executemany("DELETE FROM files WHERE folder = ?", [(g,) for g in gone])
+
+    @staticmethod
+    def mode_of(folder: str, modes: dict[str, str]) -> str:
+        """A folder does as the nearest one above it that has been given an answer."""
+        known = {os.path.normcase(p).rstrip("\\"): m for p, m in modes.items()}
+        here = os.path.normcase(folder).rstrip("\\")
+        while True:
+            if here in known:
+                return known[here]
+            above = os.path.dirname(here).rstrip("\\")
+            if above == here:
+                return NEVER
+            here = above
+
+    def folder_tree(self) -> list[dict]:
+        """Every folder with pictures in or below it: path, name, parent, and how many. Parents come first."""
+        own = {r[0]: r[1] for r in self.db.execute("SELECT folder, COUNT(*) FROM files GROUP BY folder")}
+        tops = [p for p, m in self.modes().items() if m != NEVER]
+        tops = [p for p in tops if not any(q != p and _below(p, q) for q in tops)]
+        totals: dict[str, int] = {}
+        parents: dict[str, str | None] = {}
+        for folder, n in own.items():
+            top = next((t for t in tops if _below(folder, t)), None)
+            here = folder
+            while True:
+                totals[here] = totals.get(here, 0) + n
+                above = os.path.dirname(here)
+                last = top is None or os.path.normcase(here) == os.path.normcase(top) or above == here
+                parents.setdefault(here, None if last else above)
+                if last:
+                    break
+                here = above
+        return [{"path": p, "name": os.path.basename(p) or p, "parent": parents[p], "count": totals[p]}
+                for p in sorted(totals, key=lambda p: [x.casefold() for x in p.split("\\")])]
+
+    # ---- keeping the files up to date, used by the scanner
+    def known(self, folder: str) -> dict[str, tuple[int, float, bool]]:
+        """path: size, time, and whether the file could be read."""
+        return {r["path"]: (r["size"], r["mtime"], bool(r["whole"])) for r in self.db.execute(
+            "SELECT path, size, mtime, whole FROM files WHERE folder = ?", (folder,))}
+
+    def folders_known(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT DISTINCT folder FROM files")]
+
+    @staticmethod
+    def describe(path: str, size: int, mtime: float, here: bool = True) -> tuple[dict, list[str]]:
+        """The row for a file. here=False: it lies in the cloud, and reading it would download it."""
+        p = Path(path)
+        try:
+            f, whole = metadata.read(p) if here else metadata.Facts(), here
+        except OSError:                         # in use, or no access: the name and the date are still true
+            f, whole = metadata.Facts(), False
+        for name in ("width", "height", "iso", "duration"):     # nonsense the database cannot hold
+            if not 0 <= (getattr(f, name) or 0) < 2 ** 40:
+                setattr(f, name, None if name in ("iso", "duration") else 0)
+        taken = f.taken or metadata.from_name(p.name) or metadata.from_clock(mtime)
+        words = _words(path, f.caption, f.make, f.model)
+        return ({"id": ident(path), "place": ident(path), "path": path, "folder": str(p.parent), "name": p.name, "size": size, "mtime": mtime,
+                 "image": int(p.suffix.lower() not in config.VIDEOS), "width": f.width, "height": f.height, "taken": taken,
+                 "month": taken[:7] + "-01", "make": f.make, "model": f.model, "aperture": f.aperture,
+                 "exposure": f.exposure, "iso": f.iso, "focal": f.focal, "lat": f.lat, "lon": f.lon, "caption": f.caption,
+                 "duration": f.duration, "words": words, "shot": f.taken, "whole": int(whole), "fresh": 1}, f.tags)
+
+    def store(self, rows: list[tuple[dict, list[str]]], gone: list[str] = (), cancel=None) -> bool:
+        """gone: paths that no longer exist. False if it was cancelled first; then nothing is stored."""
+        with self._moving, self.write() as db:
+            if cancel and cancel.is_set():      # asked in here: the folders or the names may have been changed just before
+                return False
+            for row, _tags in rows:
+                old = db.execute("SELECT * FROM files WHERE place = ?", (row["place"],)).fetchone()
+                taken = not old and db.execute("SELECT 1 FROM files WHERE id = ?", (row["place"],)).fetchone()
+                row["id"] = old["id"] if old else uuid.uuid4().hex if taken else row["place"]
+                # Another picture under the same name, as when a camera starts over?
+                if old and row["shot"] and old["shot"] and old["shot"] != row["shot"] and not _same_picture(old, row):
+                    self._put_aside(db, [row["id"]], just_now=True)
+            if cancel:                          # another window may have given it a name back since it was looked for
+                gone = [p for p in gone if not os.path.exists(p)]
+            ids = [(i,) for p in gone if (i := self.at(p))]
+            self._put_aside(db, [i for i, in ids], just_now=True)
+            db.executemany("DELETE FROM files WHERE id = ?", ids)
+            db.executemany("DELETE FROM tags WHERE file = ?", ids)
+            db.executemany(f"INSERT OR REPLACE INTO files ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
+                           [tuple(row[c] for c in COLUMNS) for row, _ in rows])
+            db.executemany("DELETE FROM tags WHERE file = ?", [(row["id"],) for row, _ in rows])
+            db.executemany("INSERT OR IGNORE INTO tags VALUES (?, ?)", [(row["id"], t) for row, tags in rows for t in tags])
+            self._apply_labels(db, [row["id"] for row, _ in rows])
+            self._find_words(db, [row["id"] for row, _ in rows])
+        return True
+
+    @staticmethod
+    def _find_words(db, ids: list[str]) -> None:
+        """What a search looks through, for pictures with a caption written here. It goes before the one in the file."""
+        for i in ids:
+            r = db.execute("SELECT path, note, make, model FROM marks JOIN files ON id = file WHERE file = ? AND note IS NOT NULL",
+                           (i,)).fetchone()
+            if r:
+                db.execute("UPDATE files SET words = ? WHERE id = ?", (_words(*r), i))
+
+    @staticmethod
+    def _apply_labels(db, ids: list[str]) -> None:
+        """What the user has said goes before what the file says."""
+        one = [(i,) for i in ids]
+        db.executemany("DELETE FROM tags WHERE file = ? AND tag IN "
+                       "(SELECT tag FROM labels WHERE labels.file = tags.file AND NOT added)", one)
+        db.executemany("INSERT OR IGNORE INTO tags SELECT file, tag FROM labels WHERE file = ? AND added", one)
+
+    @staticmethod
+    def _put_aside(db, ids: list[str], just_now: bool = False) -> None:
+        """Keep what the user has said about these files for when they turn up again."""
+        for i in ids:
+            r = db.execute(f"SELECT * FROM files LEFT JOIN marks ON file = id WHERE id = ? AND {MARKED}", (i,)).fetchone()
+            if r is None:
+                continue
+            albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
+            labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
+            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+                rename.plain(r["path"]), rename.plain(r["name"]), r["size"], r["mtime"], r["star"], r["note"], json.dumps(albums), int(just_now),
+                json.dumps(labels)))
+            db.execute("DELETE FROM labels WHERE file = ?", (i,))
+            db.execute("DELETE FROM marks WHERE file = ?", (i,))
+            db.execute("DELETE FROM album_files WHERE file = ?", (i,))
+
+    def finish(self, gone: list[str], cancel=None) -> bool:
+        """The end of a search through all folders: what is gone leaves, and what only moved gets its marks back."""
+        with self._moving, self.write() as db:
+            if not self.store([], gone, cancel):
+                return False
+            lost = db.execute("SELECT rowid, * FROM lost").fetchall()
+            if lost:
+                places: dict[tuple, list] = {}
+                for r in db.execute("SELECT id, path, name, size, mtime FROM files WHERE fresh"):
+                    places.setdefault((r["size"], r["mtime"]), []).append(r)
+                alike: dict[tuple, int] = {}
+                for _path, *key in {(x["path"], x["size"], x["mtime"]) for x in lost}:
+                    alike[tuple(key)] = alike.get(tuple(key), 0) + 1
+                back: dict[tuple, sqlite3.Row] = {}         # a folder can have been taken out more than once
+                for x in reversed(lost):                    # the last word first
+                    key = x["size"], x["mtime"]
+                    here = places.get(key, [])
+                    again = back.get((x["path"], *key))
+                    new = again or next((r for r in here if r["path"] == x["path"]), None) or next(
+                        (r for r in here if r["name"].casefold() == x["name"].casefold()), None)
+                    if (new is None and x["just_now"] and len(here) == alike[key] == 1      # a new name, and no doubt
+                            and Path(here[0]["name"]).suffix.lower() == Path(x["name"]).suffix.lower()):
+                        new = here[0]
+                    if new is None:
+                        continue
+                    if not again:
+                        here.remove(new)
+                        back[x["path"], *key] = new
+                    if x["star"] is not None:
+                        db.execute("INSERT OR IGNORE INTO marks VALUES (?, ?, ?)", (new["id"], x["star"], x["note"]))
+                    db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)",
+                                   [(a, new["id"]) for a in json.loads(x["albums"])])
+                    db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
+                                   [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
+                    self._apply_labels(db, [new["id"]])
+                    self._find_words(db, [new["id"]])
+                    db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
+                db.execute("UPDATE lost SET just_now = 0 WHERE just_now")
+            db.execute("UPDATE files SET fresh = 0 WHERE fresh")
+        return True
+
+    def searched(self, folder: str) -> None:
+        with self.write() as db:
+            db.execute("UPDATE folders SET searched = 1 WHERE path = ?", (folder,))
+
+    def to_search(self, everything: bool = False) -> list[str]:
+        """The folders to go through now: those that are watched, and new ones that are searched once."""
+        rows = self.db.execute("SELECT * FROM folders WHERE mode = 'always' OR (mode = 'once' AND (searched = 0 OR ?))",
+                               (everything,)).fetchall()
+        paths = [r["path"] for r in rows]
+        return [p for p in paths if not any(q != p and _below(p, q) for q in paths)]
+
+    # ---- the questions Immich answers
+    def me(self) -> dict: return {"id": ""}
+    def people(self, hidden: bool = False) -> list[dict]: return []
+    def faces(self, asset_id: str) -> list[dict]: return []
+    def edits(self, asset_id: str) -> list[dict]: return []
+    def media_types(self) -> set[str]: return set(config.PICKED)
+
+    def total(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+
+    def albums(self) -> list[dict]:
+        return [{"id": r["id"], "albumName": r["name"], "assetCount": r["n"]} for r in self.db.execute(
+            "SELECT a.id, a.name, COUNT(f.id) n FROM albums a LEFT JOIN album_files x ON x.album = a.id "
+            "LEFT JOIN files f ON f.id = x.file GROUP BY a.id")]
+
+    def tags(self) -> list[dict]:
+        return [{"id": r[0], "value": r[0]} for r in self.db.execute("SELECT DISTINCT tag FROM tags")]
+
+    def _where(self, f: dict) -> tuple[str, list]:
+        """The filters the app uses, as SQL. Those that mean nothing here are left out."""
+        sql, values = ["1"], []
+        for name, value in f.items():
+            if name == "isFavorite" and value:
+                sql.append("id IN (SELECT file FROM marks WHERE star)")
+            elif name == "albumId":
+                sql.append("id IN (SELECT file FROM album_files WHERE album = ?)")
+                values.append(value)
+            elif name == "tagId":
+                sql.append("id IN (SELECT file FROM tags WHERE tag = ? OR (tag > ? AND tag < ?))")
+                values += [value, value + "/", value + "0"]     # 0 comes after /
+            elif name == "folder":
+                part, more = inside(value)
+                sql.append(part)
+                values += more
+            elif name == "kind" and value:
+                sql.append("image" if value == "image" else "NOT image")
+            elif name == "colour" and value:
+                sql.append("colours & ?")
+                values.append(colours.BITS[value])
+            elif name == "day":
+                sql.append("substr(taken, 1, 10) = ?")
+                values.append(value)
+            elif name in ("make", "model"):
+                sql.append(f"{name} = ?")
+                values.append(value)
+            elif name in ("isTrashed", "personId"):
+                sql.append("0")
+            elif name == "query" and value.split():         # every word, in the file's own words or in a label
+                known = [t["value"] for t in self.tags()]
+                for word in value.casefold().split():
+                    if bit := colours.word(word):
+                        sql.append("colours & ?")
+                        values.append(bit)
+                        continue
+                    labels = [t for t in known if word in t.casefold()]
+                    marks = ", ".join("?" * len(labels))
+                    sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})))")
+                    values += [word, *labels]
+        return " AND ".join(sql), values
+
+    def buckets(self, by: str = NEWEST, **filters) -> list[dict]:
+        where, values = self._where(filters)
+        # Most of the filters must read every row, and that is ten times as fast straight through as by way of the months.
+        straight = "NOT INDEXED" if any(filters.get(f) for f in ("query", "colour", "kind", "folder")) else ""
+        rows = self.db.execute(f"SELECT {PARTS[by]} part, COUNT(*) FROM files {straight} WHERE {where} GROUP BY part",
+                               values).fetchall()
+        rows.sort(key=lambda r: natural(r[0]), reverse=by in (NEWEST, NAME_DOWN))
+        return [{"timeBucket": r[0], "count": r[1]} for r in rows]
+
+    def bucket(self, time_bucket: str, by: str = NEWEST, **filters) -> dict:
+        where, values = self._where(filters)
+        rows = self.db.execute(
+            f"SELECT id, taken, image, width, height, duration, size, mtime, star FROM files LEFT JOIN marks ON file = id "
+            f"WHERE {PARTS[by]} = ? AND {where} ORDER BY {ORDERS[by]}", [time_bucket, *values]).fetchall()
+        return {"id": [r["id"] for r in rows], "fileCreatedAt": [r["taken"] for r in rows],
+                "isImage": [bool(r["image"]) for r in rows], "isFavorite": [bool(r["star"]) for r in rows],
+                "ratio": [_ratio(r) for r in rows], "duration": [r["duration"] for r in rows],
+                "thumbhash": [_version(r) for r in rows], "ownerId": [""] * len(rows)}
+
+    def search(self, query: str, smart: bool = False, page: int = 1, size: int = config.SEARCH_PAGE, by: str = NEWEST,
+               **filters) -> dict:
+        where, values = self._where(filters | {"query": query})
+        rows = self.db.execute(f"SELECT * FROM files LEFT JOIN marks ON file = id WHERE {where} "
+                               f"ORDER BY {ORDERS[by]} LIMIT ? OFFSET ?",
+                               [*values, size + 1, (page - 1) * size]).fetchall()
+        return {"items": [self._dto(r) for r in rows[:size]], "nextPage": page + 1 if len(rows) > size else None}
+
+    # ---- colours
+    def without_colours(self, most: int, but: set[str] = frozenset(), away: set[str] = frozenset()) -> tuple[list[tuple[str, str]], int]:
+        """Some pictures nobody has looked at yet, as (id, version), newest first, and how many there are.
+        but: pictures to leave out. away: folders that cannot be reached; nothing below them is included either."""
+        rest = "FROM files WHERE whole AND colours IS NULL"     # a file in the cloud is not fetched for this
+        values = []
+        if but:
+            rest += " AND id NOT IN (SELECT value FROM json_each(?))"
+            values.append(json.dumps(list(but)))
+        if away:
+            rest += (" AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE folder = value OR "
+                     "substr(folder, 1, length(value) + 1) = value || '\\')")
+            values.append(json.dumps([a.rstrip("\\") for a in away]))
+        rows = self.db.execute(f"SELECT id, size, mtime {rest} ORDER BY month DESC LIMIT ?", (*values, most)).fetchall()
+        return [(r["id"], _version(r)) for r in rows], self.db.execute(f"SELECT COUNT(*) {rest}", values).fetchone()[0]
+
+    def set_colours(self, found: list[tuple[int, str, str]]) -> None:
+        """(bits, id, version) for each. A file that has changed since it was looked at is left for the next time."""
+        with self.write() as db:
+            now = {i: _version(r) for _bits, i, _v in found
+                   if (r := db.execute("SELECT size, mtime FROM files WHERE id = ?", (i,)).fetchone())}
+            db.executemany("UPDATE files SET colours = ? WHERE id = ?", [(bits, i) for bits, i, v in found if now.get(i) == v])
+
+    def look_again(self) -> None:
+        """Pictures nobody could draw the last time. Windows may have learned it since."""
+        with self.write() as db:
+            db.execute("UPDATE files SET colours = NULL WHERE colours = ?", (colours.UNSEEN,))
+
+    def count_colours(self, **filters) -> dict[str, int]:
+        """How many pictures have each colour."""
+        where, values = self._where(filters)
+        parts = ", ".join(f"COALESCE(SUM(colours & {bit} != 0), 0)" for bit in colours.BITS.values())
+        return dict(zip(colours.BITS, self.db.execute(f"SELECT {parts} FROM files NOT INDEXED WHERE {where}", values).fetchone()))
+
+    def _row(self, asset_id: str) -> sqlite3.Row:
+        r = self.db.execute("SELECT * FROM files LEFT JOIN marks ON file = id WHERE id = ?", (asset_id,)).fetchone()
+        if r is None:
+            raise ValueError("Bildet er ikke lenger i biblioteket.")
+        return r
+
+    def path(self, asset_id: str) -> str:
+        return self._row(asset_id)["path"]
+
+    def at(self, path: str) -> str | None:
+        """The id of the picture with this path."""
+        r = self.db.execute("SELECT id FROM files WHERE place = ?", (ident(path),)).fetchone()
+        return r and r["id"]
+
+    def _settled(self, work: Callable):
+        """`work` finds a file by its path. If files got new names meanwhile it may have been the wrong one, so once more."""
+        while True:
+            before, moving = self.names()
+            if moving:
+                with self._moving:              # until they have them, or for good if the app was stopped
+                    with contextlib.suppress(sqlite3.Error):
+                        self.recover()
+                    if self.names()[1]:         # the library cannot be written to. Nobody gives new names while we are here
+                        return work()
+                continue
+            try:
+                result = work()
+            except Exception:
+                if self.names() == (before, False):
+                    raise
+            else:
+                if self.names() == (before, False):
+                    return result
+                if hasattr(result, "close"):    # an open file cannot get its new name
+                    result.close()
+
+    def names(self) -> tuple[int, bool]:
+        """How many times files have got new names, in any window, and whether they are getting them now. Then no path
+        here can be trusted."""
+        r = self.db.execute("SELECT (SELECT user_version FROM pragma_user_version), "
+                            "EXISTS (SELECT 1 FROM moving WHERE NOT waits)").fetchone()
+        return r[0], bool(r[1])
+
+    @staticmethod
+    def _count_names(db) -> None:
+        db.execute(f"PRAGMA user_version = {db.execute('PRAGMA user_version').fetchone()[0] + 1}")
+
+    def wait_for_names(self, seconds: float) -> bool:
+        """False if files are still getting new names after so long."""
+        if free := self._moving.acquire(seconds):
+            self._moving.release()
+        return free
+
+    @staticmethod
+    def _dto(r: sqlite3.Row) -> dict:
+        return {"id": r["id"], "originalFileName": r["name"], "originalPath": r["path"], "localDateTime": r["taken"],
+                "fileCreatedAt": r["taken"], "type": "IMAGE" if r["image"] else "VIDEO", "isFavorite": bool(r["star"]),
+                "width": r["width"], "height": r["height"], "duration": r["duration"], "thumbhash": _version(r), "ownerId": ""}
+
+    def asset(self, asset_id: str) -> dict:
+        r = self._row(asset_id)
+        tags = [t[0] for t in self.db.execute("SELECT tag FROM tags WHERE file = ? ORDER BY tag", (asset_id,))]
+        return self._dto(r) | {
+            "folder": r["folder"], "tags": [{"id": t, "value": t} for t in tags],
+            "exifInfo": {"make": r["make"], "model": r["model"], "fNumber": r["aperture"], "exposureTime": r["exposure"],
+                         "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"], "longitude": r["lon"],
+                         "fileSizeInByte": r["size"], "exifImageWidth": r["width"], "exifImageHeight": r["height"],
+                         "description": r["caption"] if r["note"] is None else r["note"]}}
+
+    def sizes(self, ids: list[str]) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            out.update((r[0], r[1] or 0) for r in self.db.execute(
+                f"SELECT id, size FROM files WHERE id IN ({','.join('?' * len(part))})", part))
+        return out
+
+    def thumbnail(self, asset_id: str, size: str = "thumbnail", edited: bool = True) -> bytes:
+        return self._settled(lambda: self._draw(self.path(asset_id), size))
+
+    def original(self, asset_id: str) -> bytes:
+        return self._settled(lambda: Path(self.path(asset_id)).read_bytes())
+
+    def hold(self, asset_id: str) -> BinaryIO:
+        """The file, open: until it is closed it keeps the name it has."""
+        return self._settled(lambda: open(self.path(asset_id), "rb"))
+
+    def edited_suffix(self, asset_id: str) -> str: return ""
+
+    def download(self, asset_id: str, path, cancel) -> bool:
+        with self.hold(asset_id) as source, open(path, "wb") as out:
+            while chunk := source.read(1 << 20):
+                if cancel.is_set():
+                    return False
+                out.write(chunk)
+        return True
+
+    def url(self, asset_id: str) -> str:
+        """For the video player."""
+        return Path(self.path(asset_id)).as_uri()
+
+    # ---- changes, in the database only
+    @staticmethod
+    def _still_here(db, ids: list[str]) -> list[str]:
+        """A file may have moved while the user was choosing."""
+        return [i for i in ids if db.execute("SELECT 1 FROM files WHERE id = ?", (i,)).fetchone()]
+
+    @staticmethod
+    def _tell_missing(ids: list[str], here: list[str], what: str) -> None:
+        if len(here) < len(ids):
+            which, them = (f"{len(ids) - len(here)} av {len(ids)} bilder", "dem") if len(ids) > 1 else ("Bildet", "det")
+            raise ValueError(f"{which} er flyttet eller slettet i mellomtiden, og {what}. Velg {them} på nytt og prøv igjen.")
+
+    def update_assets(self, ids: list[str], **changes) -> None:
+        with self.write() as db:
+            every, ids = ids, self._still_here(db, ids)
+            db.executemany("INSERT OR IGNORE INTO marks (file) VALUES (?)", [(i,) for i in ids])
+            if "isFavorite" in changes:
+                db.executemany("UPDATE marks SET star = ? WHERE file = ?", [(int(changes["isFavorite"]), i) for i in ids])
+            if "description" in changes:
+                db.executemany("UPDATE marks SET note = ? WHERE file = ?", [(changes["description"], i) for i in ids])
+                self._find_words(db, ids)
+        self._tell_missing(every, ids, "ble ikke endret")
+
+    def labels_of(self, ids: list[str]) -> dict[str, int]:
+        """The labels on these pictures, and on how many of them each is."""
+        found: dict[str, int] = {}
+        for i in ids:
+            for r in self.db.execute("SELECT tag FROM tags WHERE file = ?", (i,)):
+                found[r[0]] = found.get(r[0], 0) + 1
+        return found
+
+    def change_labels(self, ids: list[str], add: list[str], remove: list[str]) -> None:
+        """Kept here only; the files are not changed."""
+        with self.write() as db:
+            here = self._still_here(db, ids)
+            db.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)",
+                           [(i, t, on) for i in here for on, tags in ((1, add), (0, remove)) for t in tags])
+            self._apply_labels(db, here)
+        self._tell_missing(ids, here, "fikk ikke etikettene")
+
+    def sidecar(self, asset_id: str) -> tuple[list[str], str | None] | None:
+        """All labels, and the caption written here, for a picture on its way to Immich. None if the file says it all."""
+        note = self._row(asset_id)["note"]
+        if note is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
+            return None
+        return sorted(self.labels_of([asset_id])), note
+
+    def create_album(self, name: str, ids: list[str]) -> dict:
+        album = uuid.uuid4().hex
+        with self.write() as db:
+            db.execute("INSERT INTO albums VALUES (?, ?)", (album, name))
+            self.add_to_album(album, ids)
+        return {"id": album}
+
+    def add_to_album(self, album_id: str, ids: list[str]) -> list[dict]:
+        with self.write() as db:
+            here = set(self._still_here(db, ids))
+            return [{"id": i, "success": False, "error": "not_found"} if i not in here else {"id": i, "success": True} if db.execute(
+                "INSERT OR IGNORE INTO album_files VALUES (?, ?)", (album_id, i)).rowcount else
+                {"id": i, "success": False, "error": "duplicate"} for i in ids]
+
+    # ---- changes among the files
+    def trash_assets(self, ids: list[str]) -> None:
+        """To the Windows recycle bin. What Windows refuses stays where it is, also in the library."""
+        gone, kept = [], {}
+        with self._moving:                      # a file that is getting a new name gets it first
+            self.recover()
+            for i in ids:
+                r = self.db.execute("SELECT path FROM files WHERE id = ?", (i,)).fetchone()
+                if r is None:                   # gone already
+                    continue
+                if _missing(r["path"]) or self._recycle(r["path"]):
+                    gone.append(r["path"])
+                else:
+                    kept[i] = r["path"]
+            self.store([], gone)
+        if kept:
+            first = f"«{Path(next(iter(kept.values()))).name}»"
+            raise Refused(f"{first} kunne ikke legges i papirkurven, og er ikke slettet. Er den i bruk, eller er ikke disken "
+                          "koblet til?" if len(ids) == 1 else
+                          f"{len(kept)} av {len(ids)} filer kunne ikke legges i papirkurven, for eksempel "
+                          f"{first}. De er ikke slettet. Er disken koblet til?", list(kept))
+
+    def listed(self, ids: list[str]) -> list[tuple[str, str, str]]:
+        """Id, path and time taken, oldest first. Without those that are gone."""
+        rows = [r for i in ids if (r := self.db.execute("SELECT id, path, name, taken FROM files WHERE id = ?", (i,)).fetchone())]
+        return [(r["id"], r["path"], r["taken"]) for r in sorted(rows, key=lambda r: (r["taken"], natural(r["name"])))]
+
+    def rename(self, wanted: list[tuple[str, str]], back: bool = False) -> list[tuple[str, str]]:
+        """New names for pictures (id, new path), all or none. The date stays, also when it was read from the old name.
+        Returns what undoes it, in the same form. back: this is such an undo."""
+        with self._moving:
+            if self.recover() and not back:     # after the names were worked out. Do they still fit?
+                files = [(self.path(i), new) for i, new in wanted]
+                folders = rename.Folders([path for path, _new in files])
+                if not all(folders.free(path, new) for path, new in files):
+                    raise ValueError("Noen filer fikk tilbake et eldre navn akkurat nå, og da er ikke alle de nye navnene ledige. "
+                                     "Prøv en gang til.")
+            job = self._write_down(wanted)
+            at = {r["n"]: r["now"] for r in job}
+            there = {path: n for n, path in at.items()}
+            try:
+                for a, b in rename.steps([(r["now"], r["other"]) for r in job]):
+                    rename.move(a, b)
+                    n = there.pop(a)
+                    at[n], there[b] = b, n
+                with self.write() as db:
+                    self._move_rows(db, [(r["picture"], r["other"]) for r in job if r["kind"] is None])
+                    db.executemany("DELETE FROM moving WHERE n = ?", [(r["n"],) for r in job])
+                    self._count_names(db)
+            except Exception as exc:
+                try:
+                    _n, moved, waiting = self._put_right(job, at)
+                except sqlite3.Error:           # the library is busy or full. The files are back; recover() does the rest
+                    raise exc
+                if moved or waiting:
+                    raise rename.Halfway(moved, waiting, back) from exc
+                raise
+        return [(r["picture"], r["goal"]) for r in job if r["kind"] is None]
+
+    def _write_down(self, wanted: list[tuple[str, str]]) -> list[dict]:
+        """Which file is to go where, before anything is done. Each file is known by its number on the disk, its size and its
+        time, for in the middle of the work the names tell nothing. A file that waits for an older name still gets that one
+        if this goes wrong."""
+        waits = {(r["picture"], r["kind"]): r for r in self.db.execute("SELECT * FROM moving")}
+        owner = {os.path.normcase(r["now"]): r["picture"] for r in waits.values()}      # of notes that wait beside another one
+        rows, seen, job = [], set(), uuid.uuid4().hex
+        for i, new in wanted:
+            path = self.path(i)
+            files = {None: (path, new)} | {n: (a, rename.notes(new)[n]) for n in rename.beside(path)
+                                           if owner.get(os.path.normcase(a := rename.notes(path)[n]), i) == i}
+            for n in (0, 1):
+                if (i, n) in waits and os.path.exists(waits[i, n]["now"]):
+                    files[n] = waits[i, n]["now"], rename.notes(new)[n]
+            for kind, (a, b) in files.items():
+                if a == b or os.path.normcase(a) in seen:       # notes that two pictures share go with the first
+                    continue
+                seen.add(os.path.normcase(a))
+                stat = os.stat(a)
+                rows.append({"job": job, "picture": i, "kind": kind, "goal": waits[i, kind]["goal"] if (i, kind) in waits else a,
+                             "other": b, "now": a, "disk": str(stat.st_dev), "inode": str(stat.st_ino), "size": stat.st_size,
+                             "mtime": stat.st_mtime_ns, "waits": 0})
+        self.db.execute("PRAGMA synchronous=FULL")          # on the disk before the first file is touched, also if the power goes
+        try:
+            with self.write() as db:
+                db.executemany("DELETE FROM moving WHERE picture = ?", [(i,) for i, _new in wanted])
+                n = db.execute("SELECT COALESCE(MAX(n), 0) FROM moving").fetchone()[0]
+                for r in rows:
+                    n += 1
+                    r["n"] = n
+                db.executemany(f"INSERT INTO moving ({', '.join(MOVING)}) VALUES (:{', :'.join(MOVING)})", rows)
+        finally:
+            self.db.execute("PRAGMA synchronous=NORMAL")
+        return rows
+
+    def _put_right(self, rows: list, at: dict[int, str] | None = None) -> tuple[int, list[tuple[str, str]], int]:
+        """Every file back to its goal, from wherever it is now. Can be stopped and started over at any point. What cannot
+        go back now keeps the name it has for so long, and the library follows. at: where they are, when that is known.
+        Returns how much was changed, (goal, name) for the pictures that have another name, and how many are to get theirs
+        back later."""
+        at = _found(rows, self.at) if at is None else {n: path for n, path in at.items() if os.path.exists(path)}
+        moves, waits = 0, config.RENAME_WAITS
+
+        def move(r, to: str) -> None:
+            nonlocal moves, waits
+            try:
+                rename.move(at[r["n"]], to, waits)
+                at[r["n"]] = to
+                moves += 1
+            except OSError:                     # in use, or its name is taken by one that is
+                waits = ()                      # a thousand of them must not be waited for one by one
+
+        def place(goals: list[tuple]) -> None:
+            there = {at[r["n"]]: r for r, _goal in goals}
+            for a, b in rename.steps([(at[r["n"]], goal) for r, goal in goals]):
+                r = there.pop(a, None)
+                if r:                           # otherwise it could not step aside
+                    move(r, b)
+                    there[at[r["n"]]] = r
+        aside = lambda r: rename.plain(at[r["n"]]) != at[r["n"]]
+        pictures, notes = ([r for r in rows if (r["kind"] is not None) is n and r["n"] in at] for n in (False, True))
+        place([(r, r["goal"]) for r in pictures])
+        for r in pictures:                      # its name is taken: any other is better than one no program knows
+            if aside(r) and os.path.exists(r["goal"]):
+                move(r, r["other"] if not os.path.exists(r["other"]) else str(free_path(Path(r["goal"]).parent, Path(r["goal"]).name)))
+        now: dict[str, str | None] = {r["picture"]: None for r in rows if r["kind"] is None}
+        now |= {r["picture"]: at[r["n"]] for r in pictures if not aside(r)}
+
+        def beside(r) -> str:
+            """The notes are where their picture is."""
+            i = r["picture"]
+            if i not in now:
+                now[i] = (known := self.db.execute("SELECT path FROM files WHERE id = ?", (i,)).fetchone()) and known["path"]
+            return rename.notes(now[i])[r["kind"]] if now[i] else r["goal"]
+        goals = {r["n"]: beside(r) for r in notes} | {r["n"]: r["goal"] for r in pictures}
+        place([(r, goals[r["n"]]) for r in notes])
+        ours = {os.path.normcase(p) for p in at.values()}
+
+        def waiting(r) -> bool:
+            """Whether it can have its name another time: nobody has it, or one that is to give it back."""
+            goal = goals[r["n"]]
+            return at[r["n"]] != goal and (aside(r) or not os.path.exists(goal) or os.path.normcase(goal) in ours)
+        left = [(r["goal"], r["other"], r["now"], r["n"]) for r in rows if r["n"] not in at and _away(r)]
+        later = {r["picture"] for r in pictures if waiting(r)}
+        left += [(r["goal"] if r["picture"] in later else goals[r["n"]], r["other"] if aside(r) else at[r["n"]], at[r["n"]], r["n"])
+                 for r in (*pictures, *notes) if r["picture"] in later or r["kind"] is not None and waiting(r)]
+        with self.write() as db:
+            changed = self._move_rows(db, [(r["picture"], at[r["n"]]) for r in pictures])
+            db.executemany("UPDATE moving SET goal = ?, other = ?, now = ?, waits = 1 WHERE n = ?", left)
+            stay = {n for *_what, n in left}
+            db.executemany("DELETE FROM moving WHERE n = ?", [(r["n"],) for r in rows if r["n"] not in stay])
+            if moves or changed:
+                self._count_names(db)
+        moved = [(r["goal"], at[r["n"]]) for r in pictures if at[r["n"]] != r["goal"]]
+        return max(moves, changed), moved, sum(r["n"] in stay for r in rows if r["kind"] is None)
+
+    def _move_rows(self, db, places: list[tuple[str, str]]) -> int:
+        """(id, path) for pictures that may have got another name. All that is said about them follows the id."""
+        rows = [(r, path) for i, path in places
+                if (r := db.execute("SELECT * FROM files WHERE id = ?", (i,)).fetchone()) and r["path"] != path]
+        ours = {r["id"] for r, _path in rows}
+        gone = [i for _r, path in rows if (i := self.at(path)) and i not in ours]
+        self._put_aside(db, gone, just_now=True)            # a file that had the name before, and is no longer there
+        for table, key in (("files", "id"), ("tags", "file")):
+            db.executemany(f"DELETE FROM {table} WHERE {key} = ?", [(i,) for i in gone])
+        db.executemany("UPDATE files SET place = NULL WHERE id = ?", [(i,) for i in ours])      # two of them may have swapped
+        db.executemany("UPDATE files SET path = ?, folder = ?, name = ?, place = ?, words = ? WHERE id = ?", [
+            (path, os.path.dirname(path), os.path.basename(path), ident(path), _words(path, r["caption"], r["make"], r["model"]),
+             r["id"]) for r, path in rows])
+        self._find_words(db, list(ours))
+        return len(rows)
+
+    def recover(self) -> int:
+        """If the app was stopped while files got new names, they get their old ones back. Returns how much was changed.
+        What cannot be reached now is tried again next time."""
+        with self._moving:                      # so no window is at work with what is written down here
+            rows = self.db.execute("SELECT * FROM moving ORDER BY n").fetchall()
+            if not rows:
+                return 0
+            with self.write() as db:
+                db.execute("UPDATE moving SET waits = 0")
+            return self._put_right(rows)[0]
+
+
+    def unstick(self, path: str) -> bool:
+        """A file with the ending it only has while it waits for its name, though nobody is to give it one: its folder has
+        got a new name, or the library was made anew. It gets its own name back, or one that is free."""
+        with self._moving:
+            rows = self.db.execute("SELECT * FROM moving").fetchall()
+            ways = {os.path.normcase(p) for r in rows for p in (r["now"], rename.aside(r["goal"]), rename.aside(r["other"]))}
+            to = Path(rename.plain(path))
+            if os.path.normcase(path) in ways or to.suffix.lower() not in {*config.PICKED, *config.RAW, ".xmp"}:
+                return False
+            try:
+                rename.move(path, str(free_path(to.parent, to.name)), ())
+            except OSError:
+                return False
+            return True
+
+    def store_copy(self, info: dict, name: str, data: bytes, mime: str) -> tuple[str, bool]:
+        """A new file beside the original. Returns its id, and whether the same copy was there already."""
+        source = Path(self.path(info["id"]))
+        same = source.parent / safe_name(name)
+        if same.is_file() and same.stat().st_size == len(data) and same.read_bytes() == data:
+            return self.at(str(same)) or self._take_in(same, info), True
+        tmp = source.with_name(f"{safe_name(name)}.{uuid.uuid4().hex[:8]}.part")
+        try:
+            tmp.write_bytes(data)
+            when = datetime.fromisoformat(info["localDateTime"]).timestamp() if info["localDateTime"] >= "1980" else None
+            if when:
+                os.utime(tmp, (when, when))
+            for left in reversed(range(config.NAME_TRIES)):
+                path = free_path(source.parent, safe_name(name))
+                try:
+                    tmp.rename(path)            # fails, rather than replaces, if the name was taken meanwhile
+                    break
+                except FileExistsError:         # by another copy made at the same time
+                    if not left:
+                        raise
+        finally:
+            tmp.unlink(missing_ok=True)
+        try:
+            return self._take_in(path, info), False
+        except sqlite3.Error:                   # the library is full or busy: then it was not saved, and that is what is said
+            path.unlink(missing_ok=True)
+            raise
+
+    def _take_in(self, path: Path, info: dict) -> str:
+        """A copy the app has made, without waiting for the next search. info: about the picture it was made from."""
+        stat = path.stat()
+        row, tags = self.describe(str(path), stat.st_size, stat.st_mtime)
+        if not row["width"]:
+            row["width"], row["height"] = info["width"], info["height"]
+        row["fresh"] = 0
+        self.store([(row, tags)])
+        return row["id"]
+
+    def copy_details(self, source: str, target: str) -> None:
+        with self.write() as db:
+            db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note FROM marks WHERE file = ?", (target, source))
+            db.execute("INSERT OR IGNORE INTO album_files SELECT album, ? FROM album_files WHERE file = ?", (target, source))
+            self._find_words(db, [target])
+        self.change_labels([target], list(self.labels_of([source])), [])
+
+
+def natural(name: str) -> str:
+    """What to sort by so that 'IMG 2' comes before 'IMG 10', and æ, ø and å last."""
+    return re.sub(r"\d+", lambda m: m[0].zfill(20), name.casefold().translate(LAST))
+
+
+_natural_kept = lru_cache(maxsize=config.NAMES_KEPT)(natural)       # asked again for every page of a sorted library
+
+
+def initial(name: str) -> str:
+    """The heading a file name belongs under."""
+    first = name[:1].upper()
+    return f"{NAME}:" + ("0–9" if first.isdigit() else first if first.isalpha() else "#")
+
+
+LAST = str.maketrans({"æ": "z\x01", "ä": "z\x01", "ø": "z\x02", "ö": "z\x02", "å": "z\x03"})
+_BY_SIZE = "'size:' || CASE " + " ".join(f"WHEN size >= {least} THEN {n}" for n, (least, _t) in enumerate(SIZES)) + " END"
+PARTS = {NEWEST: "month", OLDEST: "month", NAME: "initial(name)", NAME_DOWN: "initial(name)", SIZE: _BY_SIZE}
+ORDERS = {NEWEST: "taken DESC, name DESC", OLDEST: "taken, name", NAME: "natural(name), taken, id",
+          NAME_DOWN: "natural(name) DESC, taken DESC, id", SIZE: "size DESC, name, id"}
+
+
+def _words(*texts: str | None) -> str:
+    """What a search looks through. Labels are looked up by themselves, since the user can change them."""
+    return " ".join(t or "" for t in texts).casefold()
+
+
+def _same_picture(old, new: dict) -> bool:
+    """The same file name with another date: is it a corrected date, or another picture?"""
+    return (all(old[c] == new[c] for c in ("width", "height", "make", "model"))
+            and abs(old["size"] - new["size"]) <= min(config.DATE_EDIT_BYTES, old["size"] * config.DATE_EDIT_SHARE))
+
+
+MOVING = "n", "job", "picture", "kind", "goal", "other", "now", "disk", "inode", "size", "mtime", "waits"
+
+
+def _found(rows: list, owner: Callable[[str], str | None]) -> dict[int, str]:
+    """Where each of the files in `moving` is now. Those that are gone, or cannot be reached, are left out.
+    owner: which picture the library has at a path."""
+    stats: dict[str, os.stat_result | None] = {}
+
+    def stat(path: str) -> os.stat_result | None:
+        if path not in stats:
+            try:
+                stats[path] = os.stat(path)
+            except OSError:
+                stats[path] = None
+        return stats[path]
+    alike: dict[tuple, int] = {}
+    for r in rows:
+        alike[r["size"], r["mtime"]] = alike.get((r["size"], r["mtime"]), 0) + 1
+    ours = {None, *(r["picture"] for r in rows)}
+    same = lambda r, s: (s.st_size, s.st_mtime_ns) == (r["size"], r["mtime"])
+    number = lambda r, s: bool(s.st_ino) and str(s.st_ino) == r["inode"]
+    at: dict[int, str] = {}
+    taken: set[str] = set()
+    for fits in (lambda r, s, _p: same(r, s) and number(r, s),
+                 lambda r, s, p: same(r, s) and rename.plain(p) != p,
+                 lambda _r, _s, p: rename.plain(p) != p,        # a name only this file can have
+                 # On memory cards the number changes with the name. But a file the library knows as another picture is that one.
+                 lambda r, s, p: same(r, s) and alike[r["size"], r["mtime"]] == 1 and owner(p) in ours,
+                 lambda r, s, _p: number(r, s)):                # changed by some program meanwhile
+        for r in rows:
+            if r["n"] in at:
+                continue
+            for path in dict.fromkeys(p for name in (r["goal"], r["other"], r["now"]) for p in (name, rename.aside(rename.plain(name)))):
+                key = os.path.normcase(path)
+                if key not in taken and (s := stat(path)) and fits(r, s, path):
+                    at[r["n"]] = path
+                    taken.add(key)
+                    break
+    return at
+
+
+def _away(r) -> bool:
+    """The folder of this file cannot be reached now, or another disk is where its own was."""
+    try:
+        return str(os.stat(os.path.dirname(r["goal"])).st_dev) != r["disk"]
+    except OSError:
+        return True
+
+
+def cut_off(path: str) -> str | None:
+    """The topmost folder above this file that cannot be reached, as when a disk is not connected. None: they all can."""
+    folder = os.path.dirname(path)
+    if os.path.isdir(folder):
+        return None
+    while (above := os.path.dirname(folder)) != folder and not os.path.isdir(above):
+        folder = above
+    return folder
+
+
+def _missing(path: str) -> bool:
+    """Known to be gone. A disk that is not connected, or a folder we may not look in, says nothing."""
+    try:
+        return os.path.basename(path).casefold() not in (n.casefold() for n in os.listdir(os.path.dirname(path)))
+    except OSError:
+        return False
+
+
+def _below(path: str, top: str) -> bool:
+    path, top = os.path.normcase(path), os.path.normcase(top)
+    return path == top or path.startswith(top.rstrip("\\") + "\\")
+
+
+def _ratio(r) -> float:
+    return r["width"] / r["height"] if r["width"] and r["height"] else 1.5 if r["image"] else 16 / 9
+
+
+def _version(r) -> str:
+    """Changes when the file does, so that an old thumbnail is not shown."""
+    return f"{r['size']}-{r['mtime']}"

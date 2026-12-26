@@ -1,0 +1,304 @@
+"""The panel to the right of a picture: what is known about it, and who is in it."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QPainter, QPixmap, QPolygonF
+from PySide6.QtWidgets import QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+
+from core.config import FACE, FACT_WIDTH
+from core.library import day_title, file_size
+from ui import prefs
+from ui.theme import Button, ShortLabel, font, mark, paint_icon, round_pixmap, theme
+
+LOCKED = "Klikk hengelåsen i biblioteket for å tillate endringer"
+
+
+class Link(QPushButton):
+    """Text that leads to more pictures."""
+
+    def __init__(self, text: str, slot, tip: str = "", width: int = FACT_WIDTH):
+        super().__init__()
+        self.setText(QFontMetrics(font()).elidedText(text, Qt.TextElideMode.ElideRight, width - 6)
+                     .replace("&", "&&"))
+        self.setAccessibleName(text)
+        self.setProperty("kind", "link")
+        self.setToolTip(tip or text)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clicked.connect(lambda: slot())
+
+
+class _Mark(QWidget):
+    def __init__(self, glyph: str):
+        super().__init__()
+        self.glyph = glyph
+        self.setFixedSize(18, 22)
+
+    def paintEvent(self, _e) -> None:
+        paint_icon(QPainter(self), self.glyph, QRectF(1, 3, 16, 16), theme().muted)
+
+
+def _clear(lay) -> None:
+    while lay.count():
+        lay.takeAt(0).widget().deleteLater()
+
+
+class Histogram(QWidget):
+    """How much of the picture is dark, middle and light, for each colour."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(72)
+        self.setAccessibleName("Histogram")
+        self.setToolTip("Histogram: mørke toner til venstre, lyse til høyre")
+        self.bars: list[list[int]] = []
+
+    def show_pixels(self, rgbx: bytes) -> None:
+        self.bars = []
+        for channel in range(3 if rgbx else 0):
+            count = Counter(rgbx[channel::4])
+            self.bars.append([sum(count[v + k] for k in range(4)) for v in range(0, 256, 4)])
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(t.canvas)
+        p.drawRoundedRect(self.rect(), 6, 6)
+        if not self.bars:
+            return
+        inside = [v for bars in self.bars for v in bars[1:-1]]      # pure black or white must not flatten the rest
+        peak, w, h = max(1, *inside), self.width() - 12, self.height() - 10
+        for bars, name in zip(self.bars, ("red", "green", "blue")):
+            shape = [QPointF(6, 5 + h)]
+            shape += [QPointF(6 + w * i / (len(bars) - 1), 5 + h * (1 - min(1, v / peak))) for i, v in enumerate(bars)]
+            shape.append(QPointF(6 + w, 5 + h))
+            color = QColor(getattr(t, name))
+            color.setAlpha(120)
+            p.setBrush(color)
+            p.drawPolygon(QPolygonF(shape))
+
+
+class Facts(QWidget):
+    """An icon and a line or two each. A fact with a link can be clicked."""
+    linked = Signal(tuple)                      # (kind, value, title)
+
+    def __init__(self):
+        super().__init__()
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(14)
+
+    def show_facts(self, facts: list[tuple]) -> None:
+        _clear(self._lay)
+        for glyph, text, extra, link in facts:
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(8)                  # as in the buttons below
+            line.addWidget(_Mark(glyph), 0, Qt.AlignmentFlag.AlignTop)
+            words = QVBoxLayout()
+            words.setSpacing(1)
+            if link and link[0] == "map":
+                button = Link(text, lambda at=link[1]: self._maps(at), "Åpne stedet i et kart i nettleseren")
+                button.setObjectName("maps")
+                words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+            elif link:
+                words.addWidget(Link(text, lambda to=link: self.linked.emit(to), f"Vis alle bilder: {text}"), 0,
+                                Qt.AlignmentFlag.AlignLeft)
+            elif glyph == "file":               # one long word cannot wrap
+                label = ShortLabel(text, Qt.TextElideMode.ElideMiddle)
+                label.setMaximumWidth(FACT_WIDTH)
+                words.addWidget(label)
+            else:
+                words.addWidget(self._words(text))
+            if extra:
+                label = self._words(extra)
+                label.setProperty("muted", True)
+                words.addWidget(label)
+            line.addLayout(words, 1)
+            line.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding))     # else narrow lines are centred
+            self._lay.addWidget(row)
+
+    def _maps(self, at: tuple[float, float]) -> None:
+        menu = QMenu(self)
+        for name, address in map_pages(*at):
+            mark(menu.addAction(name, lambda to=address: QDesktopServices.openUrl(QUrl(to))), "globe")
+        menu.addSeparator()
+        mark(menu.addAction("&Kopier koordinatene",
+                            lambda: QGuiApplication.clipboard().setText("{:.6f}, {:.6f}".format(*at))), "duplicates")
+        button = self.findChild(QPushButton, "maps")
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    @staticmethod
+    def _words(text: str) -> QLabel:
+        label = QLabel(text, wordWrap=True, textFormat=Qt.TextFormat.PlainText)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        label.setMaximumWidth(FACT_WIDTH)
+        return label
+
+
+class _FaceRow(QWidget):
+    def __init__(self, panel: People, face: dict):
+        super().__init__()
+        self.panel, self.face = panel, face
+        person = face.get("person") or {}
+        self.name = person.get("name") or ""
+        self.key = "person-" + person["id"] if person.get("id") else None
+        self.cut: QPixmap | None = None
+        line = QHBoxLayout(self)
+        line.setContentsMargins(FACE + 12, 3, 0, 3)
+        line.setSpacing(4)
+        width = FACT_WIDTH - 40
+        if self.name:
+            line.addWidget(Link(self.name, lambda: panel.linked.emit(("person", person["id"], self.name)),
+                                f"Vis alle bilder av {self.name}", width))
+        elif panel.writable:
+            line.addWidget(Link("Hvem er dette?", lambda: panel.named.emit(face), "Sett navn på ansiktet", width))
+        else:
+            unknown = QLabel("Ukjent")
+            unknown.setProperty("muted", True)
+            line.addWidget(unknown)
+        line.addStretch()
+        more = Button("more", tip=f"Valg for {self.name or 'ansiktet'}")
+        more.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        more.setEnabled(panel.writable)
+        if not panel.writable:
+            more.setToolTip(LOCKED)
+        more.clicked.connect(lambda: self._menu(more))
+        line.addWidget(more)
+        self.setFixedHeight(FACE + 8)
+
+    def _menu(self, button) -> None:
+        menu = QMenu(self)
+        mark(menu.addAction("&Dette er en annen …" if self.name else "&Hvem er dette? …",
+                            lambda: self.panel.named.emit(self.face)), "people" if self.name else "add_person")
+        mark(menu.addAction("&Fjern fra bildet …", lambda: self.panel.removed.emit(self.face)), "close")
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        circle = QRectF(0, 4, FACE, FACE)
+        pm = self.panel.thumbs.get(self.key) if self.key else None
+        if pm is None:                          # nobody yet: cut the face out of this picture
+            if self.cut is None and self.panel.picture is not None:
+                self.cut = QPixmap.fromImage(prefs.shown(cut_face(self.panel.picture, face_box(self.face)).toImage()))
+            pm = self.cut
+        if pm is None:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(theme().placeholder)
+            p.drawEllipse(circle)
+        else:
+            p.drawPixmap(circle.topLeft(), round_pixmap(pm, FACE))
+
+    def enterEvent(self, _e) -> None:
+        self.panel.hovered.emit(face_box(self.face))
+
+    def leaveEvent(self, _e) -> None:
+        self.panel.hovered.emit(None)
+
+
+class People(QWidget):
+    linked = Signal(tuple)
+    named = Signal(dict)                        # the user wants to say who this face is
+    removed = Signal(dict)
+    hovered = Signal(object)                    # QRectF (fractions of the picture) or None
+
+    def __init__(self, thumbs):
+        super().__init__()
+        self.thumbs, self.writable = thumbs, False
+        self.picture: QImage | None = None
+        self.faces: list[dict] = []
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(2)
+        thumbs.ready.connect(self._ready)
+
+    def _ready(self, key: str) -> None:
+        if key.startswith("person-"):
+            for row in self.findChildren(_FaceRow):
+                row.update()
+
+    def set_picture(self, picture: QImage | None) -> None:
+        self.picture = picture
+        for row in self.findChildren(_FaceRow):
+            row.cut = None
+            row.update()
+
+    def fetch_thumbs(self) -> None:
+        ids = {f["person"]["id"] for f in self.faces if f.get("person")}
+        self.thumbs.want([("person-" + i, "person", i) for i in ids], replace=False)
+
+    def show_faces(self, faces: list[dict], writable: bool) -> None:
+        self.writable = writable
+        self.hovered.emit(None)
+        self.faces = sorted((f for f in faces if not (f.get("person") or {}).get("isHidden")),
+                            key=lambda f: (not (f.get("person") or {}).get("name"), face_box(f).left()))
+        self.fetch_thumbs()
+        _clear(self._lay)
+        for face in self.faces:
+            self._lay.addWidget(_FaceRow(self, face))
+
+
+def face_box(face: dict) -> QRectF:
+    w, h = face.get("imageWidth") or 1, face.get("imageHeight") or 1
+    x1, y1, x2, y2 = (face["boundingBox" + s] for s in ("X1", "Y1", "X2", "Y2"))
+    return QRectF(x1 / w, y1 / h, (x2 - x1) / w, (y2 - y1) / h)
+
+
+def cut_face(image: QImage, box: QRectF) -> QPixmap:
+    w, h = image.width(), image.height()
+    side = max(1.0, 1.3 * max(box.width() * w, box.height() * h))
+    middle = box.center()
+    area = QRect(round(middle.x() * w - side / 2), round(middle.y() * h - side / 2), round(side), round(side))
+    return QPixmap.fromImage(image.copy(area.intersected(image.rect())))
+
+
+def map_pages(lat: float, lon: float) -> tuple[tuple[str, str], ...]:
+    """Only the position is in the address, never anything about the picture."""
+    at = f"{lat:.6f},{lon:.6f}"
+    sides = f"{abs(lat):.6f}_{'N' if lat >= 0 else 'S'}_{abs(lon):.6f}_{'E' if lon >= 0 else 'W'}"
+    return (("&Google Maps", f"https://www.google.com/maps/search/?api=1&query={at}"),
+            ("&OpenStreetMap", f"https://www.openstreetmap.org/?mlat={lat:.6f}&mlon={lon:.6f}#map=16/{lat:.6f}/{lon:.6f}"),
+            ("Google &Earth", f"https://earth.google.com/web/search/{at}"),
+            ("Geo&Hack", f"https://geohack.toolforge.org/geohack.php?params={sides}"))
+
+
+def describe(d: dict) -> list[tuple]:
+    """(icon, main line, extra line, link or None); a link is (kind, value, title)."""
+    x = d.get("exifInfo") or {}
+    when = d["localDateTime"]
+    day = day_title(when[:10])
+    size = f"{d['width']} × {d['height']}" if d.get("width") and d.get("height") else ""
+    if x.get("fileSizeInByte"):
+        much = x["fileSizeInByte"]
+        size += ", " * bool(size) + file_size(much)
+    facts: list[tuple] = [("year", day, f"kl. {when[11:16]}", ("day", when[:10], day)),
+                          ("file", d["originalFileName"], size, None)]
+    if d.get("folder"):
+        name = d["folder"].rstrip("\\").rsplit("\\", 1)[-1]
+        facts.append(("folder", name, "", ("folder", d["folder"], name)))
+    make, model = x.get("make") or "", x.get("model") or ""
+    camera = (model if model.startswith(make) else f"{make} {model}").strip()
+    shot = [f"f/{x['fNumber']:g}".replace(".", ",") if x.get("fNumber") else "", f"{x['exposureTime']} s" if x.get("exposureTime") else "",
+            f"ISO {x['iso']}" if x.get("iso") else "", f"{x['focalLength']:g} mm".replace(".", ",") if x.get("focalLength") else ""]
+    shot_text = "   ".join(s for s in shot if s)
+    if camera or shot_text:
+        link = ("filter", {k: x[k] for k in ("make", "model") if x.get(k)}, camera) if camera else None
+        facts.append(("camera", camera or shot_text, shot_text if camera else "", link))
+    if x.get("city") or x.get("country"):
+        place = x.get("city") or x["country"]
+        link = ("filter", {k: x[k] for k in ("city", "country") if x.get(k)}, place)
+        facts.append(("place", place, x.get("country") or "" if x.get("city") else "", link))
+    lat, lon = x.get("latitude"), x.get("longitude")
+    if lat is not None and lon is not None and (lat or lon):    # 0, 0 is a camera that did not know
+        where = f"{abs(lat):.4f}° {'N' if lat >= 0 else 'S'}, {abs(lon):.4f}° {'Ø' if lon >= 0 else 'V'}".replace(".", ",")
+        facts.append(("globe", "Vis i kart", where, ("map", (lat, lon), "")))
+    for tag in d.get("tags") or []:
+        facts.append(("tag", tag["value"], "", ("tag", tag["id"], tag["value"])))
+    return facts

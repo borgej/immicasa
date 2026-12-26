@@ -1,0 +1,87 @@
+"""Non-destructive edits as Immich stores them: crop on the original, then
+quarter turns and mirroring in list order.
+
+Any mix of turns and mirrors equals "turn clockwise, then maybe mirror
+left-right", so that is all the state there is. Rectangles are fractions 0..1.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+Rect = tuple[float, float, float, float]        # left, top, right, bottom
+FULL: Rect = (0.0, 0.0, 1.0, 1.0)
+
+
+@dataclass(frozen=True)
+class Edits:
+    crop: Rect = FULL                           # of the original picture
+    angle: int = 0
+    mirrored: bool = False
+
+    def turned(self, degrees: int) -> Edits:
+        d = -degrees if self.mirrored else degrees
+        return Edits(self.crop, (self.angle + d) % 360, self.mirrored)
+
+    def flipped(self, axis: str) -> Edits:
+        extra = 180 if axis == "vertical" else 0
+        return Edits(self.crop, (self.angle + extra) % 360, not self.mirrored)
+
+    def _show(self, x: float, y: float) -> tuple[float, float]:
+        for _ in range(self.angle // 90):
+            x, y = 1 - y, x
+        return (1 - x, y) if self.mirrored else (x, y)
+
+    def _unshow(self, x: float, y: float) -> tuple[float, float]:
+        if self.mirrored:
+            x = 1 - x
+        for _ in range(self.angle // 90):
+            x, y = y, 1 - x
+        return x, y
+
+    @staticmethod
+    def _box(p: tuple[float, float], q: tuple[float, float]) -> Rect:
+        return min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])
+
+    def shown_crop(self) -> Rect:
+        """The crop as seen on the turned, uncropped picture."""
+        a, b, c, d = self.crop
+        return self._box(self._show(a, b), self._show(c, d))
+
+    def with_shown_crop(self, r: Rect) -> Edits:
+        return Edits(self._box(self._unshow(r[0], r[1]), self._unshow(r[2], r[3])), self.angle, self.mirrored)
+
+    def to_api(self, width: int, height: int) -> list[dict]:
+        out: list[dict] = []
+        x, y = round(self.crop[0] * width), round(self.crop[1] * height)
+        w = max(1, min(width, round(self.crop[2] * width)) - x)
+        h = max(1, min(height, round(self.crop[3] * height)) - y)
+        if self.crop != FULL and (x, y, w, h) != (0, 0, width, height):
+            out.append({"action": "crop", "parameters": {"x": x, "y": y, "width": w, "height": h}})
+        if self.angle:
+            out.append({"action": "rotate", "parameters": {"angle": self.angle}})
+        if self.mirrored:
+            out.append({"action": "mirror", "parameters": {"axis": "horizontal"}})
+        return out
+
+    @staticmethod
+    def from_api(items: list[dict], width: int, height: int) -> Edits:
+        e = Edits()
+        for item in items:
+            p = item["parameters"]
+            if item["action"] == "crop":
+                crop = (p["x"] / width, p["y"] / height, (p["x"] + p["width"]) / width,
+                        (p["y"] + p["height"]) / height)
+                e = Edits(crop, e.angle, e.mirrored)
+            elif item["action"] == "rotate":
+                e = e.turned(p["angle"])
+            else:
+                e = e.flipped(p["axis"])
+        return e
+
+
+def original_size(asset: dict) -> tuple[int, int]:
+    """Size of the unedited picture the right way up (EXIF stores it unrotated)."""
+    x = asset.get("exifInfo") or {}
+    w, h = x.get("exifImageWidth") or asset.get("width") or 0, x.get("exifImageHeight") or asset.get("height") or 0
+    return (h, w) if str(x.get("orientation")) in ("5", "6", "7", "8") else (w, h)

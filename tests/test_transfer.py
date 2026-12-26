@@ -1,0 +1,100 @@
+import urllib.error
+import urllib.request
+from threading import Event
+
+import httpx
+import pytest
+
+from core import transfer
+from core.api import ImmichClient, ReadOnlyError
+from core.video import VideoRelay
+
+UID = "00000000-0000-0000-0000-000000000001"
+
+
+def client(handler, read_only=False):
+    return ImmichClient("http://immich.test", "secret", read_only, httpx.MockTransport(handler))
+
+
+def test_export_names_dates_and_collisions(tmp_path):
+    def handler(req):
+        if req.url.path.endswith("/original"):
+            assert req.url.params["edited"] == "true"
+            return httpx.Response(200, content=b"data")
+        return httpx.Response(200, json={"originalFileName": "..\\..\\evil.jpg", "isEdited": False,
+                                         "fileCreatedAt": "2020-01-02T03:04:05.000Z"})
+    done, errors = transfer.export(client(handler, True), ["a", "b"], tmp_path, lambda *a: None, Event())
+    assert (done, errors) == (2, [])
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == [".._.._evil (2).jpg", ".._.._evil.jpg"]
+    assert (tmp_path / names[0]).stat().st_mtime == 1577934245
+
+
+def test_export_reports_failure_and_leaves_no_partial_file(tmp_path):
+    def handler(req):
+        if req.url.path.endswith("/original"):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"originalFileName": "a.jpg", "fileCreatedAt": "2020-01-02T03:04:05Z"})
+    done, errors = transfer.export(client(handler), ["a"], tmp_path, lambda *a: None, Event())
+    assert done == 0 and len(errors) == 1 and not list(tmp_path.iterdir())
+
+
+def test_upload(tmp_path):
+    (tmp_path / "a.jpg").write_bytes(b"one")
+    (tmp_path / "b.txt").write_bytes(b"no")
+    seen = []
+
+    def handler(req):
+        body = req.read()
+        if req.method == "GET":
+            return httpx.Response(200, json={"isTrashed": False})
+        seen.append((req.method, req.url.path, req.headers["x-immich-checksum"]))
+        assert b'name="assetData"; filename="a.jpg"' in body and b"fileCreatedAt" in body
+        return httpx.Response(200, json={"id": "x", "status": "duplicate"})
+    files = transfer.find_media([str(tmp_path)], {".jpg"})
+    assert [p.name for p in files] == ["a.jpg"]
+    assert transfer.send(client(handler), files[0]) == ("known", "x")
+    assert seen == [("POST", "/api/assets", "fe05bcdcdc4928012781a5f1a2a77cbb5398e106")]
+    with pytest.raises(ReadOnlyError):
+        transfer.send(client(handler, True), files[0])
+    assert len(seen) == 1 and (tmp_path / "a.jpg").read_bytes() == b"one"
+
+
+@pytest.mark.parametrize("answer, wanted", (([{"id": "x", "success": True}], "new"),
+                                            ([{"id": "x", "success": False, "error": "duplicate"}], "new"),
+                                            ([{"id": "x", "success": False, "error": "no_permission"}], None)))
+def test_upload_to_an_album(tmp_path, answer, wanted):
+    (tmp_path / "a.jpg").write_bytes(b"one")
+
+    def handler(req):
+        if req.url.path.endswith("/albums/al/assets"):
+            return httpx.Response(200, json=answer)
+        return httpx.Response(201, json={"id": "x", "status": "created"})
+    if wanted:
+        assert transfer.send(client(handler), tmp_path / "a.jpg", "al") == (wanted, "x")
+    else:
+        with pytest.raises(ValueError, match="ikke i albumet"):
+            transfer.send(client(handler), tmp_path / "a.jpg", "al")
+
+
+@pytest.mark.parametrize("name,safe", [("a/b.jpg", "a_b.jpg"), ("CON.jpg", "_CON.jpg"), ("..", "bilde")])
+def test_safe_name(name, safe):
+    assert transfer.safe_name(name) == safe
+
+
+def test_video_relay_adds_key_and_needs_the_secret_address():
+    def handler(req):
+        assert req.headers["x-api-key"] == "secret" and req.headers["range"] == "bytes=0-3"
+        return httpx.Response(206, content=iter([b"film"]),
+                              headers={"content-range": "bytes 0-3/9", "content-length": "4"})
+    relay = VideoRelay(client(handler, True))
+    try:
+        url = relay.url(UID)
+        assert "secret" not in url and url.startswith("http://127.0.0.1:")
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-3"})) as r:
+            assert r.status == 206 and r.read() == b"film"
+        base = url.rsplit("/", 2)[0]
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"{base}/wrong/{UID}")
+    finally:
+        relay.close()

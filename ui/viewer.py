@@ -1,0 +1,1755 @@
+"""One picture at a time: film strip on top, to the right the tools and below them the facts and people."""
+
+from __future__ import annotations
+
+import os
+import threading
+from dataclasses import replace
+
+from PySide6.QtCore import QBuffer, QByteArray, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSlider, QSpacerItem, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST,
+                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
+from core.api import ImmichError
+from core.edits import Edits, original_size
+from core.library import Asset
+from core.people import find, key
+from core.problems import explain
+from core.tone import Tone
+from ui import prefs, render
+from ui.ahead import Ahead
+from ui.fullscreen import FullScreen
+from ui.topbar import TopBar
+from ui.volume import Volume
+from ui.dialogs import PersonDialog, ask
+from ui.effects import EFFECTS, with_effect
+from ui.glide import Glide
+from ui.info import LOCKED, Facts, Histogram, People, describe
+from ui.tasks import Tasks
+from ui.theme import CAPTION, Button, Choice, font, theme
+
+
+class Block(QScrollArea):
+    """As high as what is in it. When there is too little room it scrolls."""
+
+    def __init__(self):
+        super().__init__(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
+        self.wish: int | None = None                    # another height to ask for
+
+    def sizeHint(self) -> QSize:
+        size = self.widget().sizeHint() if self.widget() else super().sizeHint()
+        return size if self.wish is None else QSize(size.width(), self.wish)
+
+    def event(self, e) -> bool:
+        if e.type() == e.Type.LayoutRequest:            # another tab, or a button that came or went
+            self.updateGeometry()
+        return super().event(e)
+
+
+class Filmstrip(QWidget):
+    picked = Signal(int)            # steps from the current picture
+    resized = Signal()
+    SIZE, GAP = 56, 6
+
+    def __init__(self, thumbs):
+        super().__init__()
+        self.thumbs = thumbs
+        self.items: list[tuple[int, Asset | None]] = []
+        self.setFixedHeight(self.SIZE + 12)
+        thumbs.ready.connect(lambda _k: self.update())
+
+    def reach(self) -> int:
+        return max(0, self.width() // (self.SIZE + self.GAP) // 2)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.resized.emit()
+
+    def _rect(self, n: int) -> QRect:
+        return QRect(self.width() // 2 - self.SIZE // 2 + n * (self.SIZE + self.GAP), 6, self.SIZE, self.SIZE)
+
+    def show_items(self, items: list[tuple[int, Asset | None]]) -> None:
+        self.items = items
+        self.thumbs.want([(a.cache_key, "asset", a.id) for _n, a in items if a])
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        for n, a in self.items:
+            r, pm = self._rect(n), self.thumbs.get(a.cache_key) if a else None
+            if pm is None:
+                p.fillRect(r, t.placeholder)
+            else:
+                side = min(pm.width(), pm.height())
+                p.drawPixmap(r, pm, QRect((pm.width() - side) // 2, (pm.height() - side) // 2, side, side))
+            if n == 0:
+                p.setPen(QPen(t.accent, 3))
+                p.drawRect(r.adjusted(-1, -1, 1, 1))
+
+    def mousePressEvent(self, e) -> None:
+        for n, _a in self.items:
+            if n and self._rect(n).contains(e.position().toPoint()):
+                return self.picked.emit(n)
+
+
+class Canvas(QWidget):
+    """Draws the picture fitted or zoomed, and the crop frame while cropping."""
+    stepped = Signal(int)
+    cropped = Signal()
+    zoomed = Signal()
+    full_wanted = Signal()
+    marked = Signal(QRectF)                     # a frame drawn around a face, in fractions
+
+    def __init__(self):
+        super().__init__()
+        self.image: QImage | None = None
+        self.message = ""
+        self.dark = False                       # in full screen
+        self.zoomed_to: float | None = None     # None: the size chosen in the settings
+        self.whole: tuple[int, int] | None = None       # the size of the picture file; what is shown may be smaller
+        self.offset = QPointF()
+        self.crop: QRectF | None = None         # fractions, while the crop tool is on
+        self.shape: float | None = None         # width / height the crop frame must keep
+        self.marking = False                    # drawing a frame around a face
+        self.mark: QRectF | None = None
+        self.focus_box: QRectF | None = None    # the face pointed at in the panel
+        self._drag = None
+        self.detail: QImage | None = None       # the same picture in full size, drawn when zoomed in
+        self._area: QRectF | None = None        # the frame being dragged to zoom to, on the screen
+        self.setMouseTracking(True)
+
+    @property
+    def home(self) -> float:
+        """The size a picture is opened in. 1 is all of it, as large as the window allows."""
+        if self.image is None or self.crop is not None or prefs.fit == "whole" or self.image.isNull():
+            return 1.0
+        area = QSizeF(self.size())
+        size = QSizeF(self.image.size()).scaled(area, Qt.AspectRatioMode.KeepAspectRatio)
+        if size.isEmpty():
+            return 1.0
+        if prefs.fit in ("own", "actual"):
+            if not self.whole:
+                return 1.0
+            real = max(self.whole) / self.devicePixelRatioF() / max(size.width(), size.height())
+            return min(1.0 if prefs.fit == "own" else MAX_ZOOM, real)
+        across, down = area.width() / size.width(), area.height() / size.height()
+        return min(MAX_ZOOM, {"width": across, "height": down}.get(prefs.fit, max(across, down)))
+
+    @property
+    def scale(self) -> float:
+        return self.home if self.zoomed_to is None else self.zoomed_to
+
+    def set_marking(self, on: bool) -> None:
+        self.marking, self.mark, self._drag = on, None, None
+        self.setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def set_focus_box(self, box: QRectF | None) -> None:
+        self.focus_box = box
+        self.update()
+
+    def _fraction(self, pos: QPointF) -> QPointF:
+        t = self.target()
+        return QPointF(min(1.0, max(0.0, (pos.x() - t.x()) / t.width())),
+                       min(1.0, max(0.0, (pos.y() - t.y()) / t.height())))
+
+    def _held(self) -> None:
+        """A picture as large as in the settings goes no further than to its edge."""
+        if self.zoomed_to is None and self.image is not None:
+            t = self.target()
+            x, y = max(0.0, (t.width() - self.width()) / 2), max(0.0, (t.height() - self.height()) / 2)
+            self.offset = QPointF(min(x, max(-x, self.offset.x())), min(y, max(-y, self.offset.y())))
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._held()
+        self.zoomed.emit()
+
+    def set_image(self, image: QImage | None, keep_zoom: bool = False) -> None:
+        self.image, self.detail = image, None
+        if image is None:
+            self._let_go()
+        if not keep_zoom:
+            self.zoomed_to, self.offset = None, QPointF()
+        self.update()
+
+    def target(self) -> QRectF:
+        pad = 14 if self.crop is not None else 0
+        area = QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
+        size = self.image.size().toSizeF().scaled(area.size(), Qt.AspectRatioMode.KeepAspectRatio) * self.scale
+        c = area.center() + self.offset
+        return QRectF(c.x() - size.width() / 2, c.y() - size.height() / 2, size.width(), size.height())
+
+    def _crop_box(self) -> QRectF:
+        t, c = self.target(), self.crop
+        return QRectF(t.x() + c.x() * t.width(), t.y() + c.y() * t.height(), c.width() * t.width(),
+                      c.height() * t.height())
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.fillRect(self.rect(), Qt.GlobalColor.black if self.dark else t.canvas)
+        if self.image is None:
+            p.setPen(Qt.GlobalColor.lightGray if self.dark else t.muted)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.message)
+            return
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = self.target()
+        p.drawImage(r, self.image if self.detail is None or self.scale <= 1.0 else self.detail)
+        for part in (self.focus_box, self.mark):
+            if part is not None:
+                box = QRectF(r.x() + part.x() * r.width(), r.y() + part.y() * r.height(), part.width() * r.width(),
+                             part.height() * r.height())
+                p.setPen(QPen(QColor(0, 0, 0, 150), 4))
+                p.drawRoundedRect(box, 4, 4)
+                p.setPen(QPen(QColor("white"), 2))
+                p.drawRoundedRect(box, 4, 4)
+        if self._area is not None:
+            box = self._area.normalized()
+            p.fillRect(box, QColor(255, 255, 255, 40))
+            p.setPen(QPen(QColor(0, 0, 0, 150), 3))
+            p.drawRect(box)
+            p.setPen(QPen(QColor("white"), 1))
+            p.drawRect(box)
+        if self.marking:
+            text = "Dra en ramme rundt ansiktet. Esc avbryter."
+            p.setFont(font())
+            box = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 32, 36)
+            box.moveCenter(QPointF(self.width() / 2, 34))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 190))
+            p.drawRoundedRect(box, 8, 8)
+            p.setPen(QColor("white"))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.crop is not None:
+            box, dim = self._crop_box(), QColor(0, 0, 0, 140)
+            p.fillRect(QRectF(r.left(), r.top(), r.width(), box.top() - r.top()), dim)
+            p.fillRect(QRectF(r.left(), box.bottom(), r.width(), r.bottom() - box.bottom()), dim)
+            p.fillRect(QRectF(r.left(), box.top(), box.left() - r.left(), box.height()), dim)
+            p.fillRect(QRectF(box.right(), box.top(), r.right() - box.right(), box.height()), dim)
+            p.setPen(QPen(QColor(255, 255, 255, 110), 1))
+            for f in (1 / 3, 2 / 3):
+                p.drawLine(QPointF(box.left() + f * box.width(), box.top()),
+                           QPointF(box.left() + f * box.width(), box.bottom()))
+                p.drawLine(QPointF(box.left(), box.top() + f * box.height()),
+                           QPointF(box.right(), box.top() + f * box.height()))
+            p.setPen(QPen(QColor("white"), 2))
+            p.drawRect(box)
+            for c in (box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()):
+                p.fillRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), QColor("white"))
+
+    def _shaped(self, box: QRectF, grip: tuple[int, int]) -> QRectF:
+        """The frame with the wanted shape, held in the corner or edge opposite the one being dragged."""
+        shape = self.shape * self.image.height() / self.image.width()       # in fractions of the picture
+        w = box.height() * shape if grip[0] == 0 else box.width()
+        x = 0.0 if grip[0] > 0 else 1.0 if grip[0] < 0 else 0.5             # which part of the frame stays put
+        y = 0.0 if grip[1] > 0 else 1.0 if grip[1] < 0 else 0.5
+        at = QPointF(box.left() + x * box.width(), box.top() + y * box.height())
+        room_x = min((at.x() / x if x else 9), ((1 - at.x()) / (1 - x) if x < 1 else 9))
+        room_y = min((at.y() / y if y else 9), ((1 - at.y()) / (1 - y) if y < 1 else 9))
+        w = min(w, room_x, room_y * shape)
+        return QRectF(at.x() - x * w, at.y() - y * w / shape, w, w / shape)
+
+    def set_shape(self, shape: float | None) -> None:
+        """Keep a shape while cropping: starts with the largest frame that fits around the same middle."""
+        self.shape = shape
+        if shape and self.crop is not None and self.image is not None:
+            wide = shape * self.image.height() / self.image.width()
+            w = min(1.0, wide)
+            h = w / wide
+            c = self.crop.center()
+            self.crop = QRectF(min(1 - w, max(0.0, c.x() - w / 2)), min(1 - h, max(0.0, c.y() - h / 2)), w, h)
+        self.update()
+
+    def _grip(self, pos: QPointF) -> tuple[int, int] | None:
+        """Which edges of the crop frame are under the mouse: (-1/0/1, -1/0/1); (0, 0) moves it."""
+        b = self._crop_box()
+        if not b.adjusted(-CROP_GRIP, -CROP_GRIP, CROP_GRIP, CROP_GRIP).contains(pos):
+            return None
+        x = -1 if abs(pos.x() - b.left()) < CROP_GRIP else 1 if abs(pos.x() - b.right()) < CROP_GRIP else 0
+        y = -1 if abs(pos.y() - b.top()) < CROP_GRIP else 1 if abs(pos.y() - b.bottom()) < CROP_GRIP else 0
+        return x, y
+
+    def _let_go(self) -> None:
+        self._drag = self._area = None
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self.crop is None and not self.marking:
+            self._let_go()
+            return self.full_wanted.emit()
+        super().mouseDoubleClickEvent(e)
+
+    def hideEvent(self, e) -> None:
+        self._let_go()
+        super().hideEvent(e)
+
+    def mousePressEvent(self, e) -> None:
+        if self._area is not None:              # one drag at a time
+            return
+        if self.image is not None and e.button() == prefs.AREA_BUTTONS[prefs.area]:
+            self._drag = self.mark = None
+            self._area = QRectF(e.position(), e.position())
+            return
+        if self.marking:
+            if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
+                self._drag = self._fraction(e.position())
+            return
+        if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
+            grip = self._grip(e.position()) if self.crop is not None else None
+            self._drag = (e.position(), QPointF(self.offset), grip, QRectF(self.crop or QRectF()))
+
+    def mouseMoveEvent(self, e) -> None:
+        S = Qt.CursorShape
+        button = prefs.AREA_BUTTONS[prefs.area]
+        if self._area is not None and not (button and e.buttons() & button):
+            self._area = None                   # the release went somewhere else
+            self.update()
+        if self._drag is not None and not e.buttons() & Qt.MouseButton.LeftButton:
+            self._drag = None
+        if self._area is not None:
+            self._area.setBottomRight(e.position())
+            return self.update()
+        if self.marking:
+            if self._drag is not None:
+                self.mark = QRectF(self._drag, self._fraction(e.position())).normalized()
+                self.update()
+            return
+        if self._drag is None:
+            grip = self._grip(e.position()) if self.crop is not None and self.image is not None else None
+            shape = S.ArrowCursor
+            if grip is not None:
+                shape = (S.SizeAllCursor if grip == (0, 0) else S.SizeVerCursor if not grip[0] else
+                         S.SizeHorCursor if not grip[1] else
+                         S.SizeFDiagCursor if grip[0] == grip[1] else S.SizeBDiagCursor)
+            self.setCursor(shape)
+            return
+        start, offset, grip, crop = self._drag
+        move = e.position() - start
+        if self.crop is None:
+            if self.scale > 1:
+                self.offset = offset + move
+                self._held()
+        elif grip is not None:
+            t = self.target()
+            dx, dy = move.x() / t.width(), move.y() / t.height()
+            if grip == (0, 0):
+                dx = max(-crop.left(), min(dx, 1 - crop.right()))
+                dy = max(-crop.top(), min(dy, 1 - crop.bottom()))
+                self.crop = crop.translated(dx, dy)
+            else:
+                left, top, right, bottom = crop.left(), crop.top(), crop.right(), crop.bottom()
+                if grip[0] < 0:
+                    left = max(0, min(left + dx, right - CROP_LEAST))
+                elif grip[0] > 0:
+                    right = min(1, max(right + dx, left + CROP_LEAST))
+                if grip[1] < 0:
+                    top = max(0, min(top + dy, bottom - CROP_LEAST))
+                elif grip[1] > 0:
+                    bottom = min(1, max(bottom + dy, top + CROP_LEAST))
+                self.crop = QRectF(left, top, right - left, bottom - top)
+                if self.shape:
+                    self.crop = self._shaped(self.crop, grip)
+            self.cropped.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._area is not None:
+            if e.button() == prefs.AREA_BUTTONS[prefs.area]:
+                area, self._area = self._area.normalized(), None
+                self.zoom_to(area) if max(area.width(), area.height()) >= AREA_LEAST else self.zoom(0)
+            return
+        self._drag = None
+        if self.marking and self.mark is not None:
+            if min(self.mark.width(), self.mark.height()) >= FACE_LEAST:
+                self.marked.emit(self.mark)
+            else:
+                self.mark = None
+                self.update()
+
+    def zoom(self, factor: float, at: QPointF | None = None) -> None:
+        """What is under `at` (the middle if not given) stays where it is. 0 goes back to the usual size."""
+        old, home = self.scale, self.home
+        new = max(min(1.0, home), min(MAX_ZOOM, old * factor)) if factor else home
+        if (old - home) * (new - home) < 0:     # do not pass the usual size without stopping there
+            new = home
+        self.zoomed_to = None if new == home else new
+        away = (at or QRectF(self.rect()).center()) - QRectF(self.rect()).center()
+        self.offset = QPointF() if new <= 1 or new == home else away - (away - self.offset) * (self.scale / old)
+        self.update()
+        self.zoomed.emit()
+
+    def zoom_to(self, area: QRectF) -> None:
+        """Fill the window with a part of the picture, given on the screen."""
+        area = area.intersected(self.target()) if self.image is not None else QRectF()
+        if area.width() < 1 or area.height() < 1:
+            return self.update()
+        old = self.scale
+        self.zoomed_to = max(min(1.0, self.home), min(MAX_ZOOM, old * min(self.width() / area.width(), self.height() / area.height())))
+        self.offset = (self.offset + QRectF(self.rect()).center() - area.center()) * (self.scale / old)
+        self.update()
+        self.zoomed.emit()
+
+    def wheelEvent(self, e) -> None:
+        up = e.angleDelta().y() > 0
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier or self.zoomed_to is not None or prefs.wheel == "zoom":
+            self.zoom(WHEEL_ZOOM if up else 1 / WHEEL_ZOOM, e.position())
+        elif self.crop is None and not self.marking:     # like Picasa: the wheel turns the page
+            self.stepped.emit(-1 if up else 1)
+
+
+def trash_tip(in_trash: bool, local: bool = False) -> str:
+    return ("Flytt tilbake til biblioteket (Delete)" if in_trash else
+            f"Flytt til papirkurven i {'Windows' if local else 'Immich'} (Delete)")
+
+
+class EffectTile(QAbstractButton):
+    """An effect shown on the picture itself, all of it, whatever its shape."""
+    WIDTH, PICTURE = 78, 66
+
+    def __init__(self, label: str, slot):
+        super().__init__()
+        self.setText(label)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.preview: QPixmap | None = None
+        self.setCheckable(True)
+        self.setFixedSize(self.WIDTH, self.PICTURE + 24)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.clicked.connect(lambda: slot())
+
+    def picture_rect(self) -> QRectF:
+        """The same height for all shapes: nothing below may jump when the user goes to the next picture."""
+        room = QRectF(2, 2, self.width() - 4, self.PICTURE)
+        if self.preview is None or self.preview.isNull():
+            return room
+        size = QSizeF(self.preview.size()).scaled(room.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        r = QRectF(QPointF(0, 0), size)
+        r.moveCenter(room.center())
+        return r
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        r = self.picture_rect()
+        path = QPainterPath()
+        path.addRoundedRect(r, 5, 5)
+        p.fillPath(path, t.placeholder)
+        if self.preview is not None and self.isEnabled():
+            p.save()
+            p.setClipPath(path)
+            p.drawPixmap(r, self.preview, QRectF(self.preview.rect()))
+            p.restore()
+        if self.isChecked() or self.hasFocus() or self.underMouse():
+            p.setPen(QPen(t.accent if self.isChecked() or self.hasFocus() else t.muted, 3 if self.isChecked() else 2))
+            p.drawPath(path)
+        p.setFont(font(CAPTION, strong=self.isChecked()))
+        p.setPen(t.text if self.isEnabled() else t.muted)
+        p.drawText(QRectF(0, self.PICTURE + 4, self.width(), 18), Qt.AlignmentFlag.AlignCenter, self.text())
+
+
+SHAPES = (("Fritt", None), ("Som bildet", 0.0), ("Kvadrat", 1.0), ("4:3", 4 / 3), ("10 × 15 (3:2)", 3 / 2),
+          ("13 × 18", 18 / 13), ("20 × 25", 25 / 20), ("A4", 2 ** 0.5), ("16:10", 16 / 10), ("16:9 (TV)", 16 / 9))
+
+
+def length(ms: int) -> str:
+    """0:07, 12:30, 1:02:03"""
+    minutes, seconds = divmod(max(0, ms) // 1000, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
+NO_PLAY = {                                     # Qt says it in English
+    QMediaPlayer.Error.ResourceError: "Filen finnes ikke lenger, eller den er skadet.",
+    QMediaPlayer.Error.FormatError: "Appen kjenner ikke formatet, eller filen er skadet.",
+    QMediaPlayer.Error.NetworkError: "Fikk ikke kontakt med serveren.",
+    QMediaPlayer.Error.AccessDeniedError: "Du har ikke tilgang til filen.",
+}
+
+
+class Viewer(QWidget):
+    closed = Signal()
+    star_wanted = Signal(object)
+    trash_wanted = Signal(object)
+    labels_wanted = Signal(object)
+    slideshow_wanted = Signal()
+    changed = Signal(object)                    # Asset whose picture was edited
+    stored = Signal()                           # something was saved from here
+    linked = Signal(tuple)                      # show other pictures: (kind, value, title)
+    notice = Signal(str)
+    named = Signal(str)                         # the file that is shown
+    copied = Signal()                           # a new picture was added to the library
+    carried = Signal(str, object)               # name, Tone: to be used on other pictures
+    people_changed = Signal()
+
+    def __init__(self, box, thumbs, tasks):
+        super().__init__()
+        self.box, self.tasks = box, tasks
+        self.client = None
+        self.relay = None
+        self.pos: tuple[int, int] | None = None
+        self.asset: Asset | None = None
+        self.info: dict | None = None
+        self.saved = self.edits = Edits()
+        self._undo: list[tuple[Edits, Tone]] = []
+        self._redo: list[tuple[Edits, Tone]] = []
+        self._last_slider = ""
+        self._raw: QImage | None = None         # the picture without edits
+        self._plain: QImage | None = None       # as the server shows it
+        self._raw_waiting: list = []            # what to do once _raw arrives
+        self._base: QImage | None = None        # what is on screen, before light and colour
+        self.tone = Tone()
+        self._new_people: dict[str, str] = {}   # made here: name -> id
+        self.people: list[dict] = []            # everyone with a name
+        self._copying: tuple | None = None      # the state now being saved as a copy
+        self._saves = 0                         # how many are on their way, also for pictures left behind
+        self._saving: Edits | None = None       # the edits now being stored
+        self._people_lock = threading.Lock()    # looking for a name and making the person is one step
+        self._copies = 0                        # uploads on their way
+        self._when_copied: list = []
+        self.editing = False                    # the tools are only shown while editing
+        self._full: QImage | None = None        # full size, fetched when zooming in
+        self._full_wanted = False
+        self._mapped: tuple | None = None       # (gamma tables, the full picture drawn with them)
+        self._mapping = False
+        self._ticket = 0
+        self._build(thumbs)
+        box.section_ready.connect(self._section_ready)
+
+    def _build(self, thumbs) -> None:
+        def button(glyph, text, slot, tip="", kind="quiet"):
+            b = Button(glyph, text, tip, slot, kind)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            return b
+
+        def heading(text):
+            label = QLabel(text)
+            label.setStyleSheet("font-weight: 600;")
+            return label
+
+        def pair(label, *buttons):
+            row = QHBoxLayout()
+            row.setContentsMargins(12, 0, 2, 0)         # the icons end where the numbers below them do
+            row.setSpacing(2)
+            row.addWidget(QLabel(label), 1)
+            for b in buttons:
+                row.addWidget(b)
+            return row
+        back = button("back", "&Biblioteket", self.leave, "Tilbake til biblioteket")
+        self.b_crop = button("crop", "", self._crop_start, "Beskjær")
+        self.b_left = button("turn_left", "", lambda: self._apply(self.edits.turned(270)), "Roter mot venstre (Ctrl+Shift+R)")
+        self.b_right = button("turn", "", lambda: self._apply(self.edits.turned(90)), "Roter mot høyre (Ctrl+R)")
+        self.b_fliph = button("flip_h", "", lambda: self._apply(self.edits.flipped("horizontal")), "Speil sideveis")
+        self.b_flipv = button("flip_v", "", lambda: self._apply(self.edits.flipped("vertical")), "Speil opp ned")
+        self.b_undo = button("undo", "", self._undo_one, "Angre (Ctrl+Z)")
+        self.b_redo = button("redo", "", self._redo_one, "Gjør om (Ctrl+Y)")
+        self.b_reset = button("reset", "Or&iginal", self._original, "Tilbake til originalen")
+        self.autos = {}
+        for kind, glyph, label, tip in (
+                ("lucky", "enhance", "F&orbedre", "Kontrast, farge og mellomtoner i ett, som «I'm Feeling Lucky» i Picasa"),
+                ("contrast", "contrast", "Auto &kontrast", "Bruker hele skalaen fra svart til hvitt"),
+                ("colour", "colour", "Auto far&ge", "Fjerner fargestikk, for eksempel gult lampelys")):
+            self.autos[kind] = button(glyph, label, lambda k=kind: self._auto(k), tip)
+        self.looks = {kind: EffectTile(label, lambda k=kind: self._look(k)) for kind, (label, _f) in EFFECTS.items()}
+        for b in self.autos.values():
+            b.setCheckable(True)
+        self.b_carry = button("duplicates", "", self._carry, "Kopier lys, farge og effekt, så de kan brukes på flere bilder (Ctrl+Shift+C)")
+        carry = QAction(self, shortcut=QKeySequence("Ctrl+Shift+C"), shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        carry.triggered.connect(self._carry)
+        self.addAction(carry)
+        self.b_copy = button("save", "L&agre som ny kopi", lambda: self._save_copy(),
+                             "Originalen blir ikke endret", "primary")
+        self.sliders: dict[str, QSlider] = {}
+        self.values: dict[str, QLabel] = {}
+
+        def slider(name, label, least=-100, tip=""):
+            s = QSlider(Qt.Orientation.Horizontal, minimum=least, maximum=100)
+            s.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys belong to the pictures
+            s.setAccessibleName(label)
+            s.setProperty("both", least < 0)
+            s.setToolTip(tip)
+            s.valueChanged.connect(lambda v: self._slid(name, v))
+            value = QLabel("0")
+            value.setProperty("muted", True)
+            top = QHBoxLayout()
+            top.addWidget(QLabel(label), 1)
+            top.addWidget(value)
+            col = QVBoxLayout()
+            col.setContentsMargins(12, 0, 12, 0)
+            col.setSpacing(0)
+            col.addLayout(top)
+            col.addWidget(s)
+            self.sliders[name], self.values[name] = s, value
+            return col
+        straight = slider("straighten", "Rett opp", tip="Vipper bildet noen grader og beskjærer hjørnene")
+        fill = slider("fill", "Fyll-lys", 0, "Lysner skyggene uten å blekne resten")
+        lights = [slider("highlights", "Høylys", 0, "Gjør de lyse partiene lysere"),
+                  slider("shadows", "Skygger", 0, "Gjør de mørke partiene mørkere"),
+                  slider("brightness", "Lysstyrke"), slider("contrast", "Kontrast"),
+                  slider("gamma", "Gamma", tip="Lysner eller mørkner mellomtonene. Svart og hvitt står stille"),
+                  slider("warmth", "Fargetemperatur", tip="Kaldere til venstre, varmere til høyre")]
+        effects = QGridLayout()
+        effects.setContentsMargins(2, 0, 0, 0)
+        effects.setSpacing(4)
+        for n, tile in enumerate(self.looks.values()):
+            effects.addWidget(tile, n // 3, n % 3)
+        self.strength_box = QWidget()
+        sb = QVBoxLayout(self.strength_box)
+        sb.setContentsMargins(0, 0, 0, 0)
+        sb.addLayout(slider("strength", "Styrke", 0))
+        self._tiles_due = QTimer(self, singleShot=True, interval=TILES_MS)
+        self._tiles_due.timeout.connect(self._draw_tiles)
+        self._redraw = QTimer(self, singleShot=True, interval=0)     # many slider steps, one drawing
+        self._redraw.timeout.connect(self._draw_tone)
+        self.b_save = button("save", "L&agre endringer", self._save, "Originalen beholdes i Immich", "primary")
+        self.tools = [self.b_crop, self.b_left, self.b_right, self.b_fliph, self.b_flipv]
+        self.crop_bar = QWidget()
+        self.shape = Choice()
+        self.shape.addItems([label for label, _v in SHAPES])
+        self.shape.setAccessibleName("Format")
+        self.shape.activated.connect(self._shape_chosen)
+        crop_lay = QVBoxLayout(self.crop_bar)
+        crop_lay.setContentsMargins(12, 4, 12, 4)
+        crop_lay.addWidget(self.shape)
+        cb = QHBoxLayout()
+        crop_lay.addLayout(cb)
+        cb.addWidget(button("check", "Br&uk", self._crop_done, "Enter", "primary"), 1)
+        cb.addWidget(button("close", "A&vbryt", self._crop_cancel, "Esc", "plain"), 1)
+        self.undo_bar = QWidget()
+        ub = QHBoxLayout(self.undo_bar)
+        ub.setContentsMargins(0, 0, 0, 0)
+        ub.setSpacing(2)
+        ub.addWidget(self.b_undo)
+        ub.addWidget(self.b_redo)
+        ub.addWidget(self.b_reset)
+        ub.addWidget(self.b_carry)
+        ub.addStretch()
+        self.hint = QLabel("", wordWrap=True)
+        self.hint.setProperty("muted", True)
+        self.facts = Facts()
+        self.facts.linked.connect(self._follow)
+        self.histogram = Histogram()
+        self.faces = People(thumbs)
+        self.faces.linked.connect(self._follow)
+        self.faces.named.connect(self._name_face)
+        self.faces.removed.connect(self._remove_face)
+        self.b_label = button("tag", "Endre &etiketter", lambda: self.labels_wanted.emit(self.asset))
+        self.b_person = button("add_person", "&Legg til person", self._mark_start)
+        for b in (self.b_label, self.b_person):
+            b.setProperty("flush", True)        # the icon lines up with those above it
+
+        def panel(*parts) -> QScrollArea:
+            inner = QWidget()
+            sl = QVBoxLayout(inner)
+            sl.setContentsMargins(12, 10, 12, 16)
+            sl.setSpacing(4)
+            for part in parts:
+                if isinstance(part, int):
+                    sl.addSpacing(part)
+                elif isinstance(part, QWidget):
+                    sl.addWidget(part)
+                else:
+                    sl.addLayout(part)
+            sl.addStretch()
+            area = Block()
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            Glide(area)
+            area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            area.setWidget(inner)
+            area.setFixedWidth(SIDE)
+            return area
+
+        def left(widget) -> QHBoxLayout:
+            row = QHBoxLayout()
+            row.addWidget(widget)
+            row.addStretch()
+            return row
+
+        def page(*parts) -> QWidget:
+            w = QWidget()
+            pl = QVBoxLayout(w)
+            pl.setContentsMargins(0, 0, 0, 0)
+            pl.setSpacing(4)
+            for part in parts:
+                (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
+            return w
+        self.tabs = [page(pair("Beskjær", self.b_crop), self.crop_bar, pair("Roter", self.b_left, self.b_right),
+                          pair("Speil", self.b_fliph, self.b_flipv), 8, straight, 8, *map(left, self.autos.values()), 8, fill),
+                     page(4, *(x for light in lights for x in (light, 4))), page(4, effects, 4, self.strength_box)]
+        self.tab_buttons = []
+        tab_row = QHBoxLayout()
+        tab_row.setSpacing(2)
+        for n, (glyph, label) in enumerate((("tools", "E&nkelt"), ("sun", "L&ys"), ("brush", "E&ffekter"))):
+            b = button(glyph, label, lambda n=n: self._open_tab(n))
+            b.setProperty("tab", True)
+            b.setCheckable(True)
+            self.tab_buttons.append(b)
+            tab_row.addWidget(b, 1)
+        self.side = panel(tab_row, 6, *self.tabs, 10, self.undo_bar, self.b_save, self.b_copy, self.hint)
+        self._open_tab(0)
+        self.people_title, self.about_title = heading("Personer"), heading("Om bildet")
+        self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
+                           left(self.b_person))
+
+        self.film = Filmstrip(thumbs)
+        self.film.picked.connect(self.step)
+        self.canvas = Canvas()
+        self.canvas.stepped.connect(self.step)
+        self.canvas.marked.connect(self._marked)
+        self.canvas.zoomed.connect(self._want_detail)
+        self.canvas.full_wanted.connect(self.toggle_full)
+        self.ahead, self._way = Ahead(self.tasks, self), 1
+        self.movie: QMovie | None = None
+        self.details = Tasks(self)              # a slow download of a large file must not hold up the next picture
+        self.details.pool.setMaxThreadCount(1)
+        self._detail_due = QTimer(self, singleShot=True, interval=DETAIL_WAIT_MS)
+        self._detail_due.timeout.connect(lambda: self._want_detail(True))
+        self.faces.hovered.connect(self._point_at)
+        self.video = QVideoWidget()
+        self.player: QMediaPlayer | None = None
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.canvas)
+        self.stack.addWidget(self.video)
+        self.caption = QLineEdit(placeholderText="Skriv en bildetekst", alignment=Qt.AlignmentFlag.AlignCenter)
+        self.caption.setAccessibleName("Bildetekst")
+        self.caption.editingFinished.connect(self._save_caption)
+        self.b_play = button("pause", "", self._toggle_play, "Spill av eller pause")
+        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek.setAccessibleName("Sted i videoen")
+        self.seek.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys still browse after a click on it
+        self.seek.setMinimumWidth(SEEK_LEAST)
+        self.clock = QLabel()
+        self.clock.setProperty("muted", True)
+        self.seek.sliderMoved.connect(lambda v: self.player and self.player.setPosition(v))
+        self.volume = Volume()
+        self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), "Stjerne (mellomrom)")
+        self.b_trash = button("trash", "&Papirkurv", lambda: self.trash_wanted.emit(self.asset),
+                              "Flytt til papirkurven i Immich (Delete)")
+        self.b_before = button("compare", "", lambda: None, "Hold inne for å se bildet før endringene")
+        self.b_before.pressed.connect(lambda: self.canvas.set_image(prefs.shown(self._plain), keep_zoom=True))
+        self.b_before.released.connect(self._draw_tone)
+        self.b_slides = button("slides", "", self.slideshow_wanted.emit, "Lysbilder (Ctrl+4)")
+        self.b_full = button("full", "", self.toggle_full, "Fullskjerm (F11)")
+        self.b_about = button("info", "", self._show_about,
+                              "Vis eller skjul panelet om bildet (I)")
+        self.b_about.setCheckable(True)
+        self.b_about.setChecked(True)
+        self.bottom_bar = QWidget()
+        self.bottom_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        bar = QHBoxLayout(self.bottom_bar)
+        bar.setContentsMargins(12, 8, 12, 10)
+        bar.setSpacing(4)
+        for w in (button("left", "", lambda: self.step(-1), "Forrige (venstre pil)"),
+                  button("right", "", lambda: self.step(1), "Neste (høyre pil)"), self.b_play):
+            bar.addWidget(w)
+        bar.addWidget(self.seek, 2)
+        bar.addSpacing(4)
+        bar.addWidget(self.clock)
+        bar.addWidget(self.volume)
+        bar.addWidget(self.caption, 1)
+        self.b_out, self.b_in = (button("zoom_out", "", lambda: self.canvas.zoom(1 / BUTTON_ZOOM), "Zoom ut"),
+                                 button("zoom_in", "", lambda: self.canvas.zoom(BUTTON_ZOOM), "Zoom inn"))
+        for w in (self.b_out, self.b_in,
+                  self.b_slides, self.b_full, self.b_before, self.b_star, self.b_trash, self.b_about):
+            bar.addWidget(w)
+        self.b_edit = button("edit", "&Rediger", self.toggle_editing, "Vis redigeringsverktøyene (E)", "primary")
+        self.top_bar = TopBar(back, self.film, self.b_edit, self.stack)
+        self.film.resized.connect(lambda: self.asset and self._fill_film())
+        self.side.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
+        self.side.setMinimumHeight(TOOLS_LEAST)
+        rest = QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        rest.setVerticalStretch(1)                      # gets what is left; on the widget, since full screen takes it out and back
+        self.about.setSizePolicy(rest)
+        self.about.setMinimumHeight(FACTS_LEAST)
+        self.about.wish = FACTS_LEAST
+        self.between = QWidget()                        # so that the tools and the facts are two blocks
+        self.between.setFixedHeight(BLOCK_GAP)
+        self.between.setProperty("canvas", True)
+        self.between.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        middle, blocks, under, lay = QVBoxLayout(), QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
+        for box in (middle, blocks, under, lay):
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(0)
+        middle.addWidget(self.stack, 1)
+        middle.addWidget(self.bottom_bar)
+        under.addLayout(middle, 1)
+        for w in (self.side, self.between, self.about):
+            blocks.addWidget(w)
+        blocks.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))     # below the tools alone
+        under.addLayout(blocks)
+        lay.addWidget(self.top_bar)
+        lay.addLayout(under, 1)
+        QWidget.setTabOrder(back, self.b_edit)
+        self.full = FullScreen(self, (self.top_bar, lay, 0), (self.bottom_bar, middle, 1), (self.about, blocks, 2))
+        self.full.came.connect(self._make_room)
+        self.video.installEventFilter(self)
+        self.bottom_bar.installEventFilter(self)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._set_editing(False)
+
+    # ---- full screen
+    @property
+    def showing_video(self) -> bool:
+        return self.stack.currentWidget() is self.video
+
+    def eventFilter(self, w, e) -> bool:
+        if w is self.video and e.type() == e.Type.MouseButtonDblClick and e.button() == Qt.MouseButton.LeftButton:
+            self.toggle_full()
+            return True
+        if w is self.bottom_bar and e.type() == e.Type.Resize and e.size().width() != e.oldSize().width():
+            self._make_room()
+        return super().eventFilter(w, e)
+
+    def toggle_full(self) -> None:
+        if self.full.on:
+            return self.leave_full()
+        if self.editing:
+            self.toggle_editing()
+        if self.editing or not self.asset:      # there was something to save, and the user changed their mind
+            return
+        self._about_was = self.b_about.isChecked()
+        self.b_about.setChecked(False)
+        self.canvas.dark = True
+        self.b_full.set_glyph("full_end")
+        self.b_full.setToolTip("Avslutt fullskjerm (F11 eller Esc)")
+        self.full.enter()
+        self.setFocus()
+
+    def leave_full(self) -> None:
+        if not self.full.on:
+            return
+        self.canvas.dark = False
+        self.full.leave()
+        self.b_full.set_glyph("full")
+        self.b_full.setToolTip("Fullskjerm (F11)")
+        self.b_about.setChecked(self._about_was)
+        self._show_about()
+        self.setFocus()
+
+    def _show_about(self) -> None:
+        shown = self.b_about.isChecked()
+        self.full.pin(shown) if self.full.on else self.about.setVisible(shown)
+        self.between.setVisible(shown and self.editing)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._make_room()
+        if self.full.on:
+            self.full.place()
+
+    def _make_room(self) -> None:
+        video = bool(self.asset and not self.asset.is_image)
+        self.caption.setVisible(not video or self.bottom_bar.width() >= CAPTION_ROOM or self.caption.hasFocus())
+        roomy = not video or self.bottom_bar.width() >= BAR_ROOM
+        self.b_slides.setVisible(roomy)
+        words = "&Gjenopprett" if self.in_trash else "&Papirkurv"
+        if self.b_trash.text() != (words if roomy else ""):
+            self.b_trash.shorten(words if roomy else "")
+        self.b_trash.setAccessibleName(words.replace("&", ""))
+
+    def hideEvent(self, e) -> None:
+        super().hideEvent(e)
+        if not e.spontaneous():                 # not when the window is only minimised
+            self.leave_full()
+            self.ahead.clear()
+
+    # ---- looking or editing
+    def _set_editing(self, on: bool) -> None:
+        if on:
+            self.leave_full()
+            self._stand_still()
+        self.editing = on
+        self.side.setVisible(on)
+        self.between.setVisible(on and self.b_about.isChecked())
+        self.b_before.setVisible(on)
+        self.b_edit.setText("Fer&dig" if on else "&Rediger")
+        self.b_edit.setProperty("kind", "plain" if on else "primary")    # "Lagre" is the one that matters then
+        self.b_edit.style().polish(self.b_edit)
+        self.b_edit.glyph = "check" if on else "edit"
+        self.b_edit.restyle()
+        self.b_edit.setToolTip("Tilbake til visning (E eller Esc)" if on else "Vis redigeringsverktøyene (E)")
+        self._tiles_due.start()
+
+    def toggle_editing(self) -> None:
+        if not self.editing:
+            if self.b_edit.isEnabled():
+                self._set_editing(True)
+            return
+        if self.canvas.crop is not None:
+            self._crop_cancel()
+        if self.unsaved:
+            answer = self._ask_save() if self.writable else QMessageBox.StandardButton.Discard
+            if answer == QMessageBox.StandardButton.Save:
+                (self._save_copy if self.tone != Tone() else self._save)()
+            elif answer == QMessageBox.StandardButton.Discard:
+                self._discard()
+            else:
+                return
+        self._set_editing(False)
+        self._refresh()
+        self.setFocus()
+
+    def _discard(self) -> None:
+        self.edits = self.saved
+        self._forget()
+        self._set_tone(Tone())
+        if self._plain is not None:
+            self._present(self._plain, keep_zoom=True)
+        self._refresh()
+
+    def _want_detail(self, now: bool = False) -> None:
+        """Zoomed in further than the preview has pixels for: use the full picture, if nothing is changed."""
+        if (self.canvas.scale <= 1.0 or self._plain is None or self.info is None or self.canvas.crop is not None
+                or self.edits != self.saved or self.tone != Tone()):
+            return
+        if self._full is not None:
+            curves = prefs.tables()
+            if curves is None:
+                self._draw_detail(self._full)
+            elif self._mapped and self._mapped[0] is curves:
+                self._draw_detail(self._mapped[1])
+            else:
+                self._map_full(curves)
+            return
+        wide = self.canvas.target().width() * self.devicePixelRatioF()
+        if self._full_wanted or wide <= self._plain.width():
+            return
+        if self.canvas.zoomed_to is None and not now:       # not asked for: wait until the picture is really looked at
+            return self._detail_due.start()
+        self._full_wanted = True                # asked once; without it the preview is shown larger
+        info, c, ticket, saved = self.info, self.client, self._ticket, self.saved
+        edited = bool(self.info.get("isEdited")) or saved != Edits()
+
+        def done(image):
+            if ticket != self._ticket or saved != self.saved or self._plain is None:
+                return
+            same = self._plain.width() * image.height() / (self._plain.height() * image.width())
+            if image.width() > self._plain.width() and abs(same - 1) < SAME_SHAPE:
+                self._full = image
+                self._want_detail()
+        self.details.run(lambda: render.largest(c, info, edited) if ticket == self._ticket else None, done,
+                         lambda _exc: None, quiet=True)
+
+    def _draw_detail(self, image: QImage) -> None:
+        if self.canvas.detail is None:
+            self.canvas.detail = image
+            self.canvas.update()
+
+    def _map_full(self, curves) -> None:
+        """The full picture in the display gamma. One at a time; if the gamma moves on meanwhile, once more."""
+        if self._mapping:
+            return
+        self._mapping, full = True, self._full
+
+        def done(image):
+            self._mapping = False
+            if full is self._full:
+                self._mapped = curves, image
+            self._want_detail()
+
+        def failed(_exc):
+            self._mapping = False
+        self.tasks.run(lambda: prefs.shown_with(full, curves), done, failed)
+
+    def display_changed(self) -> None:
+        """The display gamma changed."""
+        self.canvas.detail = None
+        self._draw_tone()
+        self.faces.set_picture(self._plain)
+        self._want_detail()
+
+    def redraw_thumbs(self) -> None:
+        self._fill_film()
+        self.faces.fetch_thumbs()
+        self._tiles_due.start()
+
+    # ---- moving around
+    def set_client(self, client, relay) -> None:
+        self.client, self.relay = client, relay
+        self.ahead.set_client(client)
+        for w in (self.people_title, self.faces, self.b_person):        # not on this PC yet
+            w.setVisible(not client.is_local)
+        self._new_people = {}
+
+    def open(self, pos: tuple[int, int]) -> None:
+        self.pos = pos
+        self._set_editing(False)
+        self.setFocus()
+        self.canvas.zoomed_to = None
+        self._show()
+
+    def step(self, n: int) -> None:
+        if self.pos is None or not self._may_leave():
+            return
+        pos = self.box.step(self.pos, n)
+        if pos:
+            self.pos, self._way = pos, 1 if n > 0 else -1
+            self._show()
+
+    def refresh_star(self) -> None:
+        on = bool(self.asset and self.asset.favorite)
+        self.b_star.set_glyph("star_fill" if on else "star")
+        self.b_star.setAccessibleName("Fjern stjerne" if on else "Sett stjerne")
+        self.b_star.setToolTip(f"{self.b_star.accessibleName()} (mellomrom)")
+
+    def refresh_labels(self, ids: set[str]) -> None:
+        a, c, ticket = self.asset, self.client, self._ticket
+        if not a or a.id not in ids or not self.isVisible():
+            return
+
+        def done(info):
+            if ticket == self._ticket and self.info:
+                self.info["tags"] = info.get("tags")
+                self.facts.show_facts(describe(self.info))
+        self.tasks.run(lambda: c.asset(a.id), done, lambda _exc: None)
+
+    def moved(self) -> None:
+        """Pictures were removed around the open one: same picture, new place."""
+        pos = self.box.find(self.asset.id) if self.asset else None
+        if pos:
+            self.pos = pos
+            self._fill_film()
+
+    def leave(self) -> None:
+        if self._may_leave():
+            self.stop()
+            self.closed.emit()
+
+    def stop(self) -> None:
+        self._ticket += 1
+        self._end_movie()
+        if self.player:
+            self.player.stop()
+            self.player.setSource(QUrl())
+
+    def _section_ready(self) -> None:
+        if self.isVisible() and self.pos:
+            self._show() if self.asset is None else self._fill_film()
+
+    def _fill_film(self) -> None:
+        items = []
+        reach = self.film.reach()
+        for n in range(-reach, reach + 1):
+            pos = self.box.step(self.pos, n)
+            if pos:
+                items.append((n, self.box.asset_at(pos)))
+        self.film.show_items(items)
+
+    def _show(self) -> None:
+        self.stop()
+        ticket = self._ticket
+        self.canvas.crop = None
+        self.canvas.set_marking(False)
+        self._set_tone(Tone())
+        self.asset = a = self.box.asset_at(self.pos)
+        self.info = self._raw = self._plain = self._base = self._full = None
+        self._full_wanted, self._mapped = False, None
+        self.saved = self.edits = Edits()
+        self._forget()
+        self._raw_waiting = []
+        self._copying = self._saving = None
+        self.caption.clear()
+        self.facts.show_facts([])
+        self.faces.set_picture(None)
+        self.histogram.show_pixels(b"")
+        self.faces.show_faces([], False)
+        self.canvas.message = "Laster …"
+        self._detail_due.stop()
+        self.canvas.set_image(None, prefs.keep_zoom)
+        self.canvas.whole = None
+        self._fill_film()
+        self._refresh()
+        if a is None:
+            return
+        self.box.go_to(self.pos)
+        thumb = self.film.thumbs.get(a.cache_key)
+        if thumb:
+            self.canvas.set_image(thumb.toImage(), prefs.keep_zoom)     # already in the display gamma
+        c = self.client
+
+        def info_done(result):
+            if ticket != self._ticket:
+                return
+            self.info, items, faces = result
+            self.named.emit(self.info.get("originalFileName") or "")
+            w, h = original_size(self.info)
+            if w and h:
+                self.saved = self.edits = Edits.from_api(items, w, h)
+            self.caption.setText((self.info.get("exifInfo") or {}).get("description") or "")
+            self.facts.show_facts(describe(self.info))
+            self.faces.show_faces(faces, self.writable and not self.in_trash)
+            self._refresh()
+            self._want_detail()
+            if a.is_image:
+                self._look_for_movement(a)
+
+        def failed(exc):
+            if ticket == self._ticket:
+                self.canvas.message = f"Kunne ikke hente bildet: {explain(exc)}"
+                self.named.emit("")
+                self.canvas.update()
+
+        def picture_done(image):
+            if ticket == self._ticket:
+                self._plain = image
+                self.faces.set_picture(image)
+                if not self._undo and self.canvas.crop is None:
+                    self._present(image, keep_zoom=True)
+                self._refresh()
+                near = (self.box.step(self.pos, n * self._way) for n in (1, -1, 2))
+                self.ahead.want([self.box.asset_at(p) for p in near if p])
+
+        def get_info():
+            info = c.asset(a.id)
+            try:
+                faces = c.faces(a.id)
+            except ImmichError:                 # a key without access to faces can still edit
+                faces = []
+            return info, c.edits(a.id) if info.get("isEdited") else [], faces
+        self.tasks.run(get_info, info_done, failed)
+        if a.is_image:
+            self.stack.setCurrentWidget(self.canvas)
+            self.ahead.ask(a, picture_done, failed)
+        else:
+            self._play(a)
+
+    # ---- animations
+    def _look_for_movement(self, a: Asset) -> None:
+        name = str(self.info.get("originalFileName") or "").lower()
+        size = (self.info.get("exifInfo") or {}).get("fileSizeInByte") or 0
+        if os.path.splitext(name)[1] not in MOVING or size > MOVING_MOST or self.info.get("isEdited") or self.saved != Edits():
+            return
+        c, ticket = self.client, self._ticket
+
+        def load():
+            data = c.original(a.id) if ticket == self._ticket else b""
+            return data if render.moves(data) else b""
+
+        def done(data):
+            if not data or ticket != self._ticket or self.editing or self.unsaved:
+                return
+            source = QBuffer(self)
+            source.setData(QByteArray(data))
+            source.open(QBuffer.OpenModeFlag.ReadOnly)
+            self.movie = QMovie(source, b"", self)
+            source.setParent(self.movie)
+            self.movie.frameChanged.connect(self._frame)
+            begin = QTimer(self.movie, singleShot=True, interval=0)
+            begin.timeout.connect(self.movie.start)     # not from Python, which would hold its lock while decoding
+            begin.start()
+        self.details.run(load, done, lambda _exc: None, quiet=True)
+
+    def _frame(self, _n: int) -> None:
+        image = self.movie.currentImage() if self.movie else None
+        if image is not None and not image.isNull():
+            self.canvas.set_image(prefs.shown(image), keep_zoom=True)
+
+    def _end_movie(self) -> None:
+        if self.movie:
+            self.movie.stop()
+            self.movie.deleteLater()
+            self.movie = None
+
+    def _stand_still(self) -> None:
+        """The first picture of an animation, to be edited."""
+        if self.movie:
+            self._end_movie()
+            if self._plain is not None:
+                self._present(self._plain, keep_zoom=True)
+
+    def _play(self, a: Asset) -> None:
+        if self.player is None:
+            self.player = QMediaPlayer(self)
+            sound = QAudioOutput(self)
+            self.volume.use(sound)
+            self.player.setAudioOutput(sound)
+            self.player.setVideoOutput(self.video)
+            self.player.durationChanged.connect(self.seek.setMaximum)
+            self.player.durationChanged.connect(lambda _v: self._tell_time())
+            self.player.positionChanged.connect(lambda v: self.seek.isSliderDown() or self.seek.setValue(v))
+            self.player.positionChanged.connect(lambda _v: self._tell_time())
+            self.player.playbackStateChanged.connect(lambda _s: self._play_text())
+            self.player.errorOccurred.connect(self._play_error)
+        self.stack.setCurrentWidget(self.video)
+        self.full.over_video()
+        self.player.setSource(QUrl(self.relay.url(a.id)))
+        self.player.setLoops(QMediaPlayer.Loops.Infinite if prefs.loop else QMediaPlayer.Loops.Once)
+        self.player.play() if prefs.autoplay else self.player.pause()       # paused, it shows the first picture
+
+    def let_go(self, ids: set[str]) -> bool:
+        """Windows cannot move a video that is open in the player. True if it was."""
+        if not (self.player and self.asset and self.asset.id in ids and not self.player.source().isEmpty()):
+            return False
+        self.player.stop()
+        self.player.setSource(QUrl())
+        return True
+
+    def play_again(self, ids: set[str]) -> None:
+        if self.asset and self.asset.id in ids and self.isVisible():
+            self._play(self.asset)
+
+    def _play_error(self, code, _text: str) -> None:
+        self.canvas.set_image(None)
+        self.canvas.message = f"Kunne ikke spille av videoen: {NO_PLAY.get(code, NO_PLAY[QMediaPlayer.Error.FormatError])}"
+        self.stack.setCurrentWidget(self.canvas)
+
+    def _tell_time(self) -> None:
+        end = length(self.player.duration())
+        now = length(self.player.position())
+        text = f"{now} / {end}"
+        if text != self.clock.text():
+            self.clock.setText(text)
+            self.clock.setMinimumWidth(self.clock.fontMetrics().horizontalAdvance(f"{end} / {end}") + 4)    # stays put
+
+    def _play_text(self) -> None:
+        playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.b_play.set_glyph("pause" if playing else "play")
+
+    def _toggle_play(self) -> None:
+        if self.player:
+            playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+            self.player.pause() if playing else self.player.play()
+
+    def _follow(self, link: tuple) -> None:
+        if self._may_leave():
+            self.stop()
+            self.linked.emit(link)
+
+    # ---- people
+    def _mark_start(self) -> None:
+        self.canvas.set_marking(not self.canvas.marking)
+        self.setFocus()
+
+    def _ask_person(self) -> tuple[str | None, str] | None:
+        dialog = PersonDialog(self, self.people, self.film.thumbs)
+        dialog.exec()
+        dialog.deleteLater()
+        return dialog.choice
+
+    def _marked(self, mark: QRectF) -> None:
+        a, c, picture, ticket = self.asset, self.client, self._plain, self._ticket
+        choice = self._ask_person()
+        if ticket != self._ticket:
+            return
+        self.canvas.set_marking(False)
+        if not choice:
+            return
+        w, h = picture.width(), picture.height()
+        box = (round(mark.x() * w), round(mark.y() * h), max(1, round(mark.width() * w)),
+               max(1, round(mark.height() * h)))
+        name = choice[1]
+        self._change_people(lambda: c.add_face(a.id, self._person_id(choice), box, (w, h)),
+                            f"La til {name} i bildet.")
+
+    def _name_face(self, face: dict) -> None:
+        c, person, ticket = self.client, face.get("person") or {}, self._ticket
+        choice = self._ask_person()
+        if not choice or ticket != self._ticket:
+            return
+        ident, name = choice
+        if ident is None and person.get("id") and not person.get("name"):
+            # Immich has already gathered this person's faces; naming them names all of them.
+            def give_name():
+                with self._people_lock:
+                    known = find(c.people(hidden=True), name)
+                    ident = known["id"] if known else self._new_people.get(key(name))
+                    if ident is None:
+                        c.name_person(person["id"], name)
+                        self._new_people[key(name)] = person["id"]
+                if ident:                       # someone got this name a moment ago, or is hidden
+                    c.move_face(face["id"], ident)
+            return self._change_people(give_name, f"Ansiktet er nå {name}.")
+        self._change_people(lambda: c.move_face(face["id"], self._person_id(choice)),
+                            f"Ansiktet er nå {name}.")
+
+    def _remove_face(self, face: dict) -> None:
+        c, name = self.client, (face.get("person") or {}).get("name") or "ansiktet"
+        if ask(self, f"Fjerne {name} fra bildet?", "Bare koblingen mellom ansiktet og dette bildet fjernes. "
+               "Bildet blir ikke endret.", "Fjern fra bildet"):
+            self._change_people(lambda: c.remove_face(face["id"]), f"Fjernet {name} fra bildet.")
+
+    def _fetch_faces(self) -> None:
+        a, c, ticket = self.asset, self.client, self._ticket
+        self.faces.show_faces([], False)        # the old boxes no longer fit
+        self.tasks.run(lambda: c.faces(a.id),
+                       lambda faces: ticket == self._ticket and self.faces.show_faces(faces, self.writable),
+                       lambda exc: self.notice.emit(f"Kunne ikke hente ansiktene: {explain(exc)}"))
+
+    def _point_at(self, box: QRectF | None) -> None:
+        same = self.edits == self.saved and not self.tone.straighten and self.canvas.crop is None
+        self.canvas.set_focus_box(box if same else None)
+
+    def _person_id(self, choice: tuple[str | None, str]) -> str:
+        """Runs in the background. A new person is only made once, even if the next step must be tried again."""
+        ident, name = choice
+        if ident is None:                       # the list on screen may be old, so ask the server too
+            with self._people_lock:
+                known = find(self.client.people(hidden=True), name)
+                ident = known["id"] if known else self._new_people.get(key(name)) or self.client.create_person(name)
+                self._new_people[key(name)] = ident
+        return ident
+
+    def _change_people(self, job, text: str) -> None:
+        a, c, ticket = self.asset, self.client, self._ticket
+
+        def work():
+            job()
+            return c.faces(a.id)
+
+        def done(faces):
+            if ticket == self._ticket:
+                self.faces.show_faces(faces, self.writable)
+            self.notice.emit(text)
+            self.stored.emit()
+            self.people_changed.emit()
+        self.tasks.run(work, done, lambda exc: QMessageBox.warning(self, "Ikke lagret",
+                                                                  f"Endringen ble ikke lagret: {explain(exc)}"))
+
+    # ---- light and colour
+    def _present(self, image: QImage, keep_zoom: bool = False) -> None:
+        self._base = image
+        shown = render.toned(image, self.tone, straighten=self.canvas.crop is None)     # crop frames the level picture
+        self.canvas.set_image(prefs.shown(shown), keep_zoom)
+        self._want_detail()
+        self.histogram.show_pixels(render.small_pixels(shown))
+        self._tiles_due.start()
+
+    def _open_tab(self, n: int) -> None:
+        for i, (b, w) in enumerate(zip(self.tab_buttons, self.tabs)):
+            b.setChecked(i == n)
+            w.setVisible(i == n)
+        self._tiles_due.start()
+
+    def _draw_tiles(self) -> None:
+        if self._base is None or not self.tabs[2].isVisible():
+            return
+        small = self._base.scaled(160, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        small = render.toned(small, replace(self.tone, look="", straighten=0))
+        for kind, tile in self.looks.items():
+            tile.preview = QPixmap.fromImage(prefs.shown(with_effect(small, kind, 100)))
+            tile.update()
+
+    def _shape_chosen(self, index: int) -> None:
+        shape = SHAPES[index][1]
+        image = self.canvas.image
+        if shape == 0.0:
+            shape = image.width() / image.height()
+        elif shape and image.width() < image.height():
+            shape = 1 / shape                   # a standing picture gets a standing frame
+        self.canvas.set_shape(shape)
+        self.setFocus()                         # Enter and Esc belong to the frame again
+
+    def _draw_tone(self) -> None:
+        if self._base is not None:
+            self._present(self._base, keep_zoom=True)
+
+    def _set_tone(self, tone: Tone) -> None:
+        self.tone = tone
+        for name, slider in self.sliders.items():
+            v = getattr(tone, name)
+            slider.blockSignals(True)
+            slider.setValue(v)
+            slider.blockSignals(False)
+            self.values[name].setText(f"{v / 100 * STRAIGHTEN:+.1f}°".replace(".", ",") if v and name == "straighten"
+                                      else f"{v:+d}" if v else "0")
+        for kind, b in self.autos.items():
+            b.setChecked(tone.auto == kind)
+        for kind, b in self.looks.items():
+            b.setChecked(tone.look == kind)
+        self._redraw.start()
+
+    def _change_tone(self, tone: Tone, slider: str = "") -> None:
+        self._remember(slider)
+        self._set_tone(tone)
+        self._refresh()
+
+    def _slid(self, name: str, value: int) -> None:
+        self._change_tone(replace(self.tone, **{name: value}), name)
+
+    def _auto(self, kind: str) -> None:
+        kind = "" if self.tone.auto == kind else kind
+        self._change_tone(self.tone.with_auto(kind, render.small_pixels(self._base)))
+
+    def _look(self, kind: str) -> None:
+        self._change_tone(replace(self.tone, look="" if self.tone.look == kind else kind, strength=100))
+
+    def _carry(self) -> None:
+        """Light, colour and effect, but not what belongs to this picture alone."""
+        tone = replace(self.tone, straighten=0, levels=None)
+        if self.info and tone != Tone():
+            self.carried.emit(self.info["originalFileName"], tone)
+
+    # ---- undo, for everything in the panel
+    def _remember(self, slider: str = "") -> None:
+        """Keep the state before a change. One slider moved many times is one change."""
+        if not slider or slider != self._last_slider:
+            self._undo.append((self.edits, self.tone))
+        self._last_slider = slider
+        self._redo.clear()
+
+    def _forget(self) -> None:
+        self._undo.clear()
+        self._redo.clear()
+        self._last_slider = ""
+
+    def _go(self, source: list, back: list) -> None:
+        if source and self.canvas.crop is None and not self.storing:
+            back.append((self.edits, self.tone))
+            edits, tone = source.pop()
+            self._last_slider = ""
+            self._set_tone(tone)
+            self._apply(edits, remember=False)
+            self._refresh()
+
+    def _undo_one(self) -> None:
+        self._go(self._undo, self._redo)
+
+    def _redo_one(self) -> None:
+        self._go(self._redo, self._undo)
+
+    def _original(self) -> None:
+        self._remember()
+        self._set_tone(Tone())
+        self._apply(Edits(), remember=False)
+        self._refresh()
+
+    def _save_copy(self, then=None) -> None:
+        self._copying = self.edits, self.tone
+        if then:
+            self._when_copied.append(then)
+        self._send_copy(self.client, self.info, self._copying, self._ticket)
+        self._refresh()
+
+    def _send_copy(self, c, info: dict, state: tuple[Edits, Tone], ticket: int) -> None:
+        self._copies += 1
+
+        def here() -> bool:
+            return ticket == self._ticket and self._copying == state
+
+        def done(text):
+            self._copies -= 1
+            if here():
+                self._copying = None
+                self.edits = self.saved         # the original stays as it was
+                self._forget()
+                self._set_tone(Tone())
+                if self._plain is not None:
+                    self._present(self._plain)
+            self._refresh()
+            self.stored.emit()
+            self.notice.emit(text)
+            self.copied.emit()
+            self._arrived()
+
+        def failed(exc):
+            self._copies -= 1
+            if here():                          # everything is still on screen
+                self._copying = None
+                self._when_copied = []
+                self._set_editing(True)
+                return self._save_failed(exc)
+            # The user has moved on, so the changes only exist here.
+            if ask(self, "Kopien ble ikke lagret", f"«{info['originalFileName']}»: {explain(exc)}", "Prøv igjen"):
+                self._send_copy(c, info, state, ticket)
+            elif not self._copies:
+                self._when_copied = []
+        self.notice.emit("Lagrer kopien i full størrelse …")
+        self.tasks.run(lambda: str(render.save_copy(c, info, *state)), done, failed)
+
+    @property
+    def half_done(self) -> bool:
+        """Whether there is something here that would be lost if the picture was shown anew."""
+        return self.unsaved or self.storing or self.caption.isModified() or self.canvas.crop is not None or self.canvas.marking
+
+    def busy(self, then) -> bool:
+        """True while something is being saved; `then` is called when all of it has arrived."""
+        waiting = bool(self._copies or self._saves)
+        if waiting and then not in self._when_copied:
+            self._when_copied.append(then)
+        return waiting
+
+    def _arrived(self) -> None:
+        if not self._copies and not self._saves:
+            waiting, self._when_copied = self._when_copied, []
+            for job in waiting:
+                job()
+
+    @property
+    def unsaved(self) -> bool:
+        state = self.edits, self.tone
+        return state != (self.saved, Tone()) and state not in (self._copying, (self._saving, Tone()))
+
+    @property
+    def storing(self) -> bool:
+        """What is on screen is on its way to the server, so it must not change."""
+        return self._copying is not None or self._saving is not None
+
+    # ---- editing
+    @property
+    def writable(self) -> bool:
+        return bool(self.client and not self.client.read_only)
+
+    @property
+    def local(self) -> bool:
+        """On this PC every change of the picture becomes a new file."""
+        return bool(self.client and self.client.is_local)
+
+    @property
+    def in_trash(self) -> bool:
+        return bool(self.box.view_data and self.box.view_data.trash)
+
+    def _refresh(self) -> None:
+        image = bool(self.asset and self.asset.is_image)
+        self.b_edit.setEnabled(image or self.editing)
+        cropping = self.canvas.crop is not None
+        known = self.info is not None and all(original_size(self.info))
+        whole = None
+        if known:
+            (w, h), (left, top, right, bottom) = original_size(self.info), self.edits.crop
+            whole = max(1, round(w * (right - left))), max(1, round(h * (bottom - top)))
+        if whole != self.canvas.whole:
+            self.canvas.whole = whole
+            self.canvas.update()
+        dirty, lit = self.edits != self.saved, self.tone != Tone()
+        ready = image and known and self._plain is not None and not self.storing
+        bent = dirty or bool(self.tone.straighten)          # not the picture the server knows
+        for b in self.tools:
+            b.setEnabled(image and known and not cropping and not self.storing)
+        self.b_undo.setEnabled(bool(self._undo) and not cropping and not self.storing)
+        self.b_redo.setEnabled(bool(self._redo) and not cropping and not self.storing)
+        self.b_carry.setEnabled(replace(self.tone, straighten=0, levels=None) != Tone() and not cropping)
+        self.b_reset.setEnabled((lit or self.edits != Edits()) and not cropping and not self.storing)
+        self.b_save.setEnabled(dirty and self.writable and not cropping and not self.storing)
+        self.crop_bar.setVisible(cropping)
+        self.undo_bar.setVisible(not cropping and (bool(self._undo or self._redo) or lit or self.edits != Edits()))
+        copy = lit or (dirty and self.local)
+        self.b_save.setVisible(dirty and not copy and not cropping)
+        self.b_copy.setVisible(copy and not cropping)
+        self.b_copy.setEnabled(self.writable and known and not self.in_trash and not self.storing)
+        self.strength_box.setVisible(bool(self.tone.look))
+        self.b_before.setEnabled(ready and not cropping and (lit or dirty))
+        for w in (*self.autos.values(), *self.looks.values(), *self.sliders.values()):
+            w.setEnabled(ready and not cropping)
+        can_mark = ready and self.writable and known and not (bent or cropping or self.in_trash)
+        self.b_person.setEnabled(can_mark)
+        self.b_person.setToolTip(LOCKED if not self.writable else "Lagre eller angre endringene først" if bent else
+                                 "Dra en ramme rundt et ansikt og si hvem det er")
+        self.b_label.setEnabled(self.writable and known and not self.in_trash)
+        self.b_label.setToolTip("Legg til eller fjern etiketter (T)" if self.writable else LOCKED)
+        if self.canvas.marking and not can_mark:
+            self.canvas.set_marking(False)
+        self.refresh_star()
+        self.b_trash.set_glyph("reset" if self.in_trash else "trash")
+        self.b_trash.setToolTip(trash_tip(self.in_trash, self.local))
+        self.hint.setText("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre." if (dirty or lit) and not self.writable
+                          else "Lagres som en ny fil i samme mappe. Originalen blir ikke endret." if copy and self.local and not cropping
+                          else "Immich kan ikke lagre slike endringer på selve bildet, så du får en ny kopi." if lit and not cropping
+                          else "Dra i rammen for å velge utsnitt." if cropping else "")
+        self.hint.setVisible(bool(self.hint.text()))
+        self.caption.setReadOnly(not self.writable)
+        self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
+        self.b_trash.setEnabled(self.writable and self.asset is not None)
+        video = bool(self.asset and not self.asset.is_image)
+        self.b_play.setVisible(video)
+        self.seek.setVisible(video)
+        self.volume.setVisible(video)
+        self.clock.setVisible(video)
+        self.about_title.setText("Om videoen" if video else "Om bildet")
+        self._make_room()
+        for w in (self.b_out, self.b_in, self.histogram):       # nothing to zoom or measure in a video yet
+            w.setVisible(not video)
+
+    def _with_raw(self, then) -> None:
+        """Edits are drawn on the unedited picture, fetched once, the first time it is needed."""
+        if self._raw is not None:
+            return then()
+        self._raw_waiting.append(then)
+        if len(self._raw_waiting) > 1:
+            return
+        ticket, a, c = self._ticket, self.asset, self.client
+
+        def done(image):
+            if ticket == self._ticket:
+                self._raw = image
+                waiting, self._raw_waiting = self._raw_waiting, []
+                for job in waiting:
+                    job()
+
+        def failed(exc):
+            if ticket == self._ticket:          # nothing was drawn, so nothing was edited
+                self._raw_waiting = []
+                self.edits = self.saved
+                self._forget()
+                self._refresh()
+                self.hint.setText(f"Kunne ikke hente originalen: {explain(exc)}")
+                self.hint.show()
+        self.tasks.run(lambda: render.decode(c.thumbnail(a.id, "preview", edited=False)), done, failed)
+
+    def _render(self, cropped: bool = True) -> QImage:
+        return render.edited(self._raw, self.edits, cropped)
+
+    def _apply(self, edits: Edits, remember: bool = True) -> None:
+        if edits == self.edits or self.storing:
+            return
+        if remember:
+            self._remember()
+        self.edits = edits
+        self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None)))
+        self._refresh()
+
+    def _crop_start(self) -> None:
+        def begin():
+            if self.storing or not self.editing:    # the wait was long enough to do something else
+                return
+            left, top, right, bottom = self.edits.shown_crop()
+            self.canvas.crop = QRectF(left, top, right - left, bottom - top)
+            self.shape.setCurrentIndex(0)
+            self.canvas.shape = None
+            self._present(self._render(cropped=False))
+            self._refresh()
+        self._with_raw(begin)
+
+    def _crop_done(self) -> None:
+        r = self.canvas.crop
+        self.canvas.crop = None
+        edits = self.edits.with_shown_crop((r.left(), r.top(), r.right(), r.bottom()))
+        if edits == self.edits:
+            self._present(self._render())
+        self._apply(edits)
+        self._refresh()
+
+    def _crop_cancel(self) -> None:
+        self.canvas.crop = None
+        self._present(self._render())
+        self._refresh()
+
+    def _save(self, then=None) -> None:
+        a, c, edits, ticket = self.asset, self.client, self.edits, self._ticket
+        items = edits.to_api(*original_size(self.info))
+        self._saving = edits
+        self._saves += 1
+        if then:
+            self._when_copied.append(then)
+
+        def done(_):
+            self._saves -= 1
+            if ticket == self._ticket:
+                self.saved, self._saving = edits, None
+                self._forget()
+                self._full, self._full_wanted, self._mapped = None, True, None      # the server needs time to draw the new one
+                if self._raw is not None:       # faces and "before" belong to the picture as it is now
+                    self._plain = render.edited(self._raw, edits)
+                    self.faces.set_picture(self._plain)
+                self._refresh()
+                self._fetch_faces()
+            self.stored.emit()
+            self.ahead.forget(a.id)
+            QTimer.singleShot(REDRAW_MS, lambda: (self.ahead.forget(a.id), self.changed.emit(a)))
+            self._arrived()
+
+        def failed(exc):
+            self._saves -= 1
+            self._when_copied = []              # nobody leaves before the user has seen this
+            if ticket == self._ticket:
+                self._saving = None
+                self._set_editing(True)         # with the buttons to try again or undo
+            self._save_failed(exc)
+        self.tasks.run(lambda: c.set_edits(a.id, items), done, failed)
+        self._refresh()
+
+    def _save_failed(self, exc) -> None:
+        self._refresh()
+        QMessageBox.warning(self, "Ikke lagret", f"Endringene ble ikke lagret: {explain(exc)}")
+
+    def _save_caption(self) -> None:
+        if not (self.asset and self.info and self.writable and self.caption.isModified()):
+            return                              # only what was typed here is ever sent
+        a, c, info, ticket = self.asset, self.client, self.info, self._ticket
+        text = self.caption.text().strip()
+        self.caption.setModified(False)
+
+        def done(_):
+            info.setdefault("exifInfo", {})["description"] = text
+            self.stored.emit()
+
+        def failed(exc):
+            if ticket == self._ticket:
+                self.caption.setModified(True)  # so that Enter tries again
+            self._save_failed(exc)
+        self.tasks.run(lambda: c.update_assets([a.id], description=text), done, failed)
+
+    def _may_leave(self, after_save=None) -> bool:
+        """after_save: called once the edits are stored; the answer is then False for now."""
+        self._save_caption()
+        if not self.unsaved or not self.writable:
+            return True
+        answer = self._ask_save()
+        if answer == QMessageBox.StandardButton.Save:
+            (self._save_copy if self.tone != Tone() or self.local else self._save)(after_save)
+            return after_save is None
+        return answer == QMessageBox.StandardButton.Discard
+
+    def may_close(self, close) -> bool:
+        if self._copies or self._saves:         # the window waits for busy(), and the changes stay until then
+            return True
+        if self._may_leave(after_save=close):
+            if self.unsaved:
+                self._discard()
+            return True
+        return False
+
+    def _ask_save(self):
+        B = QMessageBox.StandardButton
+        box = QMessageBox(QMessageBox.Icon.Question, "Lagre endringene?", "Bildet har endringer som ikke er lagret." +
+                          (" Du får en ny fil i samme mappe, og originalen blir ikke endret." if self.local else
+                           " Lys, farge og oppretting lagres i en ny kopi, og originalen blir ikke endret." if self.tone != Tone() else ""),
+                          B.Save | B.Discard | B.Cancel, self)
+        box.button(B.Save).setText("&Lagre")
+        box.button(B.Discard).setText("&Forkast")
+        box.button(B.Cancel).setText("&Avbryt")
+        return box.exec()
+
+    def keyPressEvent(self, e) -> None:
+        K, ctrl = Qt.Key, bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        cropping = self.canvas.crop is not None
+        if e.key() == K.Key_F11:
+            self.toggle_full()
+        elif e.key() == K.Key_Escape and self.full.on and not self.canvas.marking:
+            self.leave_full()
+        elif e.key() == K.Key_Escape and self.canvas.marking:
+            self.canvas.set_marking(False)
+        elif e.key() == K.Key_Escape:
+            self._crop_cancel() if cropping else self.toggle_editing() if self.editing else self.leave()
+        elif cropping:
+            if e.key() in (K.Key_Return, K.Key_Enter):
+                self._crop_done()
+        elif prefs.step_for(e):
+            self.step(prefs.step_for(e))
+        elif ctrl and e.key() == K.Key_R and self.b_left.isEnabled():
+            back = e.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            self._set_editing(True)             # so that the change can be seen, undone and saved
+            self._apply(self.edits.turned(270 if back else 90))
+        elif e.key() in (K.Key_Up, K.Key_Down) and self.showing_video:
+            self.volume.step(1 if e.key() == K.Key_Up else -1)
+        elif e.key() == K.Key_M and not ctrl and self.showing_video:
+            self.volume.toggle()
+        elif e.key() == K.Key_E and not ctrl:
+            self.toggle_editing()
+        elif e.key() == K.Key_T and not ctrl:
+            self.b_label.click()                # does nothing while it is disabled
+        elif e.key() == K.Key_I and not ctrl:
+            self.b_about.click()
+        elif ctrl and e.key() == K.Key_Z:
+            self._undo_one()
+        elif ctrl and e.key() == K.Key_Y:
+            self._redo_one()
+        elif e.key() == K.Key_Space and self.b_star.isEnabled() and self.asset:
+            self.star_wanted.emit(self.asset)
+        elif e.key() == K.Key_Delete and self.asset and not self.in_trash:
+            self.trash_wanted.emit(self.asset)
+        else:
+            super().keyPressEvent(e)
