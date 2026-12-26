@@ -62,6 +62,8 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 Glass look, collage, printing with a check for pictures that are too small, a map, face movies, faces and duplicates on the PC, export to more formats, and scanning of old paper photos.
 
----
+## License
+
+[MIT](LICENSE). ImmiCasa uses [Qt for Python](https://doc.qt.io/qtforpython-6/) (PySide6), which has its own license, the LGPL.
 
 ImmiCasa is not made by or connected to Immich or Google.
