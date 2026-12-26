@@ -180,7 +180,8 @@ class Facts(QWidget):
                 button.setObjectName("maps")
                 words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
             elif link and link[0] != "path":
-                words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tr("Vis alle bilder: {what}", what=text)), 0,
+                tip = tr("Velg på kartet hvor det er tatt") if link[0] == "spot" else tr("Vis alle bilder: {what}", what=text)
+                words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tip), 0,
                                 Qt.AlignmentFlag.AlignLeft)
             elif glyph == "file":               # one long word cannot wrap
                 words.addWidget(FileName(text))
@@ -202,6 +203,7 @@ class Facts(QWidget):
             mark(menu.addAction(name, lambda to=address: QDesktopServices.openUrl(QUrl(to))), "globe")
         menu.addSeparator()
         mark(menu.addAction(tr("&Vis på kartet her"), lambda: self.linked.emit(("map", at, ""))), "place")
+        mark(menu.addAction(tr("&Endre stedet …"), lambda: self.linked.emit(("spot", at, ""))), "edit")
         mark(menu.addAction(tr("&Kopier koordinatene"),
                             lambda: QGuiApplication.clipboard().setText("{:.6f}, {:.6f}".format(*at))), "duplicates")
         button = self.findChild(QPushButton, "maps")
@@ -374,6 +376,8 @@ def describe(d: dict) -> list[tuple]:
     if lat is not None and lon is not None and (lat or lon):    # 0, 0 is a camera that did not know
         where = f"{decimal(f'{abs(lat):.4f}')}° {'N' if lat >= 0 else 'S'}, {decimal(f'{abs(lon):.4f}')}° {tr('Ø') if lon >= 0 else tr('V')}"
         facts.append(("globe", tr("Vis i kart"), where, ("map", (lat, lon), "")))
+    else:
+        facts.append(("globe", tr("Legg til sted"), tr("Velg på kartet hvor det er tatt"), ("spot", None, "")))
     for tag in d.get("tags") or []:
         facts.append(("tag", tag["value"], "", ("tag", tag["id"], tag["value"])))
     return facts

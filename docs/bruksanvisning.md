@@ -7,7 +7,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
-- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen. Høyreklikk et ansikt for å endre navnet, skjule noen eller slå sammen to som er samme person, både lokalt og i Immich. For Immich må hengelåsen være åpen, og sammenslåing kan ikke angres.
+- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder og videoer. Velger du bare bilder eller bare video øverst, følger tallene med. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen. Høyreklikk et ansikt for å endre navnet, skjule noen eller slå sammen to som er samme person, både lokalt og i Immich. For Immich må hengelåsen være åpen, og sammenslåing kan ikke angres.
 - **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
@@ -16,7 +16,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
 - **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet lagres på bildene eller som nye kopier, det velger du i listen **Lagre**. Animerte bilder kan bare lagres som kopi, og blir stillbilder. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
-- **Bildevisning:** filmstripe, zoom og bildetekst. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram og hvem som er i bildet. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
+- **Bildevisning:** filmstripe, zoom med knapper eller glidebryter, og store piler til forrige og neste bilde. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram, hvem som er i bildet og bildeteksten. Skriv teksten rett i feltet og trykk Enter, eller Shift+Enter for ny linje. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
@@ -127,6 +127,14 @@ Velg **Kart** i listen til venstre for å se bildene der de er tatt. Bilder nær
 - Klikk på et bilde for å se alle som er tatt der, eller trykk **Vis bildene her** for alle på den delen av kartet du ser.
 - Søk etter et sted og trykk Enter for å gå dit.
 - Klikk på stedet i «Om bildet» og velg **Vis på kartet her** for å se hvor ett bilde er tatt.
+
+### Sette sted på bilder
+
+Velg ett eller flere bilder og trykk **Sted** i bildeskuffen, eller velg **Legg til sted** i «Om bildet». Klikk på kartet der
+bildene er tatt, eller søk etter stedet, og trykk **Sett stedet**. **Angre** gir bildene stedet de hadde.
+
+For bilder på PC-en lagres stedet i ImmiCasa, og filene endres ikke. Stedet følger med når du laster dem opp til Immich. For bilder
+i Immich lagres det på serveren. Immich kan flytte et bilde, men ikke fjerne et sted som er satt.
 
 Kartet kommer fra OpenStreetMap og hentes først når du åpner det. De ser hvilket område du ser på, som ofte
 er der bildene er tatt, og hva du søker etter. Bildene selv og opplysninger om dem sendes aldri. Kartbitene lagres på PC-en, så steder du har sett før, vises også uten nett.

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -180,6 +181,13 @@ class ImmichClient:
 
     def person_count(self, person_id: str) -> int: return self._get(f"/people/{person_id}/statistics")["assets"]
 
+    def kind_counts(self, person_ids: list[str], kind: str) -> dict[str, int]:
+        """How many pictures ("image"), or videos ("video"), there are of each of them."""
+        def one(ident: str) -> int:
+            return self.request("POST", "/search/statistics", json={"personIds": [ident], "type": kind.upper(), "visibility": "timeline"}).json()["total"]
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            return dict(zip(person_ids, pool.map(one, person_ids)))
+
     def media_types(self) -> set[str]:
         d = self._get("/server/media-types")
         return {x.lower() for x in d["image"] + d["video"]}
@@ -215,6 +223,23 @@ class ImmichClient:
     def update_assets(self, ids: list[str], **changes: Any) -> None:
         self.request("PATCH", "/assets", json={"ids": ids, **changes})
 
+    def places_of(self, ids: list[str]) -> dict[str, tuple[float, float] | None]:
+        def one(ident: str) -> tuple[float, float] | None:
+            x = self.asset(ident).get("exifInfo") or {}
+            lat, lon = x.get("latitude"), x.get("longitude")
+            return None if lat is None or lon is None else (lat, lon)
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            return dict(zip(ids, pool.map(one, ids)))
+
+    def put_places(self, places: dict[str, tuple[float, float] | None]) -> None:
+        """Those with None are left alone: Immich can move a picture, but not take its place away."""
+        together: dict[tuple, list[str]] = {}
+        for ident, spot in places.items():
+            if spot:
+                together.setdefault(spot, []).append(ident)
+        for (lat, lon), ids in together.items():
+            self.update_assets(ids, latitude=lat, longitude=lon)
+
     def trash_assets(self, ids: list[str]) -> None:
         self.request("DELETE", "/assets", json={"ids": ids, "force": False})
 
@@ -243,10 +268,13 @@ class ImmichClient:
 
     def upload_asset(self, name: str, fh, mime: str, created: str, sha1: str, sidecar: bytes | None = None) -> dict:
         files = {"assetData": (name, fh, mime)}
+        said = {"fileCreatedAt": created, "fileModifiedAt": created}
+        if not sidecar:
+            said["filename"] = name             # Immich 4 takes this as the name of the sidecar as well, and then refuses it
         if sidecar:
             files["sidecarData"] = (name + ".xmp", sidecar, "application/xml")
         return self.request("POST", "/assets", headers={"x-immich-checksum": sha1},
-                            data={"fileCreatedAt": created, "fileModifiedAt": created, "filename": name},
+                            data=said,
                             files=files,
                             timeout=httpx.Timeout(config.UPLOAD_TIMEOUT, connect=config.CONNECT_TIMEOUT)).json()
 

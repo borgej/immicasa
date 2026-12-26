@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS tags (file TEXT, tag TEXT, PRIMARY KEY (file, tag)) W
 CREATE INDEX IF NOT EXISTS by_tag ON tags (tag);
 CREATE TABLE IF NOT EXISTS labels (
   file TEXT, tag TEXT, added INTEGER, PRIMARY KEY (file, tag)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT, at_lat REAL, at_lon REAL);
 CREATE TABLE IF NOT EXISTS albums (id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS album_files (album TEXT, file TEXT, PRIMARY KEY (album, file)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS by_file ON album_files (file);
@@ -132,6 +132,11 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE lost ADD COLUMN waiting TEXT DEFAULT '[]'")
             if "faces" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:      # made before 0.14
                 db.execute("ALTER TABLE lost ADD COLUMN faces TEXT DEFAULT '[]'")
+            if "at_lat" not in [c["name"] for c in db.execute("PRAGMA table_info(marks)")]:    # made before 0.26
+                db.execute("ALTER TABLE marks ADD COLUMN at_lat REAL")
+                db.execute("ALTER TABLE marks ADD COLUMN at_lon REAL")
+            if "spot" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:
+                db.execute("ALTER TABLE lost ADD COLUMN spot TEXT")
             if "face" not in [c["name"] for c in db.execute("PRAGMA table_info(persons)")]:   # made before 0.18
                 db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
             if "at" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:       # made before 0.17
@@ -340,10 +345,11 @@ class Catalog(Faces):
             albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
             labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
             waiting = [w[0] for w in db.execute("SELECT what FROM unwritten WHERE file = ?", (i,))]
-            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces, spot) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
                 rename.plain(r["path"]), rename.plain(r["name"]), r["size"], r["mtime"], r["star"], r["note"], json.dumps(albums), int(just_now),
-                json.dumps(labels), json.dumps(waiting), Faces._faces_aside(db, i)))
+                json.dumps(labels), json.dumps(waiting), Faces._faces_aside(db, i),
+                None if r["at_lat"] is None else json.dumps([r["at_lat"], r["at_lon"]])))
             Faces._faces_leave(db, [(i,)])
             db.execute("DELETE FROM unwritten WHERE file = ?", (i,))
             db.execute("DELETE FROM labels WHERE file = ?", (i,))
@@ -391,7 +397,8 @@ class Catalog(Faces):
                         here.remove(new)
                         back[x["path"], *key] = new
                     if x["star"] is not None:
-                        db.execute("INSERT OR IGNORE INTO marks VALUES (?, ?, ?)", (new["id"], x["star"], x["note"]))
+                        db.execute("INSERT OR IGNORE INTO marks VALUES (?, ?, ?, ?, ?)",
+                                   (new["id"], x["star"], x["note"], *json.loads(x["spot"] or "[null, null]")))
                     db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)",
                                    [(a, new["id"]) for a in json.loads(x["albums"])])
                     db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
@@ -565,7 +572,25 @@ class Catalog(Faces):
     def located(self) -> list[tuple[str, float, float, str]]:
         """Id, place and the name of the thumbnail of all that have a place, the newest first."""
         return [(r["id"], r["lat"], r["lon"], cache_key(r["id"], _version(r))) for r in
-                self.db.execute("SELECT id, lat, lon, size, mtime FROM files WHERE lat IS NOT NULL AND lon IS NOT NULL AND NOT (lat = 0 AND lon = 0) ORDER BY taken DESC")]
+                self.db.execute("SELECT id, COALESCE(at_lat, files.lat) AS lat, COALESCE(at_lon, files.lon) AS lon, size, mtime "
+                                "FROM files LEFT JOIN marks ON file = id WHERE COALESCE(at_lat, files.lat) IS NOT NULL "
+                                "AND COALESCE(at_lon, files.lon) IS NOT NULL ORDER BY taken DESC") if r["lat"] or r["lon"]]
+
+    def places_of(self, ids: list[str]) -> dict[str, tuple[float, float] | None]:
+        """Where the user has said that these are. None: what the file says counts."""
+        found = dict.fromkeys(ids)
+        for r in self.db.execute("SELECT file, at_lat, at_lon FROM marks WHERE at_lat IS NOT NULL AND file IN "
+                                 "(SELECT value FROM json_each(?))", (json.dumps(ids),)):
+            found[r["file"]] = r["at_lat"], r["at_lon"]
+        return found
+
+    def put_places(self, places: dict[str, tuple[float, float] | None]) -> None:
+        """Kept here. The files are not changed."""
+        with self.write() as db:
+            here = self._still_here(db, list(places))
+            db.executemany("INSERT OR IGNORE INTO marks (file) VALUES (?)", [(i,) for i in here])
+            db.executemany("UPDATE marks SET at_lat = ?, at_lon = ? WHERE file = ?", [(*(places[i] or (None, None)), i) for i in here])
+        self._tell_missing(list(places), here, tr("ble ikke endret"))
 
     def look_again(self) -> None:
         """Pictures nobody could draw the last time. Windows may have learned it since."""
@@ -643,7 +668,8 @@ class Catalog(Faces):
         return self._dto(r) | {
             "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags],
             "exifInfo": {"make": r["make"], "model": r["model"], "fNumber": r["aperture"], "exposureTime": r["exposure"],
-                         "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"], "longitude": r["lon"],
+                         "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"] if r["at_lat"] is None else r["at_lat"],
+                         "longitude": r["lon"] if r["at_lat"] is None else r["at_lon"],
                          "fileSizeInByte": r["size"], "exifImageWidth": r["width"], "exifImageHeight": r["height"],
                          "description": r["caption"] if r["note"] is None else r["note"]}}
 
@@ -855,12 +881,12 @@ class Catalog(Faces):
                 db.executemany("DELETE FROM labels WHERE file = ? AND tag = ? AND added = ?",
                                [(asset_id, t, on) for t, on in said[1].items()])
 
-    def sidecar(self, asset_id: str) -> tuple[list[str], str | None] | None:
-        """All labels, and the caption written here, for a picture on its way to Immich. None if the file says it all."""
-        note = self._row(asset_id)["note"]
-        if note is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
+    def sidecar(self, asset_id: str) -> tuple[list[str], str | None, tuple[float, float] | None] | None:
+        """All labels, and the caption and the place given here, for a picture on its way to Immich. None if the file says it all."""
+        note, spot = self._row(asset_id)["note"], self.places_of([asset_id])[asset_id]
+        if note is None and spot is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
             return None
-        return sorted(self.labels_of([asset_id])), note
+        return sorted(self.labels_of([asset_id])), note, spot
 
     def create_album(self, name: str, ids: list[str]) -> dict:
         album = uuid.uuid4().hex
@@ -1272,7 +1298,7 @@ class Catalog(Faces):
 
     def copy_details(self, source: str, target: str, move=None) -> None:
         with self.write() as db:
-            db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note FROM marks WHERE file = ?", (target, source))
+            db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note, at_lat, at_lon FROM marks WHERE file = ?", (target, source))
             db.execute("INSERT OR IGNORE INTO album_files SELECT album, ? FROM album_files WHERE file = ?", (target, source))
             self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest
             self._faces_moved(db, target, move or list, over=False)

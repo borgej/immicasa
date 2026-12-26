@@ -18,8 +18,8 @@ from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBox
 from shiboken6 import isValid
 
 from core.language import decimal, tr
-from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+from core.config import (ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
+                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STEP_ICON, STEP_WIDTH, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import FULL, Edits, Mend, Sheet, Stroke, Text, original_size
 from core.library import Asset
@@ -72,6 +72,61 @@ class Lines(QPlainTextEdit):
             return e.ignore()
         super().keyPressEvent(e)
         e.accept()
+
+
+class Caption(QPlainTextEdit):
+    """As tall as what is written. Enter stores it, and Shift+Enter starts a new line."""
+    editingFinished = Signal()
+
+    def __init__(self):
+        super().__init__(placeholderText=tr("Skriv en bildetekst"), tabChangesFocus=True)
+        self.setAccessibleName(tr("Bildetekst"))
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.viewport().setAcceptDrops(False)   # files are for the window
+        self._begun = False                     # something was typed since it was sent
+        self.document().documentLayout().documentSizeChanged.connect(lambda _size: self._fit())
+        self._fit()
+
+    def _fit(self) -> None:
+        lines = max(1, min(CAPTION_LINES, round(self.document().size().height())))      # this one counts lines, not pixels
+        self.setFixedHeight(lines * self.fontMetrics().lineSpacing() + 20)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if lines < CAPTION_LINES else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+
+    def sizeHint(self) -> QSize:
+        return QSize(120, self.minimumHeight())  # as wide as the panel, which must not be wider for this
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        self.setPlainText(text)
+
+    def isModified(self) -> bool:
+        return self.document().isModified()
+
+    def setModified(self, on: bool) -> None:
+        self.document().setModified(on)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self._begun = False
+            return self.editingFinished.emit()
+        if e.key() == Qt.Key.Key_Escape or Qt.Key.Key_F1 <= e.key() <= Qt.Key.Key_F35:
+            return e.ignore()
+        super().keyPressEvent(e)
+        self._begun |= self.isModified()
+        e.accept()                              # an arrow at the end must not go on to the next picture
+
+    def focusOutEvent(self, e) -> None:
+        super().focusOutEvent(e)
+        if e.reason() != Qt.FocusReason.PopupFocusReason and self._begun:      # not again when it was refused, before more is typed
+            self._begun = False
+            self.editingFinished.emit()
+
+    def insertFromMimeData(self, source) -> None:
+        super().insertFromMimeData(source)
+        self._begun = True                      # pasted, also from the menu
 
 
 class Pen(QWidget):
@@ -136,6 +191,7 @@ class Canvas(QWidget):
     stepped = Signal(int)
     cropped = Signal()
     zoomed = Signal()
+    fitted = Signal()                           # another picture, or a better one of the same
     full_wanted = Signal()
     pointed = Signal(QPointF)                   # a click where the effect is to be, in fractions
     taken = Signal(int, QPointF)                # one of the texts was pressed, there in the picture in fractions
@@ -297,6 +353,7 @@ class Canvas(QWidget):
         if not keep_zoom:
             self.zoomed_to, self.offset = None, QPointF()
         self._draw()
+        self.fitted.emit()
 
     def target(self) -> QRectF:
         if self.image is None:                  # it has not come yet
@@ -993,8 +1050,11 @@ class Viewer(QWidget):
         column.addWidget(foot)
         self._open_tab(0)
         self.people_title, self.about_title = heading(tr("Personer")), heading(tr("Om bildet"))
+        self.caption = Caption()
+        self.caption.editingFinished.connect(self._save_caption)
+        self.caption_box = page(heading(tr("Bildetekst")), 2, self.caption)
         self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
-                           left(self.b_person))
+                           left(self.b_person), 20, self.caption_box)
 
         self.film = Filmstrip(thumbs)
         self.film.picked.connect(self.step)
@@ -1023,9 +1083,6 @@ class Viewer(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.canvas)
         self.stack.addWidget(self.video)
-        self.caption = QLineEdit(placeholderText=tr("Skriv en bildetekst"), alignment=Qt.AlignmentFlag.AlignCenter)
-        self.caption.setAccessibleName(tr("Bildetekst"))
-        self.caption.editingFinished.connect(self._save_caption)
         self.b_play = button("pause", "", self._toggle_play, tr("Spill av eller pause"))
         self.seek = Slider(Qt.Orientation.Horizontal)
         self.seek.setAccessibleName(tr("Sted i videoen"))
@@ -1057,20 +1114,44 @@ class Viewer(QWidget):
         bar = QHBoxLayout(self.bottom_bar)
         bar.setContentsMargins(12, 8, 12, 10)
         bar.setSpacing(4)
-        for w in (button("left", "", lambda: self.step(-1), tr("Forrige (venstre pil)")),
-                  button("right", "", lambda: self.step(1), tr("Neste (høyre pil)")), self.b_play):
+        self.b_out, self.b_in = (button("zoom_out", "", lambda: self._zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
+                                 button("zoom_in", "", lambda: self._zoom(BUTTON_ZOOM), tr("Zoom inn")))
+        self.zoomer = Slider(Qt.Orientation.Horizontal)
+        self.zoomer.setRange(0, ZOOM_STEPS)
+        self.zoomer.setPageStep(ZOOM_STEPS // 10)
+        self.zoomer.setFixedWidth(ZOOM_WIDTH)
+        self.zoomer.setFocusPolicy(Qt.FocusPolicy.TabFocus)     # the arrow keys still browse after a click on it
+        self.zoomer.setAccessibleName(tr("Zoom"))
+        self.zoomer.valueChanged.connect(self._zoom_slid)
+        self.canvas.zoomed.connect(self._show_zoom)
+        self.canvas.fitted.connect(self._show_zoom)
+        self.zoomer.sliderReleased.connect(self._show_zoom)     # it may have stopped at the usual size on the way
+        self.video.rescaled.connect(self._show_zoom)
+        self.b_prev, self.b_next = (button("left", "", lambda: self.step(-1), tr("Forrige (venstre pil)"), "plain"),
+                                    button("right", "", lambda: self.step(1), tr("Neste (høyre pil)"), "plain"))
+        # What is done all the time is in the middle, how one looks at it on the left, and what is done with it on the right.
+        ends = QWidget(), QWidget()
+        for end, buttons in zip(ends, ((self.b_out, self.zoomer, self.b_in, self.b_slides, self.b_full, self.b_before, self.b_split),
+                                       (self.b_star, self.b_trash, self.b_about))):
+            row = QHBoxLayout(end)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(4)
+            if end is ends[1]:
+                row.addStretch()
+            for w in buttons:
+                row.addWidget(w)
+            if end is ends[0]:
+                row.addStretch()
+        for w in (self.b_prev, self.b_next):
+            w.enlarge(STEP_ICON, STEP_WIDTH)
+        bar.addWidget(ends[0], 1)
+        for w in (self.b_prev, self.b_play, self.b_next):
             bar.addWidget(w)
-        bar.addWidget(self.seek, 2)
+        bar.addWidget(self.seek, 100)           # has nearly all the room when there is a video
         bar.addSpacing(4)
         bar.addWidget(self.clock)
         bar.addWidget(self.volume)
-        bar.addWidget(self.caption, 1)
-        bar.addStretch(0)                       # takes the room when neither of those with a stretch is there
-        self.b_out, self.b_in = (button("zoom_out", "", lambda: self._zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
-                                 button("zoom_in", "", lambda: self._zoom(BUTTON_ZOOM), tr("Zoom inn")))
-        for w in (self.b_out, self.b_in,
-                  self.b_slides, self.b_full, self.b_before, self.b_split, self.b_star, self.b_trash, self.b_about):
-            bar.addWidget(w)
+        bar.addWidget(ends[1], 1)
         self.b_edit = button("edit", tr("&Rediger"), self.toggle_editing, tr("Vis redigeringsverktøyene (E)"), "primary")
         self.room = QWidget()                           # where nothing lies over the picture
         self.room.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -1151,6 +1232,23 @@ class Viewer(QWidget):
 
     def _zoom(self, factor: float) -> None:
         (self.video if self.live else self.canvas).zoom(factor)
+
+    def _reach(self) -> tuple[float, float]:
+        """How large it is shown, and the least it can be."""
+        return (self.video.zoomed, 1.0) if self.live else (self.canvas.scale, min(1.0, self.canvas.home))
+
+    def _show_zoom(self) -> None:
+        if self.zoomer.isSliderDown():
+            return                              # it follows the mouse
+        now, least = self._reach()
+        self.zoomer.blockSignals(True)
+        self.zoomer.setValue(round(ZOOM_STEPS * math.log(max(1.0, now / least)) / math.log(MAX_ZOOM / least)))
+        self.zoomer.blockSignals(False)
+
+    def _zoom_slid(self, value: int) -> None:
+        """Each step is as many times larger as the one before it, as with the buttons."""
+        now, least = self._reach()
+        self._zoom(least * (MAX_ZOOM / least) ** (value / ZOOM_STEPS) / now)
 
     def _split(self) -> None:
         self._show_before()
@@ -1252,11 +1350,14 @@ class Viewer(QWidget):
         if not self.full.on:                    # as it will be; the panels may just have come or gone
             width = self.width() - 2 * EDGE - (SIDE + EDGE) * (self.editing + self.b_about.isChecked())
         crowded = video or self.editing
-        self.caption.setVisible(not crowded or width >= (CAPTION_ROOM if video else WORDS_ROOM) or self.caption.hasFocus())
         roomy = not crowded or width >= (VIDEO_ROOM if video else BAR_ROOM)
         self.b_slides.setVisible(roomy)
         for w in (self.b_out, self.b_in):       # the wheel does it too
             w.setVisible(width >= BAR_ROOM and self.live if video else width >= BAR_LEAST)
+        self.zoomer.setVisible(not self.b_in.isHidden() and width >= BAR_ROOM)
+        for w in (self.b_prev, self.b_next):
+            w.setMinimumWidth(STEP_WIDTH if width >= (VIDEO_ROOM if video else BAR_ROOM) else STEP_TIGHT)
+        self._show_zoom()
         words = tr("&Gjenopprett") if self.in_trash else tr("&Papirkurv")
         said = words if width >= (VIDEO_ROOM if video else BAR_ROOM) else ""
         if self.b_trash.text() != said:
@@ -1477,7 +1578,7 @@ class Viewer(QWidget):
             self.video.show_edits(self.edits)
         self._raw_waiting, self._typed = [], None
         self._copying = self._saving = None
-        self.caption.clear()
+        self.caption.setText("")
         if (keys := self.window().focusWidget()) and self.facts.isAncestorOf(keys):     # what has the keys there goes away
             self.setFocus()
         self.facts.show_facts([])
@@ -1647,7 +1748,8 @@ class Viewer(QWidget):
 
     def _follow(self, link: tuple) -> None:
         if self._may_leave():
-            self.stop()
+            if link[0] != "spot":               # that may be refused, and then this goes on
+                self.stop()
             self.linked.emit(link)
 
     # ---- people
@@ -2571,6 +2673,7 @@ class Viewer(QWidget):
                           else tr("Bildet lagres. Du kan redigere videre når det er ferdig.") if self.storing else "")
         self.hint.setVisible(bool(self.hint.text()))
         self.caption.setReadOnly(not self.writable)
+        self.caption_box.setVisible(self.writable or bool(self.caption.text()))
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
         self.b_trash.setEnabled(self.writable and self.asset is not None)
         self.b_play.setVisible(video)
@@ -2785,7 +2888,7 @@ class Viewer(QWidget):
                 prefs.area == "right" or not self.canvas.target().contains(QPointF(self.canvas.mapFrom(self, e.pos()))))):
             return super().contextMenuEvent(e)
         menu, asset = Menu(self), self.asset
-        for glyph, text, kind in (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Samme &dag hvert år"), "yearly")):
+        for glyph, text, kind in (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Sa&mme dag hvert år"), "yearly")):
             menu.addAction(icon(glyph), text, lambda k=kind: self._follow((k, asset, "")))
         menu.exec(e.globalPos())
         menu.deleteLater()

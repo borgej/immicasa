@@ -5,6 +5,8 @@ import struct
 import time
 
 import pytest
+from PySide6.QtCore import QEvent
+from PySide6.QtGui import QFocusEvent
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
@@ -229,16 +231,56 @@ def test_room_for_the_place_in_a_video(win):  # noqa: F811
     v.asset.is_image = False
     v._refresh()
     win.resize(940, 640)
-    win.until(lambda: v.caption.isHidden() and v.seek.width() >= 120)
+    win.until(lambda: v.seek.width() >= 120)
     assert v.about_title.text() == "Om videoen"
     assert v.bottom_bar.minimumSizeHint().width() <= v.bottom_bar.width() and not v.b_trash.text()
-    v.about.hide()
-    win.resize(1500, 800)
-    win.until(lambda: not v.caption.isHidden())
     v.asset.is_image = True
     v._refresh()
-    win.resize(940, 640)
-    win.until(lambda: not v.caption.isHidden())
+    v.b_trash.shorten("")
+    win.resize(1500, 800)
+    middle = lambda: (v.b_prev.x() + v.b_next.geometry().right()) / 2
+    win.until(lambda: abs(middle() - v.bottom_bar.width() / 2) < 40)       # the arrows are in the middle
+
+
+def test_the_slider_zooms(win):  # noqa: F811
+    v = viewing(win)
+    win.resize(1500, 800)
+    win.until(lambda: not v.zoomer.isHidden())
+    assert v.zoomer.value() == 0 and v.canvas.scale == v.canvas.home
+    v.zoomer.setValue(100)
+    middle = v.canvas.scale
+    assert middle == pytest.approx(12 ** .5, rel=.02)
+    v.zoomer.setValue(200)
+    assert v.canvas.scale == pytest.approx(12)
+    v.b_out.click()
+    assert 100 < v.zoomer.value() < 200
+    v.zoomer.setValue(0)
+    assert v.canvas.scale == v.canvas.home and v.canvas.zoomed_to is None
+    v.zoomer.setValue(50)
+    v.b_next.click()                                            # the next picture is shown whole
+    win.until(lambda: v.zoomer.value() == 0)
+
+
+def test_the_caption_grows_and_enter_stores_it(win):  # noqa: F811
+    v = viewing(win)
+    c, stored = v.caption, []
+    assert v.about.isAncestorOf(c) and not c.isModified()
+    c.editingFinished.connect(lambda: stored.append(c.text()))
+    low = c.height()
+    QTest.keyClicks(c, "Første linje")
+    QTest.keyClick(c, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClicks(c, "og en til")
+    asset = v.asset
+    QTest.keyClick(c, Qt.Key.Key_Right)
+    assert v.asset is asset and c.height() > low and c.isModified()
+    QTest.keyClick(c, Qt.Key.Key_Return)
+    assert stored == ["Første linje\nog en til"] and not c.isModified()
+    c.setModified(True)                                         # refused: the box that says so takes the focus
+    c.focusOutEvent(QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.ActiveWindowFocusReason))
+    assert len(stored) == 1 and not c.viewport().acceptDrops()
+    QTest.keyClicks(c, "!")
+    c.focusOutEvent(QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
+    assert len(stored) == 2
 
 
 def test_a_chosen_picture_stays_where_it_is(win):  # noqa: F811
@@ -297,13 +339,14 @@ def test_typing_in_full_screen(win, slow, monkeypatch):  # noqa: F811
     v.full._look.stop()
     middle = QPoint(v.width() // 2, v.height() // 2)
     v.full.look(middle)
-    v.full.look(QPoint(middle.x(), v.height() - 4))
+    v.full.look(QPoint(v.width() - 4, middle.y()))
+    v.caption.setReadOnly(False)
     monkeypatch.setattr(win, "focusWidget", lambda: v.caption)
     v.full.look(middle)
-    assert not v.bottom_bar.isHidden()                          # it stays while someone types there
+    assert not v.about.isHidden()                               # it stays while someone types there
     monkeypatch.setattr(win, "focusWidget", lambda: v)
     v.full.look(middle + QPoint(9, 9))
-    assert v.bottom_bar.isHidden()
+    assert v.about.isHidden()
     v.full.look(QPoint(v.width() + 300, 3))                     # the mouse is on the screen beside this one
     assert v.top_bar.isHidden() and v.about.isHidden()
     v.leave_full()
@@ -422,7 +465,7 @@ def test_the_facts_give_way_to_the_tools_in_a_narrow_window(win):  # noqa: F811
     v.toggle_editing()
     v.b_about.click()                                           # asked for: both, and everything in the bar has room
     win.until(lambda: not v.about.isHidden() and v.bottom_bar.geometry().right() < v.about.x())
-    assert win.width() == 960 and v.bottom_bar.width() >= v.bottom_bar.minimumSizeHint().width()
+    win.until(lambda: win.width() == 960 and v.bottom_bar.width() >= v.bottom_bar.minimumSizeHint().width())
     v.toggle_editing()
     assert not v.about.isHidden()
 

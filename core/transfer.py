@@ -96,8 +96,8 @@ class Stoppable:
 
 
 def send(client, path: Path, album_id: str | None = None, cancel: Event | None = None,
-         extra: tuple[list[str], str | None] | None = None, fh: BinaryIO | None = None) -> tuple[str, str]:
-    """Upload one file, which is only read. extra: its labels and caption, for a sidecar.
+         extra: tuple | None = None, fh: BinaryIO | None = None) -> tuple[str, str]:
+    """Upload one file, which is only read. extra: its labels, caption and place, for a sidecar.
     fh: the file, if it is open already; it is closed here. Returns "new", "known" or "trashed", and the picture's id in Immich."""
     with fh or path.open("rb") as fh:
         sha = hashlib.file_digest(fh, "sha1").hexdigest()
@@ -106,13 +106,19 @@ def send(client, path: Path, album_id: str | None = None, cancel: Event | None =
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         asset = client.upload_asset(path.name, Stoppable(fh, cancel or Event()), mime, stamp, sha, sidecar(*extra) if extra else None)
     known = asset["status"] == "duplicate"
-    if known and client.asset(asset["id"]).get("isTrashed"):
+    there = client.asset(asset["id"]) if known else {}
+    if there.get("isTrashed"):
         return "trashed", asset["id"]
     if known and extra and extra[0]:            # Immich throws the sidecar away when it has the picture
         try:
             client.change_labels([asset["id"]], extra[0], [])
         except ImmichError as exc:
             raise NotInAlbum(asset["id"], explain(exc), tr("men uten etikettene")) from None
+    if known and extra and extra[2:] and extra[2] and (there.get("exifInfo") or {}).get("latitude") is None:
+        try:                                    # one that is given in Immich already is not changed from here
+            client.put_places({asset["id"]: extra[2]})
+        except ImmichError as exc:
+            raise NotInAlbum(asset["id"], explain(exc), tr("men uten stedet")) from None
     if album_id:
         try:
             refused = [r for r in client.add_to_album(album_id, [asset["id"]])

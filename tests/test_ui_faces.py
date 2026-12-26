@@ -368,3 +368,37 @@ def test_those_from_immich_have_a_face_and_give_strangers_a_name(lib, monkeypatc
     lib.until(lambda: lib.thumbs.get(green))        # though they are in no picture here
     assert lib.thumbs.get(green).toImage().pixelColor(50, 50).green() > 150
     d.deleteLater()
+
+
+def test_the_numbers_follow_pictures_or_videos(lib):
+    turn_on(lib)
+    first = lib.people.people[0]
+    ident = first["id"]
+    lib.catalog.name_person(ident, "Ane")
+    lib.reload()
+    number = lambda: next((i.data(0, window_module.COUNT) for i in [lib._item_for(lib.tree.invisibleRootItem(), ("person", ident))] if i), None)
+    lib.until(lambda: number() == first["count"])
+    one = lib.catalog.db.execute("SELECT file FROM faces WHERE person = ? AND NOT gone", (ident,)).fetchone()[0]
+    with lib.catalog.write() as db:
+        db.execute("UPDATE files SET image = 0 WHERE id = ?", (one,))
+    choose = lambda n: (lib.kind.setCurrentIndex(n), lib._arrange())
+    choose(lib.kind.findData("video"))
+    lib.until(lambda: number() == 1)
+    choose(lib.kind.findData("image"))
+    lib.until(lambda: number() == first["count"] - 1)
+    choose(0)
+    lib.until(lambda: number() == first["count"])
+
+
+def test_immich_is_asked_for_one_kind():
+    import json
+    import httpx
+    from core.api import ImmichClient
+    asked = []
+
+    def answer(request):
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json={"total": 3})
+    c = ImmichClient("http://immich.test", "k", transport=httpx.MockTransport(answer))      # read-only: it is only a question
+    assert c.kind_counts(["a"], "video") == {"a": 3}
+    assert asked == [{"personIds": ["a"], "type": "VIDEO", "visibility": "timeline"}]

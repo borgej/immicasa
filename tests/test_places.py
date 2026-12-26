@@ -39,3 +39,24 @@ def test_two_at_the_same_spot_do_not_hide_the_others():
 
 def test_columns_go_round_the_world():
     assert columns(.1, .3, .1) >= {1, 2} and {9, 0} <= columns(-.05, .05, .1) == columns(.95, 1.05, .1) <= {9, 10, 0} and len(columns(-.2, 1.2, .1)) >= 10
+
+
+def test_a_place_the_user_gives_goes_before_the_one_in_the_file(tmp_path):
+    from core.labels import sidecar
+    from tests.test_labels import ids, library
+    c = library(tmp_path, "a.jpg", "b.jpg")
+    a, b = ids(c)["a.jpg"], ids(c)["b.jpg"]
+    with c.write() as db:
+        db.execute("UPDATE files SET lat = 10, lon = 20 WHERE id = ?", (a,))
+    was = c.places_of([a, b])
+    c.put_places({a: (69.65, 18.96), b: (0, -74.5)})
+    assert {i: (lat, lon) for i, lat, lon, _k in c.located()} == {a: (69.65, 18.96), b: (0, -74.5)}
+    assert c.asset(b)["exifInfo"]["latitude"] == 0 and c.asset(a)["exifInfo"]["longitude"] == 18.96
+    said = sidecar(*c.sidecar(a))
+    assert b"69,39.000000N" in said and b"18,57.600000E" in said and b"74,30.000000W" in sidecar([], None, (0, -74.5))
+    with c.write() as db:                                       # it follows a file that leaves and comes back
+        c._put_aside(db, [a])
+        assert db.execute("SELECT spot FROM lost").fetchone()[0] == "[69.65, 18.96]"
+    c.put_places(was)
+    assert [r[1:3] for r in c.located()] == [(10, 20)]
+    c.close()

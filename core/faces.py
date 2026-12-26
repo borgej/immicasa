@@ -61,6 +61,11 @@ class Faces:
     def person_count(self, person_id: str) -> int:
         return self.db.execute("SELECT COUNT(DISTINCT file) FROM faces WHERE person = ? AND NOT gone", (person_id,)).fetchone()[0]
 
+    def kind_counts(self, person_ids: list[str], kind: str) -> dict[str, int]:
+        found = dict(self.db.execute("SELECT person, COUNT(DISTINCT file) FROM faces JOIN files ON files.id = file "
+                                     "WHERE person IS NOT NULL AND NOT gone AND image = ? GROUP BY person", (kind == "image",)).fetchall())
+        return {i: found.get(i, 0) for i in person_ids}
+
     def person_thumbnail(self, person_id: str) -> bytes:
         r = self.db.execute("SELECT file, x0, y0, x1, y1, at FROM faces WHERE person = ? AND NOT gone "
                             "ORDER BY at IS NOT NULL, (x1 - x0) * (y1 - y0) * COALESCE(sure, .5) DESC, id LIMIT 1", (person_id,)).fetchone()

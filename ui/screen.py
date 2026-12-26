@@ -95,6 +95,7 @@ class Screen(QRhiWidget):
     _settled = Signal()
     began = Signal()                            # the first picture of a film is here
     stepped = Signal(int)
+    rescaled = Signal()                         # nearer or further away
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -206,6 +207,7 @@ class Screen(QRhiWidget):
         self.zoomed = min(MAX_ZOOM, max(1.0, before * factor)) if factor else 1.0
         self.offset = self._held(away - (away - self.offset) * (self.zoomed / before))
         self.update()
+        self.rescaled.emit()
 
     def compare(self, on: bool) -> None:
         """The film as it is in the file, for as long as the button is held."""

@@ -49,7 +49,13 @@ def legal(text: str) -> str:
     return "".join(c for c in text if c in "\t\n" or " " <= c <= "\ud7ff" or "\ue000" <= c <= "\ufffd" or c >= "\U00010000")
 
 
-def sidecar(labels: list[str], caption: str | None = None) -> bytes:
+def _angle(value: float, sides: str) -> str:
+    """As XMP writes it: 69,39.000000N."""
+    minutes = round(abs(value) * 60, 6)
+    return f"{int(minutes // 60)},{minutes % 60:.6f}{sides[value < 0]}"
+
+
+def sidecar(labels: list[str], caption: str | None = None, spot: tuple[float, float] | None = None) -> bytes:
     """An XMP file for Immich. Labels from the first field it looks for; it reads / as levels there."""
     tags = "".join(f"<rdf:li>{escape(legal(x))}</rdf:li>" for x in labels)
     inner = f"<digiKam:TagsList><rdf:Seq>{tags}</rdf:Seq></digiKam:TagsList>" if labels else ""
@@ -57,8 +63,11 @@ def sidecar(labels: list[str], caption: str | None = None) -> bytes:
         text = f'<rdf:Alt><rdf:li xml:lang="x-default">{escape(legal(caption))}</rdf:li></rdf:Alt>'
         inner += (f"<tiff:ImageDescription>{text}</tiff:ImageDescription>"      # Immich looks here first
                   f"<dc:description>{text}</dc:description>")
+    if spot:
+        inner += (f"<exif:GPSLatitude>{_angle(spot[0], 'NS')}</exif:GPSLatitude>"
+                  f"<exif:GPSLongitude>{_angle(spot[1], 'EW')}</exif:GPSLongitude>")
     return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">'
             '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
             'xmlns:digiKam="http://www.digikam.org/ns/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
-            'xmlns:tiff="http://ns.adobe.com/tiff/1.0/">'
+            'xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/">'
             f'{inner}</rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end="w"?>').encode("utf-8")

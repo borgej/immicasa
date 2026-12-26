@@ -256,7 +256,8 @@ class Window(QMainWindow):
         self.held: OrderedDict[str, Asset] = OrderedDict()
         self.albums: list[dict] = []
         self._labels: list[str] = []
-        self._person_counts: dict[str, int] = {}        # how many pictures there are of each
+        self._person_counts: dict[str, int] = {}        # how many pictures and videos there are of each
+        self._kind_counts: dict[str, dict[str, int]] = {}       # only pictures, or only videos
         self._counts_due = False
         self._recent_labels: list[str] = []
         self.relay: VideoRelay | None = None
@@ -462,6 +463,7 @@ class Window(QMainWindow):
         self.b_album = Button("album", tr("Legg i &album"), tr("Legg bildene i et album"), self.add_to_album)
         self.b_many = Button("edit", tr("Redi&ger"), tr("Endre de valgte bildene på en gang (Ctrl+E)"), self.edit_many)
         self.b_collage = Button("collage", tr("Ko&llasj"), tr("Sett de valgte bildene sammen til ett"), self.make_collage)
+        self.b_place = Button("place", tr("Ste&d"), tr("Velg på kartet hvor bildene er tatt"), self.place_pictures)
         self.b_export = Button("export", tr("E&ksporter"), tr("Lagre kopier i en mappe (Ctrl+Shift+S)"), self.export)
         self.b_upload = Button("upload", tr("&Til Immich"), tr("Last opp bildene til Immich"), self.upload_tray)
         self.b_upload.hide()
@@ -485,7 +487,7 @@ class Window(QMainWindow):
         bottom.addStretch(1)
         bottom.addSpacing(10)
         self._tray_words = {b: b.text() for b in (
-            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_export, self.b_upload, self.b_trash)}
+            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export, self.b_upload, self.b_trash)}
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
 
@@ -528,6 +530,7 @@ class Window(QMainWindow):
         self.map = MapPage(self.thumbs, self.tasks, self.atlas)
         self.map.notice.connect(self.toast)
         self.map.opened.connect(self._open_places)
+        self.map.placed.connect(self._set_place)
         self.middle.addWidget(self.map)
         self._mapped: tuple = None, 0, {}       # what has been read about the pictures on it
         self.side_glass = Glass(None, lambda _area: self._glow)
@@ -596,7 +599,7 @@ class Window(QMainWindow):
         self.pages.currentChanged.connect(lambda _n: (self._place_uploads(), self._name_window("")))
         self.setAcceptDrops(True)
         self.search.setAcceptDrops(False)       # a file dropped on it is a picture, not words
-        self.viewer.caption.setAcceptDrops(False)
+        self.viewer.caption.setAcceptDrops(False)       # and what is inside it, see there
         self._drop = QLabel("", self, objectName="drop", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
         self._drop.setTextFormat(Qt.TextFormat.PlainText)
         self._drop.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -698,11 +701,65 @@ class Window(QMainWindow):
         self.middle.setCurrentWidget(self.duplicates)
         self.duplicates.open()
 
-    def _show_map(self, at: tuple[float, float] | None = None, leave=None) -> None:
+    def _show_map(self, at: tuple[float, float] | None = None, leave=None, choose: list[str] = ()) -> None:
         self._turn_page()
         self.box.clear_selection()
         self.middle.setCurrentWidget(self.map)
-        self.map.open(at, leave)
+        self.map.open(at, leave, choose)
+
+    def place_pictures(self, items: list[Asset] | None = None, at: tuple[float, float] | None = None) -> None:
+        """Choose on the map where these were taken. at: where they are now."""
+        opened, items = items[0] if items else None, items or self.tray()
+        if not items or not self.client:
+            return
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
+        way, chosen = self._way_back(opened), OrderedDict(self.box.selected)
+
+        def go_back() -> None:
+            way()
+            if not opened:                      # to go on with the same pictures
+                self.box.selected = chosen
+                self.box._changed()
+                self.box.setFocus()
+        if opened:
+            self.viewer.stop()
+        self.pages.setCurrentIndex(0)
+        self._select_source(("map",))
+        self._show_map(at, go_back, [a.id for a in items])
+
+    def _set_place(self, ids: list[str], at: tuple[float, float]) -> None:
+        c, go_back = self.client, self.map.leave
+
+        def put() -> dict:
+            before = c.places_of(ids)
+            c.put_places(dict.fromkeys(ids, at))
+            return before
+
+        def done(before: dict) -> None:
+            self.map.set_busy(False)
+            if c is not self.client:
+                return
+            if self.middle.currentWidget() is self.map and self.map.leave is go_back:       # nothing else has been opened
+                go_back()
+            back = before if c.is_local else {i: spot for i, spot in before.items() if spot}
+            said = tr("Stedet er satt på {pictures}.", pictures=pictures(len(ids)))
+            if len(back) < len(ids):
+                said += " " + (tr("Immich kan ikke fjerne det igjen, bare flytte det.") if not back else
+                               tr("Angre gjelder bare de {n} som hadde et sted fra før.", n=number(len(back))))
+            self.toast(said, (lambda: self._places_back(c, back)) if back else None)
+        self.map.set_busy(True)
+        self._change(put, done, lambda _exc: self.map.set_busy(False))
+
+    def _places_back(self, c, before: dict) -> None:
+        def done(_result) -> None:
+            if self._is_open(set(before)):
+                self.viewer._show()
+            elif self.middle.currentWidget() is self.map and not self.map.wall.choosing:
+                self.map.open(leave=self.map.leave)
+            self.toast(tr("Stedet er som før."))
+        if c is self.client:
+            self._change(lambda: c.put_places(before), done)
 
     def _open_places(self, ids: list[str]) -> None:
         c, title = self.client, tr("Bilder på kartet")
@@ -737,6 +794,8 @@ class Window(QMainWindow):
     def _follow(self, link: tuple) -> None:
         """A date, person, place, camera or tag was clicked beside a picture."""
         kind, value, title = link
+        if kind == "spot":
+            return self.place_pictures([self.viewer.asset], value)
         if kind == "map":
             go_back = self._way_back(self.viewer.asset)
             self.pages.setCurrentIndex(0)
@@ -888,19 +947,36 @@ class Window(QMainWindow):
         self._counts_due = False
         self.tasks.run(work, done, self._failed, quiet=True)
 
+    def _shown_counts(self) -> dict[str, int]:
+        """The numbers behind the persons in the list of sources: of what is chosen above the pictures."""
+        return self._kind_counts.get(self._as_shown["kind"], self._person_counts)
+
+    def _count_kind(self) -> None:
+        """Only pictures or only videos was chosen, or neither. The old numbers stay until the new ones are here."""
+        c, kind, ids = self.client, self._as_shown["kind"], [p["id"] for p in self.viewer.people]
+        if not c or not kind or kind in self._kind_counts or not ids:
+            return self._order_people()
+        asked = self._kind_counts               # another one when the library has been read again
+
+        def done(counts) -> None:
+            asked[kind] = counts
+            if c is self.client and asked is self._kind_counts:
+                self._order_people()
+        self.tasks.run(lambda: c.kind_counts(ids, kind), done, self._failed, quiet=True)
+
     def _order_people(self) -> None:
         """The persons in the list of sources, with their numbers. What is unfolded and chosen there stays."""
         node = self._item_for(self.tree.invisibleRootItem(), ("people",))
         if node is None:
             return
-        chosen, bar = self.tree.currentItem(), self.tree.verticalScrollBar()
+        chosen, bar, counts = self.tree.currentItem(), self.tree.verticalScrollBar(), self._shown_counts()
         place = bar.value()
         self.tree.blockSignals(True)
         items = {i.data(0, ROLE)[1]: i for i in node.takeChildren()}
         for ident, item in items.items():
-            item.setData(0, COUNT, self._person_counts.get(ident))
+            item.setData(0, COUNT, counts.get(ident))
         people = [p for p in self.viewer.people if p["id"] in items]
-        node.addChildren([items[p["id"]] for p in in_order(people, self.conf["people_by"], self._person_counts)])
+        node.addChildren([items[p["id"]] for p in in_order(people, self.conf["people_by"], counts)])
         self.tree.setCurrentItem(chosen)
         self.tree.blockSignals(False)
         bar.setValue(place)
@@ -1272,6 +1348,8 @@ class Window(QMainWindow):
             self.conf["sort"] = arranged["by"]
             settings.save(self.conf)
         before, self._as_shown, self._stale = self._as_shown, arranged, True
+        if before["kind"] != arranged["kind"]:
+            self._count_kind()
         colour, view, make = arranged["colour"], self.box.view_data, None
         if view and arranged | {"colour": ""} == before | {"colour": ""}:       # only another colour
             if not self.local and not self._on_way and not self._copied:         # Immich has sent these pictures already
@@ -1648,7 +1726,7 @@ class Window(QMainWindow):
         if self._regret:                        # it was about the other library
             self._end_toast()
         self._regret, self._due, self._gone, self._starred = None, False, {}, {}
-        self._person_counts = {}
+        self._person_counts, self._kind_counts = {}, {}
         self.kind.setCurrentIndex(0)
         self.colours.tell_left(0)
         self.search.clear()
@@ -1789,8 +1867,11 @@ class Window(QMainWindow):
             self._person_counts = {p["id"]: p["count"] for p in named}
         elif any(p["id"] not in self._person_counts for p in named) or self._counts_due:
             QTimer.singleShot(0, self, lambda: self._count_people([p["id"] for p in named]))
+        self._kind_counts = {}                  # there may be new pictures
         for p in in_order(named, self.conf["people_by"], self._person_counts):
             add(node, p["name"], ("person", p["id"]), self._person_counts.get(p["id"]))
+        if self._as_shown["kind"]:
+            QTimer.singleShot(0, self, self._count_kind)
         if self.albums:
             node = add(root, tr("Album"), glyph="album", color="yellow")
             for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
@@ -2182,6 +2263,7 @@ class Window(QMainWindow):
         self.b_trash.setEnabled(bool(n) and writable)
         self.b_export.setEnabled(bool(n))
         self.b_collage.setEnabled(n > 1)
+        self.b_place.setEnabled(n > 0)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_import.setEnabled(writable)
         self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
@@ -2218,10 +2300,10 @@ class Window(QMainWindow):
         menu = Menu(self)
         for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
-                        (self.b_collage, self.make_collage), (self.b_export, self.export), (self.b_trash, self.trash)):
+                        (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
-        menu.addAction(icon("today"), tr("Samme &dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
+        menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
         if self.local:
             menu.addSeparator()
@@ -2467,6 +2549,7 @@ class Window(QMainWindow):
         if moved:
             self._gone |= dict.fromkeys(moved, self._edition)       # lists on their way still have the old ones
             self.duplicates.forget(set(moved))
+            self.map.replaced(moved)
             self._copied = True                 # the counts, and the pictures from those lists
             for kept in (self.held, self.box.selected):
                 now = {moved.get(i, i): a for i, a in kept.items()}

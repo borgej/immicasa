@@ -164,13 +164,20 @@ class Button(QPushButton):
         self.glyph = glyph
         self.setProperty("kind", kind)
         self.setProperty("bare", not text)
-        self.gap = 6 if text else 0
+        self.gap, self.side = 6 if text else 0, 16
         self.setIconSize(QSize(16 + self.gap, 16))
         self.setToolTip(tip)
         if not text:
             self.setAccessibleName(tip.split(" (")[0])     # with a label, Qt reads the label
         if slot:
             self.clicked.connect(lambda: slot())
+        self.restyle()
+
+    def enlarge(self, side: int, width: int) -> None:
+        """For what is used all the time, and hit without looking."""
+        self.side = side
+        self.setIconSize(QSize(side, side))
+        self.setMinimumWidth(width)
         self.restyle()
 
     def shorten(self, text: str) -> None:
@@ -192,7 +199,7 @@ class Button(QPushButton):
     def restyle(self) -> None:
         if self.glyph:
             self.setIcon(icon(self.glyph, theme().on_accent if self.property("kind") == "primary" else None,
-                              gap=self.gap))
+                              self.side, self.gap))
 
 
 class ShortLabel(QLabel):

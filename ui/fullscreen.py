@@ -6,7 +6,7 @@ import time
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QObject, QPoint, QPropertyAnimation, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QBoxLayout, QLineEdit, QWidget
+from PySide6.QtWidgets import QBoxLayout, QLineEdit, QPlainTextEdit, QWidget
 
 from core.config import FULL_EDGE, FULL_LOOK_MS, FULL_REST_S, FULL_SLIDE_MS
 from ui import prefs
@@ -119,7 +119,7 @@ class FullScreen(QObject):
 
     def _typing(self, bar: QWidget) -> bool:
         focus = self._viewer.window().focusWidget()
-        return isinstance(focus, QLineEdit) and not focus.isReadOnly() and bar.isAncestorOf(focus)
+        return isinstance(focus, (QLineEdit, QPlainTextEdit)) and not focus.isReadOnly() and bar.isAncestorOf(focus)
 
     def _in_use(self, pos: QPoint) -> bool:
         focus = self._viewer.window().focusWidget()

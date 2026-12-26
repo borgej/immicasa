@@ -7,7 +7,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
-- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures. Albums and years are in the side list too. Choose several with the tick on the face, Ctrl or Shift and a click, or the space bar: **Show pictures with all of them** finds the pictures where they are together. Right-click a face to change the name, hide someone or join two that are the same person, both locally and in Immich. For Immich the lock must be open, and joining cannot be undone.
+- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures and videos. If you choose only pictures or only video at the top, the numbers follow. Albums and years are in the side list too. Choose several with the tick on the face, Ctrl or Shift and a click, or the space bar: **Show pictures with all of them** finds the pictures where they are together. Right-click a face to change the name, hide someone or join two that are the same person, both locally and in Immich. For Immich the lock must be open, and joining cannot be undone.
 - **On this day:** your memories: all pictures taken on today's date, year by year, with how many years ago it was. At the top there is a card for each year; click one for a slideshow from that year on. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
@@ -16,7 +16,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 - **Colours:** open the list **All colours** above the pictures (Ctrl+Shift+F) and choose a colour. The number on the right shows how many pictures have it. It can be combined with folders, albums, labels and searches. You can also type “colour:blue” or “colour:black-and-white” in the search field.
 - **The window:** size and place are remembered. The version is in the title bar.
 - **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else is saved on the pictures or as new copies, as you choose in the list **Save**. Animated pictures can only be saved as copies, and become still pictures. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
-- **Picture view:** film strip, zoom and caption. **Edit** (E) opens the editing tools on the left. On the right are date, place, camera, histogram and who is in the picture. Click a date, person, place, camera or label to see the other pictures. From a date, **Back** takes you to the same place in **All pictures**, also when you came from a person or an album. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
+- **Picture view:** film strip, zoom with buttons or a slider, and large arrows to the previous and next picture. **Edit** (E) opens the editing tools on the left. On the right are date, place, camera, histogram, who is in the picture and the caption. Write the caption right in the field and press Enter, or Shift+Enter for a new line. Click a date, person, place, camera or label to see the other pictures. From a date, **Back** takes you to the same place in **All pictures**, also when you came from a person or an album. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
 - **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them on the left, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
@@ -128,6 +128,14 @@ the number in the corner.
 - Click a picture to see all that were taken there, or press **Show the pictures here** for all on the part of the map you see.
 - Search for a place and press Enter to go there.
 - Click the place in “About the picture” and choose **Show on the map here** to see where one picture was taken.
+
+### Setting the place of pictures
+
+Choose one or more pictures and press **Location** in the tray, or choose **Add a place** in “About the picture”. Click the map
+where the pictures were taken, or search for the place, and press **Set the place**. **Undo** gives them back the place they had.
+
+For pictures on the PC the place is kept in ImmiCasa, and the files are not changed. The place comes along when you upload them to
+Immich. For pictures in Immich it is stored on the server. Immich can move a picture, but not take away a place that has been set.
 
 The map comes from OpenStreetMap and is not fetched until you open it. They see which area you look at, which is
 often where the pictures were taken, and what you search for. The pictures themselves and facts about them are never sent. The pieces of map are kept on the PC, so places you have seen before are shown offline too.

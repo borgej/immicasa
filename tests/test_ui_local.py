@@ -554,7 +554,7 @@ def test_the_place_opens_in_a_map(win, monkeypatch):
     facts = info.describe(dto)
     assert ("globe", "Vis i kart", "69,6492° N, 18,9553° V", ("map", (69.6492, -18.9553), "")) in facts
     dto["exifInfo"] = {"latitude": 0, "longitude": 0}
-    assert not any(f[0] == "globe" for f in info.describe(dto))
+    assert [f[3] for f in info.describe(dto) if f[0] == "globe"] == [("spot", None, "")]       # only an offer to add one
     win.viewer.facts.show_facts(facts)
     win.viewer.facts.findChild(info.QPushButton, "maps").click()
     for a in menus[0].actions()[:4]:

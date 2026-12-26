@@ -112,8 +112,8 @@ def test_only_what_the_file_does_not_say_needs_a_sidecar(tmp_path):
     a = ids(c)["a.jpg"]
     assert c.sidecar(a) is None
     c.change_labels([a], ["Ny"], [])
-    labels, note = c.sidecar(a)
-    assert "Ny" in labels and len(labels) > 1 and note is None      # those in the file as well: it goes before the file
+    labels, note, spot = c.sidecar(a)
+    assert "Ny" in labels and len(labels) > 1 and note is spot is None      # those in the file as well: it goes before the file
     c.close()
 
 

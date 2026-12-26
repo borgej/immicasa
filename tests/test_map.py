@@ -221,3 +221,137 @@ def test_a_large_group_in_immich_is_read_once():
     assert chosen_view(c, "x", ids, known).total == 79 and c.asked.count("all") == 1
     c.asked.clear()
     assert chosen_view(c, "x", ids, known).total == 79 and c.asked == ["3"]
+
+
+def test_a_place_is_chosen_with_a_click_and_can_be_undone(mapped):
+    win, ids = mapped                           # noqa: F811
+    m, wall = win.map, win.map.wall
+    win._open_all()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)
+    chosen = [win.box.loaded_assets()[n] for n in (0, 3)]           # one with a place, and one without
+    was = win.client.places_of([a.id for a in chosen])
+    win.place_pictures(chosen)
+    assert win.middle.currentWidget() is m and not m.b_set.isHidden() and m.b_here.isHidden() and not m.b_set.isEnabled()
+    win.until(lambda: wall.points and wall.zoom > 8)                # it starts where they are now
+    QTest.mouseClick(wall.viewport(), Qt.MouseButton.LeftButton, pos=wall.middle().toPoint() + QPoint(40, 0))
+    assert wall.pin and win.middle.currentWidget() is m             # a click on pictures does not open them now
+    win.until(m.b_set.isEnabled)
+    m.b_set.click()
+    win.until(lambda: win.middle.currentWidget() is win.library)
+    now = {i: (lat, lon) for i, lat, lon, _k in win.client.located()}
+    assert now[chosen[0].id] == now[chosen[1].id] != was[chosen[0].id]
+    win.regret()
+    win.until(lambda: win.client.places_of([a.id for a in chosen]) == was)
+    win._show_map()
+    assert not wall.choosing and m.b_set.isHidden() and not m.b_here.isHidden()
+
+
+def test_a_place_without_a_mouse_and_a_change_of_mind(mapped, world):
+    win, ids = mapped                           # noqa: F811
+    m, wall = win.map, win.map.wall
+    win._open_all()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)
+    last = win.box.loaded_assets()[3]
+    win.place_pictures([last])
+    m.search.setText("Tromsø")
+    m._search()
+    win.until(lambda: wall.pin)
+    QTest.keyClick(wall, Qt.Key.Key_Escape)
+    assert win.middle.currentWidget() is not m and last.id not in [r[0] for r in win.client.located()]
+    win.until(lambda: win.middle.currentWidget() is win.library or win.pages.currentWidget() is win.viewer)
+    win.place_pictures([last], (59.9, 10.7))
+    wall.setFocus()
+    QTest.keyClick(wall, Qt.Key.Key_Return)
+    assert wall.pin == pytest.approx(to_world(59.9, 10.7))
+    QTest.keyClick(wall, Qt.Key.Key_Return)
+    win.until(lambda: last.id in [r[0] for r in win.client.located()])
+    assert win.client.asset(last.id)["exifInfo"]["latitude"] == pytest.approx(59.9)
+
+
+def test_immich_gets_the_same_place_in_one_request():
+    import json
+    from core.api import ImmichClient
+    asked = []
+
+    def answer(request):
+        asked.append((request.method, json.loads(request.content)))
+        return httpx.Response(204)
+    c = ImmichClient("http://immich.test", "k", read_only=False, transport=httpx.MockTransport(answer))
+    c.put_places({"a": (1.0, 2.0), "b": (1.0, 2.0), "c": (3.0, 4.0), "d": None})
+    assert asked == [("PATCH", {"ids": ["a", "b"], "latitude": 1.0, "longitude": 2.0}), ("PATCH", {"ids": ["c"], "latitude": 3.0, "longitude": 4.0})]
+
+
+def test_the_name_of_the_picture_is_not_said_to_be_that_of_the_sidecar():
+    """Immich 4.0.1 refuses the whole upload then."""
+    import io
+    from core.api import ImmichClient
+    seen = []
+
+    def answer(request):
+        seen.append(request.read())
+        return httpx.Response(201, json={"id": "a", "status": "created"})
+    c = ImmichClient("http://immich.test", "k", read_only=False, transport=httpx.MockTransport(answer))
+    for extra in (None, b"<x/>"):
+        c.upload_asset("a.jpg", io.BytesIO(b"x"), "image/jpeg", "2024-05-17T15:34:12.000Z", "0" * 40, extra)
+    assert [b'name="filename"' in x for x in seen] == [True, False] and b'filename="a.jpg.xmp"' in seen[1]
+
+
+def test_it_is_stored_once_and_the_pictures_stay_chosen(mapped, monkeypatch):
+    import threading
+    win, _ids = mapped                          # noqa: F811
+    m, wall, gate, asked = win.map, win.map.wall, threading.Event(), []
+    win._open_all()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)
+    win.box.select_all()
+    chosen = list(win.box.selected)
+    win.place_pictures()
+    assert not win.box.selected
+    m.cancel()
+    assert list(win.box.selected) == chosen and win.focusWidget() is win.box
+    win.place_pictures()
+    m.replaced({chosen[0]: "new"})
+    assert m._for == ["new", *chosen[1:]]
+    m._for = chosen
+    real = win.client.places_of
+    monkeypatch.setattr(win.client, "places_of", lambda ids: (asked.append(ids), gate.wait(10), real(ids))[2])
+    wall.put_pin(.5, .5)
+    m._set()
+    m._set()
+    m.cancel()
+    assert win.middle.currentWidget() is m and not m.b_cancel.isEnabled() and not m.b_set.isEnabled()
+    gate.set()
+    win.until(lambda: win.middle.currentWidget() is win.library)
+    assert len(asked) == 1 and list(win.box.selected) == chosen
+
+
+def test_the_pin_follows_the_keys(mapped):
+    win, ids = mapped                           # noqa: F811
+    m, wall = win.map, win.map.wall
+    win._open_all()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)
+    win.place_pictures(win.box.loaded_assets()[:1], (59.9, 10.7))
+    wall.setFocus()
+    QTest.keyClick(wall, Qt.Key.Key_Return)
+    first = wall.pin
+    QTest.keyClick(wall, Qt.Key.Key_Right)
+    QTest.keyClick(wall, Qt.Key.Key_Return)
+    assert wall.pin[0] > first[0] and win.middle.currentWidget() is m and not m._busy
+
+
+@pytest.mark.parametrize("there, put", [(None, 1), (10.0, 0)])
+def test_a_picture_immich_has_gets_the_place_if_it_has_none(tmp_path, there, put):
+    from core import transfer
+    path, places = tmp_path / "a.jpg", []
+    path.write_bytes(b"x")
+
+    class Server:
+        def upload_asset(self, *_a):
+            return {"id": "a", "status": "duplicate"}
+
+        def asset(self, _i):
+            return {"isTrashed": False, "exifInfo": {"latitude": there}}
+
+        def put_places(self, p):
+            places.append(p)
+    assert transfer.send(Server(), path, extra=([], None, (1.0, 2.0))) == ("known", "a")
+    assert places == [{"a": (1.0, 2.0)}] * put

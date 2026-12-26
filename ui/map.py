@@ -14,7 +14,7 @@ from core import config, language
 from core.atlas import Atlas, Found
 from core.language import number, tr
 from core.library import pictures
-from core.places import Group, around, columns, grouped, tiles, to_world
+from core.places import Group, around, columns, from_world, grouped, tiles, to_world
 from ui import glass, prefs, render
 from ui.glass import SHADOW, Glass, Menu, Over
 from ui.info import Link
@@ -119,6 +119,8 @@ class MapView(QAbstractScrollArea):
         self.points: list[tuple[str, float, float]] = []
         self.keys: dict[str, str] = {}
         self.x, self.y, self.zoom = 0.5, 0.35, 2
+        self.choosing, self.pin = False, None   # pin: the chosen place, in the world
+        self.strayed = False                    # moved with the keys since the pin was put there
         self.groups: list[Group] = []
         self._cells: dict[tuple[int, int], Group] = {}
         self._where: dict[str, tuple[int, float, float]] = {}
@@ -208,6 +210,19 @@ class MapView(QAbstractScrollArea):
         side, at = config.MAP_PICTURE, self.spot(g.x, g.y)
         return QRectF(round(at.x() - side / 2), round(at.y() - side / 2), side, side)
 
+    def choose(self, on: bool) -> None:
+        """Whether a click chooses a place, instead of opening pictures."""
+        self.choosing, self.pin, self._over = on, None, None
+        self.viewport().setToolTip("")
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.OpenHandCursor)
+        self.moved.emit()
+        self.viewport().update()
+
+    def put_pin(self, x: float, y: float) -> None:
+        self.pin, self.strayed = (x % 1.0, max(0.0, min(1.0, y))), False
+        self.moved.emit()
+        self.viewport().update()
+
     def group_at(self, pos: QPointF) -> Group | None:
         return next((g for g in reversed(self._near(QRectF(pos, pos))) if self._box(g).contains(pos)), None)
 
@@ -236,6 +251,7 @@ class MapView(QAbstractScrollArea):
         self._draw_map(p, True)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         room, asked = QRectF(self.viewport().rect()), []
+        p.setOpacity(0.55 if self.choosing else 1.0)
         for g in self._near(room):
             box = self._box(g)
             if not box.intersects(room):
@@ -270,6 +286,18 @@ class MapView(QAbstractScrollArea):
                 p.drawRoundedRect(badge, 10, 10)
                 p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
         self.thumbs.want(asked)
+        p.setOpacity(1.0)
+        if self.pin:
+            tip = self.spot(*self.pin)
+            drop = QPainterPath(tip)            # a drop with its tip on the place
+            drop.cubicTo(tip + QPointF(-4, -14), tip + QPointF(-14, -18), tip + QPointF(-14, -28))
+            drop.arcTo(QRectF(tip.x() - 14, tip.y() - 42, 28, 28), 180, -180)
+            drop.cubicTo(tip + QPointF(14, -18), tip + QPointF(4, -14), tip)
+            p.setPen(QPen(QColor("white"), 2))
+            p.setBrush(QColor("#c62828"))
+            p.drawPath(drop)
+            p.setBrush(QColor("white"))
+            p.drawEllipse(tip + QPointF(0, -28), 4, 4)
         if self.hasFocus():
             p.setPen(QPen(t.accent, 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -309,6 +337,9 @@ class MapView(QAbstractScrollArea):
                 self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
                 self.move_by(by.x(), by.y())
             return
+        if self.choosing:                       # the pictures are only there to find the way by
+            self._held = None
+            return
         self._held, over = None, self.group_at(e.position())
         if over is not self._over:
             self._over = over
@@ -318,12 +349,16 @@ class MapView(QAbstractScrollArea):
 
     def mouseReleaseEvent(self, e) -> None:
         held, self._held = self._held, None
-        self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
-        if held is not None and not self._dragged and (g := self.group_at(e.position())):
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if self.choosing else Qt.CursorShape.OpenHandCursor)
+        if self.choosing:
+            if held is not None and not self._dragged:
+                off = e.position() - self.middle()
+                self.put_pin(self.x + off.x() / self.size_now, self.y + off.y() / self.size_now)
+        elif held is not None and not self._dragged and (g := self.group_at(e.position())):
             self.opened.emit(g.ids)
 
     def mouseDoubleClickEvent(self, e) -> None:
-        if e.button() == Qt.MouseButton.LeftButton and not self.group_at(e.position()):
+        if e.button() == Qt.MouseButton.LeftButton and (self.choosing or not self.group_at(e.position())):
             self.nearer(1, e.position())
 
     def keyPressEvent(self, e) -> None:
@@ -333,6 +368,7 @@ class MapView(QAbstractScrollArea):
             return super().keyPressEvent(e)
         if e.key() in ways:
             self.move_by(*ways[e.key()])
+            self.strayed = True
         elif e.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Minus):
             self.nearer(1 if e.key() == Qt.Key.Key_Plus else -1)
         else:
@@ -341,6 +377,7 @@ class MapView(QAbstractScrollArea):
 
 class MapPage(QWidget):
     opened = Signal(list)                       # ids of pictures to look at
+    placed = Signal(list, tuple)                # ids, and where the user says they were taken, in degrees
     notice = Signal(str)
 
     def __init__(self, thumbs, tasks, atlas: Atlas):
@@ -356,7 +393,9 @@ class MapPage(QWidget):
         self.leave = None                       # back to the picture whose place this is
         self.b_back = Button("back", tip=tr("Tilbake"), slot=lambda: self.leave and self.leave())
         self.b_back.hide()
-        title = QLabel(tr("Kart"))
+        self._for: list[str] = []               # the pictures that are to get a place
+        self._busy = False                      # the place is being stored
+        self.title = title = QLabel(tr("Kart"))
         title.setProperty("title", True)
         self.count = ShortLabel()
         self.count.setProperty("muted", True)
@@ -382,13 +421,16 @@ class MapPage(QWidget):
         self.status = ShortLabel()
         source = Link("© OpenStreetMap contributors", lambda: QDesktopServices.openUrl(QUrl("https://www.openstreetmap.org/copyright")), width=230)
         self.b_here = Button("photos", tr("&Vis bildene her"), tr("Bildene på den delen av kartet du ser"), lambda: self.opened.emit(self.wall.seen()), "primary")
+        self.b_cancel = Button("close", tr("&Avbryt"), tr("La stedet være som det er (Esc)"), self.cancel)
+        self.b_set = Button("place", tr("&Sett stedet"), slot=self._set, kind="primary")
         foot = QHBoxLayout()
         foot.setContentsMargins(*(SHADOW + n for n in (20, 8, 10, 8)))
         foot.setSpacing(14)
         foot.addWidget(self.status)
         foot.addStretch()
         foot.addWidget(source)
-        foot.addWidget(self.b_here)
+        for w in (self.b_here, self.b_cancel, self.b_set):
+            foot.addWidget(w)
         bar, self.foot = Glass(self, self.wall.behind), Glass(self, self.wall.behind)
         bar.setLayout(head)
         self.foot.setLayout(foot)
@@ -409,9 +451,15 @@ class MapPage(QWidget):
         self.client, self._placed = client, False
         self.wall.show_points([], {})
 
-    def open(self, at: tuple[float, float] | None = None, leave=None) -> None:
-        """at: a place to look at, in degrees. leave: what the back button does."""
-        self.leave = leave
+    def open(self, at: tuple[float, float] | None = None, leave=None, choose: list[str] = ()) -> None:
+        """at: a place to look at, in degrees. leave: what the back button does.
+        choose: pictures that are to get the place the user clicks."""
+        self.leave, self._for, self._busy = leave, list(choose), False
+        self.wall.choose(bool(choose))
+        self.title.setText(tr("Velg stedet") if choose else tr("Kart"))
+        for w, on in ((self.b_here, not choose), (self.b_cancel, choose), (self.b_set, choose)):
+            w.setVisible(bool(on))
+        self._refresh()
         self.b_back.setVisible(leave is not None)
         self.wall.setFocus()
         self._turn += 1
@@ -426,7 +474,11 @@ class MapPage(QWidget):
             if turn != self._turn:
                 return
             self.wall.show_points([(i, *to_world(lat, lon)) for i, lat, lon, _key in found], {i: key for i, _lat, _lon, key in found})
-            if not self._placed:
+            now = [self.wall._where[i][1:] for i in self._for if i in self.wall._where]
+            if now and not at and not self.wall.pin:        # where they are said to be now
+                self._placed = True
+                self.wall.look_at(now)
+            elif not self._placed:
                 self.show_all()
             self._refresh()
 
@@ -442,8 +494,14 @@ class MapPage(QWidget):
 
     def _refresh(self) -> None:
         n, here = len(self.wall.points), len(self.wall.seen())
-        self.count.setText(tr("{pictures} med sted", pictures=pictures(n)))
+        self.count.setText(pictures(len(self._for)) if self._for else tr("{pictures} med sted", pictures=pictures(n)))
+        self.b_set.setEnabled(self.wall.pin is not None and not self._busy)
+        self.b_cancel.setEnabled(not self._busy)
         self.status.setText(tr("Kartet kan ikke hentes nå. Er du på nett?") if self.pieces.failing else
+                            tr("Lagrer stedet …") if self._busy else
+                            tr("Klikk på et annet sted for å flytte nålen.") if self._for and self.wall.pin else
+                            tr("Klikk der bildet er tatt, eller søk etter stedet.") if len(self._for) == 1 else
+                            tr("Klikk der bildene er tatt, eller søk etter stedet.") if self._for else
                             tr("{pictures} her", pictures=pictures(here)) if n else tr("Ingen bilder her har et sted ennå."))
         self.b_here.setEnabled(here > 0)
         self.b_all.setEnabled(n > 0)
@@ -470,6 +528,33 @@ class MapPage(QWidget):
             menu.popup(self.search.mapToGlobal(self.search.rect().bottomLeft()))
         self.tasks.run(lambda: self.atlas.search(words, language.current()), done, lambda _exc: self.notice.emit(tr("Fikk ikke søkt etter steder nå. Er du på nett?")))
 
+    def set_busy(self, on: bool) -> None:
+        self._busy = on
+        self._refresh()
+
+    def replaced(self, moved: dict[str, str]) -> None:
+        """Pictures that were saved over have become new ones."""
+        self._for = [moved.get(i, i) for i in self._for]
+
+    def cancel(self) -> None:
+        if self.leave and not self._busy:
+            self.leave()
+
+    def _set(self) -> None:
+        if self._for and self.wall.pin and not self._busy:
+            self.placed.emit(self._for, from_world(*self.wall.pin))
+
+    def keyPressEvent(self, e) -> None:
+        if self._for and e.key() == Qt.Key.Key_Escape:
+            self.cancel()
+        elif self._for and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.window().focusWidget() is self.wall:
+            if self.wall.pin and not self.wall.strayed:
+                self._set()
+            else:                               # without a mouse: move the map, and Enter puts the pin in the middle
+                self.wall.put_pin(self.wall.x, self.wall.y)
+        else:
+            super().keyPressEvent(e)
+
     def go_to(self, f: Found) -> None:
         south, north, west, east = f.box
         self._placed = True
@@ -477,4 +562,6 @@ class MapPage(QWidget):
             self.wall.look_at([to_world(f.lat, f.lon)], config.MAP_LEAST + 1)
         else:
             self.wall.look_at([to_world(south, west), to_world(north, east)])
+        if self._for:
+            self.wall.put_pin(*to_world(f.lat, f.lon))
         self.wall.setFocus()
