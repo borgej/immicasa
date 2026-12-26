@@ -14,6 +14,7 @@ from PySide6.QtGui import QImage
 
 from core import config
 from core.scanner import IN_CLOUD
+from ui.film import first_picture
 from ui.render import reduced
 
 PICTURE_ONLY, LARGER_WILL_DO = 0x8, 0x1         # never the icon of the file type
@@ -75,7 +76,12 @@ def _small(path: str, side: int) -> QImage:
             image = reduced(path, side)
             if not image.isNull():
                 return image
-    return picture(path, side)
+    return _drawn(path, side)
+
+
+def _drawn(path: str, side: int) -> QImage:
+    image = picture(path, side)
+    return first_picture(path) if image.isNull() and Path(path).suffix.lower() in config.VIDEOS else image
 
 
 def draw(path: str, size: str) -> bytes:
@@ -92,7 +98,7 @@ def draw(path: str, size: str) -> bytes:
     if Path(path).suffix.lower() in config.READABLE:
         with open(path, "rb") as fh:
             return fh.read()
-    image = picture(path, config.PREVIEW_SIDE if size == "preview" else config.FULL_SIDE)
+    image = _drawn(path, config.PREVIEW_SIDE if size == "preview" else config.FULL_SIDE)
     if image.isNull():
         raise ValueError(f"Windows kan ikke vise {Path(path).suffix.upper().lstrip('.')}-filer. Støtte for flere formater kan "
                          "hentes i Microsoft Store.")

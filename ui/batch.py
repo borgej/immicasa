@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
-                               QSlider, QSpinBox, QVBoxLayout, QWidget)
+                               QSpinBox, QVBoxLayout, QWidget)
 
 from core import config
 from core.api import NoAnswer
@@ -24,7 +24,7 @@ from ui.glass import Dialog
 from ui import render
 from ui.dialogs import buttons
 from ui.effects import EFFECTS
-from ui.theme import Button, Check, Choice, font, theme
+from ui.theme import Button, Check, Choice, Slider, font, theme
 
 AUTOS = (("Ingen endring", "", "close"), ("Forbedre", "lucky", "enhance"), ("Autokontrast", "contrast", "contrast"),
          ("Autofarge", "colour", "colour"))
@@ -241,7 +241,7 @@ class BatchDialog(Dialog):
             self.look.addItem(label, kind)
         self.look.set_glyphs("close", *["brush"] * len(EFFECTS))
         self.look.setMaxVisibleItems(len(EFFECTS) + 1)
-        self.strength = QSlider(Qt.Orientation.Horizontal, minimum=0, maximum=100, value=100)
+        self.strength = Slider(Qt.Orientation.Horizontal, minimum=0, maximum=100, value=100)
         self.percent = QLabel("100")
         self.percent.setProperty("muted", True)
         self.percent.setFixedWidth(28)

@@ -642,12 +642,13 @@ class Lightbox(QAbstractScrollArea):
             paint_icon(p, "star_fill", QRectF(box.right() - 25, box.bottom() - 25, 14, 14), t.star)
         if not a.is_image:
             secs = (a.duration or 0) // 1000
-            pill = QRectF(box.left() + 6, box.bottom() - 30, 62, 24)
+            pill = QRectF(box.left() + 6, box.bottom() - 30, 62 if a.duration else 26, 24)
             self._shade(p, pill)
             paint_icon(p, "play", QRectF(pill.left() + 8, pill.top() + 7, 10, 10), QColor("white"))
             p.setFont(font(CAPTION))
             p.setPen(QColor("white"))
-            p.drawText(pill.adjusted(22, 0, -6, 0), Qt.AlignmentFlag.AlignCenter, f"{secs // 60}:{secs % 60:02}")
+            if a.duration:                              # not every kind of file says how long it is
+                p.drawText(pill.adjusted(22, 0, -6, 0), Qt.AlignmentFlag.AlignCenter, f"{secs // 60}:{secs % 60:02}")
         if chosen or self._hover == pos:
             tick = QRectF(r.left() + 7, r.top() + 7, CHECK, CHECK)
             p.setPen(QPen(QColor("white"), 1.5))

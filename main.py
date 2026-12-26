@@ -19,6 +19,7 @@ def main() -> int:
     app.setStyle("Fusion")
     words = Words(app)
     app.installTranslator(words)
+    app.translate("QShortcut", "Space")         # PySide looks once for a method in Words, and needs Python for that: get it done
     set_mode(settings.load()["theme"])
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     window = Window(QIcon(str(base / "ImmiCasa.ico")))

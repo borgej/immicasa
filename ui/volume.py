@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtMultimedia import QAudio, QAudioOutput
-from PySide6.QtWidgets import QHBoxLayout, QSlider, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from core.config import VOLUME_STEP, VOLUME_WIDTH
-from ui.theme import Button
+from ui.theme import Button, Slider
 
 
 class Volume(QWidget):
@@ -19,7 +19,7 @@ class Volume(QWidget):
         self.level, self.muted = 100, False
         self.button = Button("sound", "", "", self.toggle)
         self.button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.slider = QSlider(Qt.Orientation.Horizontal, maximum=100, singleStep=VOLUME_STEP, pageStep=2 * VOLUME_STEP)
+        self.slider = Slider(Qt.Orientation.Horizontal, maximum=100, singleStep=VOLUME_STEP, pageStep=2 * VOLUME_STEP)
         self.slider.setFixedWidth(VOLUME_WIDTH)
         self.slider.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.slider.setAccessibleName("Lydstyrke")

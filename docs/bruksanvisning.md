@@ -17,7 +17,7 @@ Bytt mellom **Denne PC-en** og **Immich** øverst til venstre. Appen er ikke lag
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram over «Om bildet», og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
-- **Video og animasjoner:** lydstyrken huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
+- **Video og animasjoner:** klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
 - **Redigering:** se under.
 - **Lysbilder og eksport.**

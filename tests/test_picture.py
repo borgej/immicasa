@@ -145,11 +145,10 @@ def test_large_pictures_are_changed_in_strips_with_the_same_result(monkeypatch, 
     assert image == before and all(s.size() == image.transformed(t).size() for s, t in zip(small, turns))
 
 
-def test_a_large_file_is_read_like_a_small_one(monkeypatch):
+def test_a_picture_is_read_as_qt_does_it():
     data = jpeg(picture(200, 120))
     whole = render.decode(data)
-    monkeypatch.setattr(render.config, "DECODE_ASIDE", 10)
-    assert render.decode(data) == whole
+    assert whole == QImage.fromData(data)
     with pytest.raises(ValueError):
         render.decode(b"not a picture at all")
 
@@ -163,9 +162,9 @@ def test_two_colours_stay_when_turned_and_mirrored(angle):
     assert out.pixelColor(5, 5) == QColor("#0033ee")
 
 
-def test_a_full_disk_does_not_hide_the_picture(monkeypatch):
-    def full(_data):
+def test_a_full_disk_says_so(monkeypatch):
+    def full(**_how):
         raise OSError(28, "full")
-    monkeypatch.setattr(render, "_from_file", full)
-    monkeypatch.setattr(render.config, "DECODE_ASIDE", 10)
-    assert render.decode(jpeg(picture())).width() == 60
+    monkeypatch.setattr(render.tempfile, "NamedTemporaryFile", full)
+    with pytest.raises(ValueError, match="plass"):
+        render.decode(jpeg(picture()))

@@ -10,11 +10,11 @@ from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSlider, QSpacerItem, QStackedWidget,
+from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSpacerItem, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
+                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import Edits, original_size
 from core.library import Asset
@@ -32,7 +32,7 @@ from ui.effects import EFFECTS, with_effect
 from ui.glide import Glide
 from ui.info import LOCKED, Facts, Histogram, People, describe
 from ui.tasks import Tasks
-from ui.theme import CAPTION, Button, Choice, dark, font, theme
+from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
 
 
 class Block(QScrollArea):
@@ -606,11 +606,11 @@ class Viewer(QWidget):
         self.addAction(carry)
         self.b_copy = button("save", "L&agre som ny kopi", lambda: self._save_copy(),
                              "Originalen blir ikke endret", "primary")
-        self.sliders: dict[str, QSlider] = {}
+        self.sliders: dict[str, Slider] = {}
         self.values: dict[str, QLabel] = {}
 
         def slider(name, label, least=-100, tip=""):
-            s = QSlider(Qt.Orientation.Horizontal, minimum=least, maximum=100)
+            s = Slider(Qt.Orientation.Horizontal, minimum=least, maximum=100)
             s.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys belong to the pictures
             s.setAccessibleName(label)
             s.setProperty("both", least < 0)
@@ -763,13 +763,16 @@ class Viewer(QWidget):
         self.caption.setAccessibleName("Bildetekst")
         self.caption.editingFinished.connect(self._save_caption)
         self.b_play = button("pause", "", self._toggle_play, "Spill av eller pause")
-        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek = Slider(Qt.Orientation.Horizontal)
         self.seek.setAccessibleName("Sted i videoen")
         self.seek.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys still browse after a click on it
         self.seek.setMinimumWidth(SEEK_LEAST)
         self.clock = QLabel()
         self.clock.setProperty("muted", True)
-        self.seek.sliderMoved.connect(lambda v: self.player and self.player.setPosition(v))
+        self.seek.setSingleStep(SEEK_STEP_MS)
+        self.seek.setPageStep(4 * SEEK_STEP_MS)
+        self.seek.actionTriggered.connect(      # dragged, clicked, or moved with the keys; not when the video moves it
+            lambda _how: self.player and self.player.setPosition(self.seek.sliderPosition()))
         self.volume = Volume()
         self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), "Stjerne (mellomrom)")
         self.b_trash = button("trash", "&Papirkurv", lambda: self.trash_wanted.emit(self.asset),

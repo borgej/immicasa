@@ -14,6 +14,7 @@ from PySide6.QtGui import QImage, QPixmap
 
 from core import config
 from ui import prefs
+from ui.render import in_file, unpacked
 
 
 class Tasks(QObject):
@@ -153,20 +154,26 @@ class Thumbnails(QObject):
         """From the disk, or from the client. Any thread may ask."""
         path = self._dir / key[:2] / key
         if path.exists():
-            image = QImage.fromData(path.read_bytes())
+            image = in_file(str(path))
             if not image.isNull():
                 return image
         data = client.person_thumbnail(ident) if kind == "person" else client.thumbnail(ident)
-        image = QImage.fromData(data)
-        if not image.isNull():
+        image = QImage()
+        if data:
             tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_bytes(data)
-                os.replace(tmp, path)
+                image = in_file(str(tmp))       # never QImage.fromData here: see render.unpacked
+                if image.isNull():
+                    tmp.unlink()
+                else:
+                    os.replace(tmp, path)
             except OSError:                     # a full disk, or somebody else is saving the same one: it can be shown anyway
                 with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)
+                if image.isNull():
+                    image = unpacked(data)
         return image
 
     @Slot(str, QImage)

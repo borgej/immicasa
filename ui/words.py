@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QTranslator
 
 WORDS = {
@@ -18,9 +20,40 @@ KEYS = {                                        # as they are written on a Norwe
 }
 
 
-class Words(QTranslator):
-    def translate(self, context: str, source: str, _comment: str | None = None, _n: int = -1) -> str | None:
-        return (KEYS if context == "QShortcut" else WORDS).get(source)
+PLACES = ("QPlatformTheme", "QMessageBox", "QDialogButtonBox", "QLineEdit", "QWidgetTextControl", "QAbstractSpinBox", "QScrollBar")    # who says them
+READY = Path(__file__).with_name("norsk.qm")    # made by running this file
 
-    def isEmpty(self) -> bool:
-        return False
+
+class Words(QTranslator):
+    """Qt asks for words in the middle of its own work, on any thread, also while it holds the lock for reading pictures. If Python
+    had to answer, that thread would wait for Python's lock, and whoever has that may be waiting for a picture: everything stops.
+    So the words are in a file that Qt reads by itself, and there must be no methods here."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.load(str(READY))
+
+
+def make() -> None:
+    """Writes READY again after a change above."""
+    import subprocess
+    import tempfile
+    from xml.etree import ElementTree
+
+    import PySide6
+    root = ElementTree.Element("TS", version="2.1", language="nb_NO")
+    for place, words in (*((p, WORDS) for p in PLACES), ("QShortcut", KEYS)):
+        context = ElementTree.SubElement(root, "context")
+        ElementTree.SubElement(context, "name").text = place
+        for source, word in words.items():
+            message = ElementTree.SubElement(context, "message")
+            ElementTree.SubElement(message, "source").text = source
+            ElementTree.SubElement(message, "translation").text = word
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / "norsk.ts"
+        ElementTree.ElementTree(root).write(source, encoding="utf-8", xml_declaration=True)
+        subprocess.check_call([Path(PySide6.__file__).with_name("lrelease.exe"), "-silent", source, "-qm", READY])
+
+
+if __name__ == "__main__":
+    make()

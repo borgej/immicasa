@@ -59,13 +59,15 @@ DECODE_MB = 1024                # largest unpacked picture
 BUSY_AFTER_MS, BUSY_LEAST_MS, BUSY_ROUND_S = 400, 500, 1.4
 
 # Pictures on this PC
+FILM_OPEN_MS, FILM_DRAW_MS = 4000, 1000         # how long to wait for a video to open, and then for its first picture
+FILM_LOOK_MS = 50                               # between each look at whether it is worth waiting on
+SEEK_STEP_MS = 5000                             # the arrow keys on the time line; Page Up and Page Down go four times as far
 VIDEOS = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mts", ".3gp"}
 HEAD_BYTES = 256 * 1024         # how much of a file is read to find date, camera and tags
 SCAN_WORKERS, SCAN_BATCH = 4, 300       # threads reading files; files stored at a time
 SCAN_TELL_S = 0.3               # how often the search says how far it has come
 SCAN_SHOW_MS = 4000             # how often new pictures are shown while it goes on
 SCAN_REST_S = 60                # coming back to the window searches again if it is longer ago than this
-DECODE_ASIDE = 1_500_000        # bytes. A larger picture would stop the window while it is unpacked straight from memory
 PIXELS_AT_ONCE = 2_000_000      # turned or given other light at a time, for the same reason
 THUMB_READ_MAX = 80 * 1024 * 1024       # larger files are left to Windows when small pictures are drawn
 THUMB_SIDE, THUMB_QUALITY = 400, 88     # pixels along the longest side; JPEG

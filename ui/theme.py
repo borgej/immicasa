@@ -10,8 +10,8 @@ import ctypes
 from dataclasses import dataclass, fields, replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QPen, QColor, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QLabel, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStylePainter
+from PySide6.QtGui import QPen, QColor, QFont, QGuiApplication, QIcon, QMouseEvent, QPainter, QPainterPath, QPixmap, QPolygonF
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QLabel, QPushButton, QSizePolicy, QSlider, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStyleOptionSlider, QStylePainter
 
 from core import config
 
@@ -243,6 +243,32 @@ class Check(QCheckBox):
         p.setPen(t.text if self.isEnabled() else t.muted)
         p.drawText(self.rect().adjusted(self.BOX + 10, 0, 0, 0),
                    Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextShowMnemonic, self.text())
+
+
+class Slider(QSlider):
+    """Goes to where it is clicked, and can be dragged on from there."""
+
+    def mousePressEvent(self, e) -> None:
+        if e.buttons() != Qt.MouseButton.LeftButton or self.minimum() == self.maximum():
+            return super().mousePressEvent(e)
+        how = QStyleOptionSlider()
+        self.initStyleOption(how)
+        part = lambda which: self.style().subControlRect(QStyle.ComplexControl.CC_Slider, how, which, self)
+        handle, groove = part(QStyle.SubControl.SC_SliderHandle), part(QStyle.SubControl.SC_SliderGroove)
+        x = e.position().x()
+        if not handle.left() <= x <= handle.right():
+            self.setSliderDown(True)            # as if it was dragged here
+            self.setSliderPosition(QStyle.sliderValueFromPosition(
+                self.minimum(), self.maximum(), round(x - groove.left() - handle.width() / 2),
+                groove.width() - handle.width(), how.upsideDown))
+        # The handle is under the pointer now, also for somebody who clicked a little above or below it. Qt takes over from here.
+        super().mousePressEvent(QMouseEvent(e.type(), QPointF(x, handle.center().y()), e.scenePosition(), e.globalPosition(),
+                                            e.button(), e.buttons(), e.modifiers()))
+
+    def mouseReleaseEvent(self, e) -> None:
+        super().mouseReleaseEvent(e)
+        if self.isSliderDown() and e.button() == Qt.MouseButton.LeftButton:     # never left behind: the video could not move it
+            self.setSliderDown(False)
 
 
 class Rows(QStyledItemDelegate):

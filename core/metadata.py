@@ -63,8 +63,10 @@ def _read(kind: str, head: bytes, fh, f: Facts) -> None:
         f.width, f.height = w, abs(h)
     elif head[4:8] == b"ftyp" and kind not in VIDEOS:
         _heic(head, f)
-    elif head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"):
+    elif head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot"):
         _movie(fh, f)
+    elif head[:4] == b"RIFF" and head[8:12] == b"AVI ":
+        _avi(head, f)
     elif head[:2] in (b"II", b"MM"):
         _tiff(head, f)
 
@@ -329,6 +331,17 @@ def _moov(data: bytes, f: Facts) -> None:
         if w and h:                             # sound has no size
             f.width, f.height = (h, w) if not a and b else (w, h)
             break
+
+
+def _avi(head: bytes, f: Facts) -> None:
+    f.width, f.height = struct.unpack_from("<II", head, head.index(b"avih") + 8 + 32)
+    at = head.index(b"vids", head.index(b"strh"))
+    scale, rate, _start, frames = struct.unpack_from("<IIII", head, at + 20)
+    more = head.find(b"dmlh")                   # large files say here how many there really are
+    if more > 0:
+        frames = max(frames, *struct.unpack_from("<I", head, more + 8))
+    if rate and frames * scale / rate < 10 ** 6:
+        f.duration = round(frames * scale * 1000 / rate)
 
 
 # ---- time

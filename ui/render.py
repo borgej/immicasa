@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import math
 import tempfile
 from dataclasses import dataclass, replace
@@ -25,16 +24,8 @@ TURNS = {1: (0, 1), 2: (0, -1), 3: (180, 1), 4: (180, -1), 5: (90, -1), 6: (90, 
 
 
 def decode(data: bytes) -> QImage:
-    """The right way up. Raises ValueError for formats Qt cannot read.
-
-    QImage.fromData keeps Python's lock until it is done, so the window stands still meanwhile. A QImageReader does not
-    when it reads from a file, but one that reads from memory waits for other threads with the lock, and then everything
-    stops. So a large picture goes by way of a file."""
-    image = None
-    if len(data) > config.DECODE_ASIDE:
-        with contextlib.suppress(OSError):      # the disk is full: better a short stop than no picture
-            image = _from_file(data)
-    image = image or QImage.fromData(data)
+    """The right way up. Raises ValueError for formats Qt cannot read."""
+    image = unpacked(data)
     if image.isNull():
         raise ValueError("ukjent bildeformat")
     angle, mirror = TURNS[exif.orientation(data)]
@@ -43,15 +34,29 @@ def decode(data: bytes) -> QImage:
     return image
 
 
-def _from_file(data: bytes) -> QImage:
-    with tempfile.NamedTemporaryFile(prefix="ImmiCasa-", delete_on_close=False) as fh:
-        fh.write(data)
-        fh.close()
-        reader = QImageReader(fh.name)
-        reader.setDecideFormatFromContent(True)
-        image = reader.read()
-        del reader                              # it holds the file, which is about to be deleted
+def unpacked(data: bytes) -> QImage:
+    """By way of a file. QImage.fromData keeps Python's lock until it is done, so the window stands still meanwhile. Worse, it
+    waits with it for Qt's own lock on picture formats, and a thread that has that one may be waiting for Python: then
+    everything stops for good. A QImageReader that reads from a file waits without Python's lock. ValueError if there is no room."""
+    if not data:
+        return QImage()
+    image = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="ImmiCasa-", delete_on_close=False) as fh:
+            fh.write(data)
+            fh.close()
+            image = in_file(fh.name)
+    except OSError as exc:                      # the disk is full; or another program has the file open, and it stays behind
+        if image is None:                       # no other way: a QBuffer needs Python while Qt has its lock, and stops everything too
+            raise ValueError("det er ikke plass til midlertidige filer på disken") from exc
     return image
+
+
+def in_file(path: str) -> QImage:
+    """As it is, whatever the file is called. The file is free again afterwards."""
+    reader = QImageReader(path)
+    reader.setDecideFormatFromContent(True)
+    return reader.read()
 
 
 def reduced(path: str, side: int) -> QImage:

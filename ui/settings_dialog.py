@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, QSlider,
+from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, 
                                QVBoxLayout)
 
 from core.config import GAMMA_SHOWN
 from ui.glass import Dialog
-from ui.theme import Button, Check, Choice
+from ui.theme import Button, Check, Choice, Slider
 
 AREAS = (("middle", "Dra med musehjulet trykket inn"), ("right", "Dra med høyre museknapp"), ("off", "Av"))
 WHEELS = (("step", "Blar mellom bilder"), ("zoom", "Zoomer inn og ut"))
@@ -62,7 +62,7 @@ class SettingsDialog(Dialog):
         self.area.setAccessibleName("Zoom til område")
         self.wheel.setAccessibleName("Rulling med musehjulet")
         least, most = GAMMA_SHOWN
-        self.gamma = QSlider(Qt.Orientation.Horizontal, minimum=round(least * 100), maximum=round(most * 100))
+        self.gamma = Slider(Qt.Orientation.Horizontal, minimum=round(least * 100), maximum=round(most * 100))
         self.gamma.setPageStep(10)
         self.gamma.setAccessibleName("Standardgamma")
         self.gamma_value = QLabel()

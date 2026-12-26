@@ -10,14 +10,28 @@
 
 - **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Denne PC-en* (this PC) and *Immich* at the top.
 - **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour.
-- **View.** Full screen, film strip, zoom to an area, slide show, video, GIF and WebP, and a panel with date, place, camera, people and histogram.
+- **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces (Immich), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
 - **Clean up duplicates** that Immich has found, with the best picture suggested.
 
-![Editing a picture](docs/rediger.png)
+## What you can do with a picture
+
+Click *Rediger* (edit) while you look at a picture. The tools are on three tabs, and you see the result at once. On the PC the result is saved as a new copy; in Immich the original is kept.
+
+| Enkelt (simple) | Crop |
+| :---: | :---: |
+| ![The simple tools](docs/rediger-enkelt.jpg) | ![Cropping a picture](docs/rediger-beskjaer.jpg) |
+| Crop, turn, mirror and straighten. *Forbedre* fixes contrast, colour and midtones in one click; automatic contrast and colour are there on their own too. Fill light brightens the shadows. | Drag the frame, freely or in a fixed shape. |
+
+| Lys (light) | Effekter (effects) |
+| :---: | :---: |
+| ![The tools for light and colour](docs/rediger-lys.jpg) | ![The effects](docs/rediger-effekter.jpg) |
+| Highlights, shadows, brightness, contrast, gamma and colour temperature. | 15 effects, shown on your own picture, with a slider for the strength: sharpen, sepia, black and white, warmer, film grain, saturation, soft focus, glow, vignette, Lomo, 1960s, infrared, duotone, poster and negative. |
+
+Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
 
 ## Your pictures are safe
 

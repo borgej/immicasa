@@ -15,7 +15,7 @@ from PySide6.QtCore import QByteArray, QEvent, QRect, QRectF, QSize, Qt, QTimer,
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
-                               QSlider, QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from shiboken6 import isValid
 
@@ -34,7 +34,7 @@ from ui.dialogs import LabelDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
-from ui import batch, prefs, shell
+from ui import batch, film, prefs, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar, number
 from ui.chosen import Chosen, Sizes, in_words
@@ -42,7 +42,8 @@ from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
 from ui import glass
 from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
-from ui.theme import MODES, Button, Choice, ShortLabel, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet, theme
+from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
+                      theme)
 from ui.timeline import Timeline
 from ui.uploads import Uploads
 from ui.viewer import Viewer, trash_tip
@@ -342,7 +343,7 @@ class Window(QMainWindow):
         self.view_count = QLabel("")
         self.view_count.setProperty("muted", True)
         self.view_count.setContentsMargins(0, 7, 0, 0)          # on the title's baseline
-        self.zoom = QSlider(Qt.Orientation.Horizontal, minimum=CELL_MIN, maximum=CELL_MAX, value=self.box.cell)
+        self.zoom = Slider(Qt.Orientation.Horizontal, minimum=CELL_MIN, maximum=CELL_MAX, value=self.box.cell)
         self.zoom.setFixedWidth(120)
         self.zoom.setToolTip("Størrelse på bildene")
         self.zoom.setAccessibleName("Størrelse på bildene")
@@ -2472,6 +2473,7 @@ class Window(QMainWindow):
         self._when_open.clear()                 # no questions from a window that is gone
         self.hide()                             # nobody has to look at it while the last ones finish
         self._connects += 1                     # and nothing more is opened
+        film.stop()
         try:
             self.sizes.set_client(None)
             self.uploads.abandon()

@@ -121,6 +121,13 @@ class Catalog:
                 self._find_words(db, [r[0] for r in db.execute("SELECT file FROM marks WHERE note IS NOT NULL")])
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS by_place ON files (place)")
             db.execute("UPDATE OR REPLACE files SET place = id WHERE place IS NULL")     # stored by an older version meanwhile
+            # Videos read before 0.10.2, which knew fewer kinds. Those nobody can tell the length of have 0, and are left alone.
+            old = [r[0] for r in db.execute("SELECT DISTINCT folder FROM files WHERE NOT image AND duration IS NULL AND whole")]
+            if old:
+                db.execute("UPDATE files SET whole = 0 WHERE NOT image AND duration IS NULL AND whole")
+                for r in db.execute("SELECT path FROM folders WHERE mode = 'once' AND searched").fetchall():
+                    if any(_below(f, r["path"]) for f in old):
+                        db.execute("UPDATE folders SET searched = 0 WHERE path = ?", (r["path"],))
             db.execute("SELECT COUNT(*) FROM files").fetchone()
 
     @property
@@ -240,6 +247,8 @@ class Catalog:
         for name in ("width", "height", "iso", "duration"):     # nonsense the database cannot hold
             if not 0 <= (getattr(f, name) or 0) < 2 ** 40:
                 setattr(f, name, None if name in ("iso", "duration") else 0)
+        if whole and p.suffix.lower() in config.VIDEOS:
+            f.duration = f.duration or 0
         taken = f.taken or metadata.from_name(p.name) or metadata.from_clock(mtime)
         words = _words(path, f.caption, f.make, f.model)
         return ({"id": ident(path), "place": ident(path), "path": path, "folder": str(p.parent), "name": p.name, "size": size, "mtime": mtime,
