@@ -46,7 +46,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 
 1. Click **People** in the side list and then **Turn on …**. About 220 MB is downloaded the first time: the model InsightFace buffalo_l from huggingface.co, which is for **non-commercial use only**, and two libraries from pypi.org.
 2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
-3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves.
+3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each.
 
 - Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
 - If two faces are the same person, give them the same name and they become one.

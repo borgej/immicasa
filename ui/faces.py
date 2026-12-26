@@ -9,6 +9,7 @@ import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QImage
@@ -16,13 +17,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_GROUP, FACE_HINT, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
-                         FACE_TRY)
+from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+                         FACE_TRY, VIDEOS)
 from core.engine import Engine, Stopped
+from core.faces import likeness
 from core.language import many, number, tr
 from core.library import file_size, pictures
 from core.scanner import IN_CLOUD
-from ui import shell
+from ui import film, shell
 from ui.colour_bar import _give_way
 from ui.dialogs import buttons
 from ui.folders import ActivityLine, ShortLabel
@@ -50,6 +52,12 @@ def pixels(path: str) -> tuple[bytes, int, int] | None:
     """None when nobody can draw it."""
     image = shell.drawn(path, FACE_SIDE)
     return None if image.isNull() else pixels_of(image)
+
+
+def moments(length: int) -> list[int]:
+    """Where to look in a video of this length, in ms."""
+    gap = max(FACE_FILM_GAP_S * 1000, length / FACE_FILM_MOST)
+    return [round(gap * (n + .5)) for n in range(int(length / gap))] or [length // 2]
 
 
 class Recognition(QObject):
@@ -238,7 +246,7 @@ class Recognition(QObject):
                 path = catalog.path(row[0])
                 if any(path.startswith(f.rstrip("\\") + "\\") for f in list(away)) or os.stat(path).st_file_attributes & IN_CLOUD:
                     return False
-                return pixels(path)
+                return path if Path(path).suffix.lower() in VIDEOS else pixels(path)
             except Exception:                   # not only OSError: it may have left the library
                 if path and (folder := cut_off(path)):
                     away.add(folder)
@@ -257,10 +265,10 @@ class Recognition(QObject):
                         passed.add(row[0])
                         continue
                     try:
-                        faces = engine.ask("look", *data, FACE_SURE, FACE_SMALL) if data else []
-                    except ValueError:
-                        passed.add(row[0])
-                        continue
+                        faces = (self._in_video(cancel, engine, data) if isinstance(data, str) else
+                                 engine.ask("look", *data, FACE_SURE, FACE_SMALL) if data else [])
+                        if cancel.is_set():
+                            break
                     except Stopped:
                         if cancel.is_set():
                             break
@@ -271,6 +279,9 @@ class Recognition(QObject):
                             rows.append(row)    # another chance
                             continue
                         faces = []
+                    except (ValueError, OSError):    # it is not there now, or too much for the memory
+                        passed.add(row[0])
+                        continue
                     catalog.set_faces(*row, faces)
                     new += 1
                     if time.monotonic() - told > COLOUR_TELL_S:
@@ -287,6 +298,36 @@ class Recognition(QObject):
         facts = catalog.face_facts()
         self._say(cancel, "facts", facts)
         return ASKING if trying and facts["left"] > len(passed) else DONE
+
+    @staticmethod
+    def _in_video(cancel, engine: Engine, path: str) -> list[tuple]:
+        """Everyone who is in it, once each, from where they are seen best."""
+        places: list[int] = []
+        found: list[tuple] = []
+        done = 0
+
+        def which(length: int) -> list[int]:
+            places[:] = places or moments(length)
+            return places[done:done + FACE_FILM_PART]
+        clear = lambda f: f[1] * (f[0][2] - f[0][0]) * (f[0][3] - f[0][1])
+        while not cancel.is_set() and (not places or done < len(places)):
+            pictures_there = film.pictures_at(path, which)
+            if not pictures_there or done and pictures_there[0][0] == 0:        # it cannot be read, or not further than this
+                break
+            done += FACE_FILM_PART
+            for at, image in pictures_there:
+                if cancel.is_set():
+                    break
+                for place, sure, print_ in engine.ask("look", *pixels_of(image), FACE_SURE, FACE_SMALL):
+                    new = place, sure, print_, at
+                    same = max(range(len(found)), key=lambda n: likeness(print_, found[n][2]), default=None)
+                    if same is None or likeness(print_, found[same][2]) < FACE_SAME:
+                        found.append(new)
+                    elif clear(new) > clear(found[same]):
+                        found[same] = new
+            if pictures_there[0][0] == 0:       # it cannot be moved about in
+                break
+        return found
 
     def _sort(self, cancel, engine: Engine, catalog) -> None:
         """Faces like somebody known get the same person, and those that are like each other become a new one."""

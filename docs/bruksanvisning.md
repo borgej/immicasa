@@ -46,7 +46,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 
 1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
 2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
-3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv.
+3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
 - Er to ansikter samme person, gir du dem samme navn, så blir de én.

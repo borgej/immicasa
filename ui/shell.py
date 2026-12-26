@@ -9,6 +9,7 @@ import os
 import subprocess
 import time
 from ctypes import POINTER, Structure, c_int, c_void_p, c_wchar_p, wintypes
+from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QRect, Qt
@@ -17,7 +18,7 @@ from PySide6.QtGui import QImage
 from core.language import tr
 from core import config
 from core.scanner import IN_CLOUD
-from ui.film import first_picture
+from ui.film import first_picture, pictures_at
 from ui.render import reduced
 
 PICTURE_ONLY, LARGER_WILL_DO = 0x8, 0x1         # never the icon of the file type
@@ -88,9 +89,26 @@ def drawn(path: str, side: int) -> QImage:
     return _drawn(path, side) if image.isNull() else image
 
 
-def _face(path: str, box: tuple[float, float, float, float]) -> bytes:
-    """One face, with a little around it. box: left, top, right and bottom in fractions of the picture."""
-    image = drawn(path, config.FACE_SIDE)
+@lru_cache(config.FILM_FACES_KEPT)
+def _face_in_film(path: str, _when: float, box: tuple, at: int) -> bytes:
+    """Kept, for it takes a while to find the place. A failure is not."""
+    found = pictures_at(path, lambda _length: [at])
+    if not found or found[0][0] != at:
+        raise OSError(path)
+    return _cut_out(found[0][1], box)
+
+
+def _face(path: str, box: tuple[float, float, float, float], at: int | None = None) -> bytes:
+    """One face, with a little around it. box: left, top, right and bottom in fractions of the picture. at: where in a video."""
+    if at is None:
+        return _cut_out(drawn(path, config.FACE_SIDE), box)
+    try:
+        return _face_in_film(path, os.stat(path).st_mtime, box, at)
+    except OSError:
+        return b""
+
+
+def _cut_out(image: QImage, box: tuple[float, float, float, float]) -> bytes:
     if image.isNull():
         return b""
     w, h = image.width(), image.height()
@@ -110,7 +128,7 @@ def _drawn(path: str, side: int) -> QImage:
 def draw(path: str, size: str | tuple) -> bytes:
     """What the library on this PC shows: small ones as JPEG, large ones as the file itself when Qt can read it."""
     if isinstance(size, tuple):
-        return _face(path, size)
+        return _face(path, size[:4], *size[4:])
     if size == "thumbnail":
         image = _small(path, config.THUMB_SIDE)
         if image.isNull():

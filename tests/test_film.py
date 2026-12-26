@@ -185,3 +185,19 @@ def test_a_click_sets_the_volume(win):  # noqa: F811
     s = v.volume.slider
     QTest.mouseClick(s, Qt.MouseButton.LeftButton, pos=QPoint(s.width() // 2, s.height() // 2))
     assert 40 <= v.volume.level <= 60
+
+
+def test_pictures_from_places_in_a_video(app, tmp_path):  # noqa: F811
+    good, sound = write(tmp_path / "g.avi", avi(frames=150)), write(tmp_path / "x.mp4", mp4())
+    asked = []
+    found = aside(app, lambda: film.pictures_at(good, lambda length: asked.append(length) or [1000, 5000, 9000]))
+    assert asked == [10000] and [ms for ms, _i in found] == [1000, 5000, 9000] and found[2][1].pixelColor(80, 60).red() > 150
+    beyond = aside(app, lambda: film.pictures_at(good, lambda _l: [600_000]))
+    assert [ms for ms, _i in beyond] == [0]                 # nothing there: the first one is what there is
+
+    def other():
+        try:
+            return film.pictures_at(sound, lambda _l: [0]) or []
+        except OSError:
+            return "later"
+    assert aside(app, other) in ([], "later")

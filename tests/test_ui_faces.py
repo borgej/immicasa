@@ -295,3 +295,34 @@ def test_the_search_goes_on_before_the_folders_are_done(lib, monkeypatch):
     lib._faces_soon.setInterval(20)
     lib.find_pictures()
     lib.until(lambda: began)
+
+
+def test_faces_in_a_video(lib):
+    from test_film import avi
+    from test_local import write
+    write(lib.pictures / "Folk" / "fest.avi", avi(frames=150))         # ten seconds, red all the way
+    lib.find_pictures()
+    lib.until(lambda: not lib.finder.running and len(lib.box.loaded_assets()) >= 11 and
+              any(r[0].endswith("fest.avi") for r in lib.catalog.db.execute("SELECT path FROM files")))
+    turn_on(lib)
+    c = lib.catalog
+    lib.until(lambda: c.face_facts()["left"] == 0 and lib.recognition.state == DONE)
+    film = next(r["id"] for r in c.db.execute("SELECT id, path FROM files") if r["path"].endswith("fest.avi"))
+    rows = [dict(r) for r in c.db.execute("SELECT * FROM faces WHERE file = ?", (film,))]
+    assert len(rows) == 1 and rows[0]["at"] >= 1000                       # once, though seen in several places
+    red = next(p for p in lib.people.people if p["id"] == rows[0]["person"])
+    assert red["count"] == 5 and c.faces(film)[0]["person"]["id"] == red["id"]
+    with c.write() as db:
+        db.execute("DELETE FROM faces WHERE file != ?", (film,))
+    got = []
+    import threading
+    t = threading.Thread(target=lambda: got.append(c.person_thumbnail(red["id"])))
+    t.start()
+    lib.until(lambda: got)
+    assert got[0][:2] == b"\xff\xd8"                                    # a face from the video
+
+
+def test_where_to_look_in_a_video():
+    from ui.faces import moments
+    assert moments(0) == [0] and moments(2000) == [1000] and moments(9500) == [1500, 4500, 7500]
+    assert len(moments(3_600_000)) == 40
