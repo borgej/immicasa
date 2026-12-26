@@ -960,4 +960,10 @@ WORDS: dict[str, str] = {
     "Sirkel": "Circle",
     "Tykkelse": "Thickness",
     "Det er ikke plass til flere. Slett et oppsett først.": "There is no room for more. Delete a set-up first.",
+    "Lerret": "Canvas",
+    "4:5 (stående)": "4:5 (upright)",
+    "9:16 (mobil)": "9:16 (phone)",
+    "Gir bildet et annet format uten å beskjære det": "Gives the picture another shape without cropping it",
+    "Bildet uskarpt bak": "The picture blurred behind",
+    "Bildet er for stort til dette lerretet. Velg et format som ligner mer på bildet.": "The picture is too large for this canvas. Choose a shape that is closer to that of the picture.",
 }

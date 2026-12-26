@@ -22,6 +22,7 @@ from ui.drawing import drawn
 from ui.effects import FRAMED, mapped, pixel_format, pixels, with_effect
 from ui.letters import laid, lettered
 from ui.mend import mended
+from ui.sheet import laid_on
 
 
 QImageReader.setAllocationLimit(config.DECODE_MB)
@@ -153,7 +154,7 @@ def toned(image: QImage, t: tone.Tone, straighten: bool = True) -> QImage:
     return image
 
 
-def finished(image: QImage, e: Edits, t: tone.Tone) -> QImage:
+def marked(image: QImage, e: Edits, t: tone.Tone) -> QImage:
     """The light, and then what is drawn and written. A frame goes around both. image: cropped and turned."""
     if not (e.texts or e.strokes):
         return toned(image, t)
@@ -162,6 +163,11 @@ def finished(image: QImage, e: Edits, t: tone.Tone) -> QImage:
     size, degrees = (image.width(), image.height()), t.straighten / 100 * config.STRAIGHTEN
     out = lettered(drawn(out, e, size, degrees), laid(e, size, degrees, (out.width(), out.height())))
     return toned(out, tone.Tone(look=t.look, strength=t.strength, tint=t.tint)) if framed else out
+
+
+def finished(image: QImage, e: Edits, t: tone.Tone) -> QImage:
+    """As it is saved. image: cropped and turned."""
+    return laid_on(marked(image, e, t), e.sheet)
 
 
 def small_pixels(image: QImage) -> bytes:

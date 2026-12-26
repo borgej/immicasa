@@ -21,7 +21,7 @@ from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
-from core.edits import FULL, Edits, Mend, Stroke, Text, original_size
+from core.edits import FULL, Edits, Mend, Sheet, Stroke, Text, original_size
 from core.library import Asset
 from core.people import find, key
 from core.problems import explain
@@ -38,6 +38,7 @@ from ui.effects import EFFECTS, FRAMED, SPOTTED, TINTED, with_effect
 from ui.glide import Glide
 from ui.letters import laid, lettered
 from ui.screen import LIVE, Screen
+from ui.sheet import laid_on, opening, seen_opening
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme
@@ -158,6 +159,7 @@ class Canvas(QWidget):
         self.pointing = False                   # a click says where the effect is
         self.marking = False                    # drawing a frame around a face
         self.mark: QRectF | None = None
+        self.edged = False                      # it may end in the same colour as what is around it
         self.drawing = False                    # a drag draws on the picture
         self.texts: list[QRectF] = []           # where they are, in fractions, while they can be dragged
         self.text_on = -1                       # the one that is written in
@@ -323,6 +325,12 @@ class Canvas(QWidget):
         if self.before is not None:
             self._paint_before(p)
         p.drawImage(r, self.image if self.detail is None or self.scale <= 1.0 else self.detail)
+        if self.edged:
+            line = QColor(theme().muted)
+            line.setAlpha(90)
+            p.setPen(QPen(line, 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
         if self.before is not None:
             p.setClipping(False)
             for text, room in ((tr("Før"), self.free().translated(-self._away())), (tr("Etter"), self.free())):
@@ -672,6 +680,9 @@ SHAPES = ((tr("Fritt"), None), (tr("Som bildet"), 0.0), (tr("Kvadrat"), 1.0), ("
           ("13 × 18", 18 / 13), ("20 × 25", 25 / 20), ("A4", 2 ** 0.5), ("16:10", 16 / 10), (tr("16:9 (TV)"), 16 / 9))
 
 
+SHEETS = ((tr("Som bildet"), 0.0), (tr("Kvadrat"), 1.0), (tr("4:5 (stående)"), 4 / 5), (tr("9:16 (mobil)"), 9 / 16), ("4:3", 4 / 3), ("3:2", 3 / 2), (tr("16:9 (TV)"), 16 / 9))
+
+
 def length(ms: int) -> str:
     """0:07, 12:30, 1:02:03"""
     minutes, seconds = divmod(max(0, ms) // 1000, 60)
@@ -879,6 +890,7 @@ class Viewer(QWidget):
         mb.addLayout(inside)
         self._build_text()
         self._build_drawing()
+        self._build_sheet()
         self.crop_bar = QWidget()
         self.shape = Choice()
         self._fill_shapes()
@@ -952,10 +964,10 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(pair(tr("Tekst"), self.menders["text"])), page(pair(tr("Tegn"), self.menders["draw"])), page(left(b_grey), self.grey_hint)
-        crop_row, straight_row, mend_row, text_row, draw_row, grey_row = self.only_pictures
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(pair(tr("Tekst"), self.menders["text"])), page(pair(tr("Tegn"), self.menders["draw"])), page(4, pair(tr("Lerret"), self.sheet_shape), self.sheet_box), page(left(b_grey), self.grey_hint)
+        crop_row, straight_row, mend_row, text_row, draw_row, sheet_row, grey_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
-                          pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, text_row, self.text_box, draw_row, self.draw_box, straight_row, 8, *map(left, self.autos.values()), 8, fill),
+                          pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, text_row, self.text_box, draw_row, self.draw_box, straight_row, sheet_row, 8, *map(left, self.autos.values()), 8, fill),
                      page(4, *(x for light in lights for x in (light, 4)), 4, grey_row), page(left(self.b_setups), 4, effects)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
@@ -1155,9 +1167,10 @@ class Viewer(QWidget):
             if self.canvas.before is not None:
                 self.canvas.set_before(None)
             return
-        key = self._plain.cacheKey(), prefs.gamma
+        sheet = self._sheet_shown()
+        key = self._plain.cacheKey(), prefs.gamma, sheet
         if self._before is None or self._before[0] != key:
-            self._before = key, prefs.shown(self._plain)
+            self._before = key, prefs.shown(laid_on(self._plain, sheet))
         if self.canvas.before is not self._before[1]:
             self.canvas.set_before(self._before[1])
 
@@ -1165,7 +1178,7 @@ class Viewer(QWidget):
         if self.live:
             self.video.compare(on)
         elif on:
-            self.canvas.set_image(prefs.shown(self._plain), keep_zoom=True)
+            self.canvas.set_image(prefs.shown(laid_on(self._plain, self._sheet_shown())), keep_zoom=True)
         else:
             self._draw_tone()
 
@@ -1450,7 +1463,7 @@ class Viewer(QWidget):
     def _show(self) -> None:
         self.stop()
         ticket = self._ticket
-        self.canvas.crop = None
+        self.canvas.crop, self.canvas.edged = None, False
         self.canvas.set_marking(False)
         self._set_tone(Tone())
         self.asset = a = self.box.asset_at(self.pos)
@@ -1748,13 +1761,20 @@ class Viewer(QWidget):
     def _present(self, image: QImage, keep_zoom: bool = False) -> None:
         self._base = image
         shown = self._shown(image)
+        self._shown_size = shown.size()
         self._show_before()
-        self.canvas.set_image(prefs.shown(shown), keep_zoom)
+        self.canvas.edged = self._sheet_shown() is not None
+        self.canvas.set_image(prefs.shown(laid_on(shown, self._sheet_shown())), keep_zoom)
         self._want_detail()
         self.histogram.show_pixels(render.small_pixels(shown))
         self._tiles_due.start()
 
+    def _sheet_shown(self) -> Sheet | None:
+        """Not while something in the picture is to be clicked on, or it is cropped."""
+        return self.edits.sheet if self.canvas.crop is None and not self.mending else None
+
     def _shown(self, image: QImage) -> QImage:
+        """Without what it lies on."""
         writing, level = self.mending in ("text", "draw"), self.canvas.crop is None      # crop frames the level picture
         tone = self.tone                        # a frame would move what is to be clicked on
         if self.mending and (not writing or tone.look in FRAMED):
@@ -1765,7 +1785,7 @@ class Viewer(QWidget):
             return render.toned(image, tone, straighten=level)
         if tone.look in FRAMED:
             if level:
-                return render.finished(image, self.edits, tone)
+                return render.marked(image, self.edits, tone)
             tone = replace(tone, look="")       # it would move what is drawn away from its place
         state = image.cacheKey(), tone, level   # while a text is written or dragged, only that is drawn anew
         if self._lit_up is None or self._lit_up[0] != state:
@@ -1919,7 +1939,7 @@ class Viewer(QWidget):
 
     def _mend(self, kind: str) -> None:
         before, self.mending = self.mending, kind if self.editing and self.canvas.image is not None else ""
-        if before != self.mending and (self.tone.look or self.edits.texts or self.edits.strokes):
+        if before != self.mending and (self.tone.look or self.edits.texts or self.edits.strokes or self.edits.sheet):
             self._redraw.start()
         self._stroke = None
         if "text" in (before, self.mending) and before != self.mending:
@@ -1933,6 +1953,8 @@ class Viewer(QWidget):
         self.mend_hint.setText(tr("Klikk på flekken eller ripa. Ringen må gå litt utenfor den. Esc avslutter.") if kind == "spot" else
                                tr("Klikk midt i hvert røde øye. Ringen må dekke pupillen. Esc avslutter."))
         self._show_brush()
+        if self.edits.sheet and before != self.mending:     # what is shown has another size now
+            self._refresh()
 
     def _show_brush(self) -> None:
         for kind, b in self.menders.items():
@@ -1946,6 +1968,51 @@ class Viewer(QWidget):
         self.canvas.pointing = bool(self.mending) or self.tone.look in SPOTTED
         self.canvas.brush = self.mend_size.value() / 1000 if self.mending in ("spot", "eye") else 0.0
         self.canvas.update()
+
+    # ---- what the picture lies on
+    def _build_sheet(self) -> None:
+        self._paper = Sheet(1.0).paper          # the last one chosen
+        self.sheet_shape = Choice()
+        self.sheet_shape.addItems([name for name, _shape in SHEETS])
+        self.sheet_shape.setAccessibleName(tr("Lerret"))
+        self.sheet_shape.setToolTip(tr("Gir bildet et annet format uten å beskjære det"))
+        self.sheet_shape.activated.connect(lambda n: self._lay_on(SHEETS[n][1], self._paper))
+        self.sheet_box = QWidget()
+        lay, colours = QVBoxLayout(self.sheet_box), QHBoxLayout()
+        lay.setContentsMargins(12, 4, 12, 4)
+        lay.setSpacing(6)
+        colours.setSpacing(2)
+        self.sheet_colours = {colour: Swatch(colour, name, lambda c=colour: self._lay_on(None, c)) for colour, name in TINTS}
+        for b in self.sheet_colours.values():
+            colours.addWidget(b)
+        colours.addStretch()
+        self.sheet_blur = Check(tr("Bildet uskarpt bak"))
+        self.sheet_blur.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.sheet_blur.clicked.connect(lambda on: self._lay_on(None, "blur" if on else "#ffffff"))
+        lay.addLayout(colours)
+        lay.addWidget(self.sheet_blur)
+        self.sheet_box.hide()
+
+    def _lay_on(self, shape: float | None, paper: str) -> None:
+        """shape: None is the one it has, and 0 takes it away."""
+        self._mend("")
+        self._paper = paper
+        if shape is None:
+            shape = self.edits.sheet.shape if self.edits.sheet else 0
+        sheet = Sheet(shape, paper) if shape else None
+        if sheet and self._base is not None and opening(self._shown_size, sheet)[0] == self._shown_size:
+            sheet = None                        # nothing to add
+        self._apply(replace(self.edits, sheet=sheet))
+        self._show_sheet()                      # also when nothing was changed
+        self.setFocus()
+
+    def _show_sheet(self) -> None:
+        sheet = self.edits.sheet
+        self.sheet_shape.setCurrentIndex(next((n for n, (_name, shape) in enumerate(SHEETS) if sheet and shape == sheet.shape), 0))
+        self.sheet_box.setVisible(sheet is not None)
+        for colour, b in self.sheet_colours.items():
+            b.setChecked(bool(sheet) and sheet.paper == colour)
+        self.sheet_blur.setChecked(bool(sheet) and sheet.paper == "blur")
 
     # ---- drawing on the picture
     def _build_drawing(self) -> None:
@@ -2224,7 +2291,11 @@ class Viewer(QWidget):
         if self.mending:
             return self._put_right(at)
         if self.editing and self.tone.look in SPOTTED and not self.storing:
-            self._change_tone(replace(self.tone, spot=(at.x(), at.y())))
+            if sheet := self._sheet_shown():
+                room = seen_opening(self._shown_size, sheet)
+                at = QPointF((at.x() - room.x()) / room.width(), (at.y() - room.y()) / room.height())
+            if 0 <= at.x() <= 1 and 0 <= at.y() <= 1:
+                self._change_tone(replace(self.tone, spot=(at.x(), at.y())))
 
     def _carry(self) -> None:
         """Light, colour and effect, but not what belongs to this picture alone."""
@@ -2383,7 +2454,7 @@ class Viewer(QWidget):
     @property
     def _lit(self) -> bool:
         """Something Immich cannot keep as an edit, so the picture itself becomes another."""
-        return self.tone != Tone() or bool(self.edits.mends or self.edits.texts or self.edits.strokes)
+        return self.tone != Tone() or bool(self.edits.mends or self.edits.texts or self.edits.strokes or self.edits.sheet)
 
     def _only_copy(self) -> str:
         """Why what has been done here cannot be saved on the picture itself."""
@@ -2443,11 +2514,18 @@ class Viewer(QWidget):
         if known:
             (w, h), (left, top, right, bottom) = original_size(self.info), self.edits.crop
             whole = max(1, round(w * (right - left))), max(1, round(h * (bottom - top)))
+            if sheet := self._sheet_shown():
+                turned = self.edits.angle % 180 != 0        # the sheet is as it is seen, and this is not turned yet
+                there = opening(QSize(*(reversed(whole) if turned else whole)), sheet)[0]
+                whole = (there.height(), there.width()) if turned else (there.width(), there.height())
         if whole != self.canvas.whole:
             self.canvas.whole = whole
             self.canvas.update()
         dirty, lit = self.edits != self.saved, self._lit
+        self._show_sheet()
         ready = image and known and self._plain is not None and not self.storing
+        for w in (self.sheet_shape, self.sheet_box):
+            w.setEnabled(ready and not cropping)
         bent = dirty or bool(self.tone.straighten)          # not the picture the server knows
         for b in self.tools:
             b.setEnabled((image and known or live) and not cropping and not self.storing)
@@ -2540,7 +2618,8 @@ class Viewer(QWidget):
             if self.tone.look in SPOTTED:       # it stays on the same thing in the picture
                 x, y = edits.ahead(*self.edits.behind(*self.tone.spot))
                 self._set_tone(replace(self.tone, spot=(min(1.0, max(0.0, x)), min(1.0, max(0.0, y)))))
-        same_cut = replace(edits, mends=(), texts=(), strokes=()) == replace(self.edits, mends=(), texts=(), strokes=())
+        only = dict(mends=(), texts=(), strokes=(), sheet=None)
+        same_cut = replace(edits, **only) == replace(self.edits, **only)
         only_text = same_cut and edits.mends == self.edits.mends and self._base is not None and self.canvas.crop is None
         self.edits = edits
         if self.mending == "text":

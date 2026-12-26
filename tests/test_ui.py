@@ -2412,3 +2412,38 @@ def test_drawing_with_the_mouse_is_undone_one_at_a_time(win):
     v._mend("")
     drag((.2, .2), (.6, .6))
     assert len(v.edits.strokes) == 1 and not c.drawing
+
+
+def test_another_canvas_around_the_picture(win):
+    from core.edits import Sheet
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    size = v.canvas.image.size()
+    assert not v.sheet_box.isVisibleTo(v)
+    v.sheet_shape.setCurrentIndex(1)
+    v.sheet_shape.activated.emit(1)
+    win.until(lambda: v.canvas.image.width() == v.canvas.image.height() == max(size.width(), size.height()))
+    assert v.sheet_box.isVisibleTo(v) and v.b_copy.isVisibleTo(v) and v.edits.sheet == Sheet(1.0)
+    v.sheet_blur.click()
+    assert v.edits.sheet.paper == "blur" and not any(b.isChecked() for b in v.sheet_colours.values())
+    v._look("focal_bw")
+    v._draw_tone()
+    v._pointed(QPointF(.5, .5))
+    assert v.tone.spot == pytest.approx((.5, .5), abs=.01)
+    if size.width() != size.height():
+        v._pointed(QPointF(.001, .001))                                              # beside the picture
+        assert v.tone.spot == pytest.approx((.5, .5), abs=.01)
+    v._mend("text")                                                                 # the places are those of the picture
+    win.until(lambda: v.canvas.image.size() == size)
+    v._mend("")
+    win.until(lambda: v.canvas.image.size() != size)
+    v._original()
+    win.until(lambda: v.canvas.image.size() == size)
+    assert not v.sheet_box.isVisibleTo(v) and v.sheet_shape.currentIndex() == 0
+    v._lay_on(size.width() / size.height(), "#ffffff")
+    assert v.edits.sheet is None and not v.b_copy.isVisibleTo(v)                    # it has that shape
+    v._lay_on(1.0, "#ffffff")
+    v._forget()
+    v.edits = v.saved                                                               # as when another picture is shown
+    v._refresh()
+    assert not v.sheet_box.isVisibleTo(v)

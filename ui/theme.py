@@ -411,6 +411,7 @@ def stylesheet() -> str:
     QPlainTextEdit:focus {{ border: 2px solid {t['accent']}; padding: 3px 5px; }}
     QLineEdit {{ placeholder-text-color: {t['muted']}; }}
     QLineEdit:read-only {{ background: transparent; border-color: transparent; }}
+    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
     QComboBox {{ combobox-popup: 0; }}
     QComboBox::drop-down {{ border: none; width: 24px; }}
     QComboBox QAbstractItemView {{ background: transparent; border: none; padding: 4px; outline: none; }}

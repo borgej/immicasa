@@ -59,7 +59,7 @@ def _grey(image: QImage, weights=(0.3, 0.59, 0.11)) -> QImage:
     return _image(bytes(data), image)
 
 
-def _blur(image: QImage, part: float) -> QImage:
+def blurred(image: QImage, part: float) -> QImage:
     radius = max(1.0, part * max(image.width(), image.height()))
     smooth = (Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     w, h = max(1, round(image.width() / radius)), max(1, round(image.height() / radius))
@@ -123,7 +123,7 @@ def _vignette(image: QImage, dark: int = 190) -> QImage:
 
 
 def _glow(image: QImage, strength: float = 0.45) -> QImage:
-    return painted(image, _blur(image, 0.012), Mode.CompositionMode_Screen, strength)
+    return painted(image, blurred(image, 0.012), Mode.CompositionMode_Screen, strength)
 
 
 def _middle(low: float, colour: float, high: float = 1.0):
@@ -224,7 +224,7 @@ def _cinemascope(image: QImage) -> QImage:
 
 def _orton(image: QImage) -> QImage:
     light = mapped(image, LIGHTER)
-    return painted(light, _blur(light, 0.012), Mode.CompositionMode_Multiply)
+    return painted(light, blurred(light, 0.012), Mode.CompositionMode_Multiply)
 
 
 def _squares(image: QImage, much: float) -> QImage:
@@ -236,12 +236,12 @@ def _squares(image: QImage, much: float) -> QImage:
 
 def _pencil(image: QImage) -> QImage:
     grey = mapped(_grey(image), PAPER)          # what is quite black would stay black, and not become paper
-    return mapped(painted(grey, mapped(_blur(grey, _seen(image, 0.006)), INVERT), Mode.CompositionMode_ColorDodge), LINES)
+    return mapped(painted(grey, mapped(blurred(grey, _seen(image, 0.006)), INVERT), Mode.CompositionMode_ColorDodge), LINES)
 
 
 def _edges(image: QImage, gain: float) -> QImage:
     """Light where the picture changes, and black where it is even."""
-    return mapped(_grey(painted(image, _blur(image, _seen(image, 0.003)), Mode.CompositionMode_Difference)), _curve(*[lambda x: (x - 0.012) * gain] * 3))
+    return mapped(_grey(painted(image, blurred(image, _seen(image, 0.003)), Mode.CompositionMode_Difference)), _curve(*[lambda x: (x - 0.012) * gain] * 3))
 
 
 def _neon(image: QImage, tint: str) -> QImage:
@@ -249,7 +249,7 @@ def _neon(image: QImage, tint: str) -> QImage:
 
 
 def _comic(image: QImage) -> QImage:
-    even = _blur(image, _seen(image, 0.002))
+    even = blurred(image, _seen(image, 0.002))
     flat = mapped(_more(even, _grey(even)), STEPS)
     return painted(flat, mapped(_edges(image, 6), INVERT), Mode.CompositionMode_Multiply)
 
@@ -305,10 +305,10 @@ def _polaroid(image: QImage, much: float) -> QImage:
 
 def _calm(image: QImage) -> QImage:
     """Even places are smoothed. What has edges is kept as it is."""
-    even = _blur(image, _seen(image, 0.0022))
-    edges = mapped(_grey(painted(even, _blur(even, _seen(image, 0.004)), Mode.CompositionMode_Difference)), _curve(*[lambda x: (x - 0.008) * 22] * 3))
+    even = blurred(image, _seen(image, 0.0022))
+    edges = mapped(_grey(painted(even, blurred(even, _seen(image, 0.004)), Mode.CompositionMode_Difference)), _curve(*[lambda x: (x - 0.008) * 22] * 3))
     sharp = image.convertToFormat(QImage.Format.Format_RGBA8888)
-    sharp.setAlphaChannel(_blur(edges, _seen(image, 0.0015)).convertToFormat(QImage.Format.Format_Grayscale8))
+    sharp.setAlphaChannel(blurred(edges, _seen(image, 0.0015)).convertToFormat(QImage.Format.Format_Grayscale8))
     return painted(even, sharp)
 
 
@@ -364,13 +364,13 @@ def _oil(image: QImage) -> QImage:
 
 # The first ones can also be drawn while a video plays (ui.screen.LIVE)
 EFFECTS = {
-    "sharpen": (tr("Skarpere"), lambda i: _more(i, _blur(i, 0.0012))),
+    "sharpen": (tr("Skarpere"), lambda i: _more(i, blurred(i, 0.0012))),
     "sepia": (tr("Sepia"), lambda i: mapped(_grey(i), SEPIA)),
     "bw": (tr("Svart-hvitt"), _grey),
     "warm": (tr("Varmere"), lambda i: mapped(i, WARM)),
     "grain": (tr("Filmkorn"), _grain),
     "saturate": (tr("Metning"), lambda i: _more(i, _grey(i))),
-    "soft": (tr("Mykt fokus"), lambda i: painted(i, _blur(i, 0.01), opacity=0.6)),
+    "soft": (tr("Mykt fokus"), lambda i: painted(i, blurred(i, 0.01), opacity=0.6)),
     "glow": (tr("Glød"), _glow),
     "vignette": (tr("Vignett"), _vignette),
     "lomo": (tr("Lomo"), lambda i: _vignette(mapped(i, CROSS), 220)),
@@ -379,11 +379,11 @@ EFFECTS = {
     "duotone": (tr("Tofarget"), lambda i: mapped(_grey(i), DUO)),
     "posterize": (tr("Plakat"), lambda i: mapped(i, STEPS)),
     "invert": (tr("Negativ"), lambda i: mapped(i, INVERT)),
-    "hdr": (tr("HDR"), lambda i: _more(i, _blur(i, 0.02))),
+    "hdr": (tr("HDR"), lambda i: _more(i, blurred(i, 0.02))),
     "boost": (tr("Forsterk"), lambda i: _more(mapped(i, PUNCH), _grey(mapped(i, PUNCH)))),
     "cross": (tr("Krysset"), lambda i: mapped(i, DEVELOPED)),
     "heat": (tr("Varmekart"), lambda i: mapped(_grey(i), HEAT)),
-    "soften": (tr("Mykne"), lambda i: _blur(i, 0.003)),
+    "soften": (tr("Mykne"), lambda i: blurred(i, 0.003)),
     "holga": (tr("Holga"), lambda i: _grain(_vignette(mapped(_grey(i), TOY), 235))),
     "tint": (tr("Fargetone"), _tint),
     "filtered": (tr("Fargefilter"), _filtered),

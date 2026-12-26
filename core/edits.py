@@ -48,6 +48,13 @@ class Stroke:
 
 
 @dataclass(frozen=True)
+class Sheet:
+    """Something larger that the picture lies on, so that it gets another shape without losing anything."""
+    shape: float                                # width / height
+    paper: str = "#ffffff"                      # a colour, or "blur": the picture itself behind
+
+
+@dataclass(frozen=True)
 class Edits:
     crop: Rect = FULL                           # of the original picture
     angle: int = 0
@@ -55,6 +62,7 @@ class Edits:
     mends: tuple[Mend, ...] = ()                # Immich cannot keep these, so they are saved as a new picture
     texts: tuple[Text, ...] = ()                # nor these. Drawn last, and always upright
     strokes: tuple[Stroke, ...] = ()            # nor these. Under the text, and turned with the picture
+    sheet: Sheet | None = None                  # nor this. Put around the picture as it is seen at last
 
     def turned(self, degrees: int) -> Edits:
         d = -degrees if self.mirrored else degrees
