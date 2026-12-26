@@ -934,4 +934,10 @@ WORDS: dict[str, str] = {
     "Utseende": "Look",
     "Fet skrift": "Bold",
     "Fjern teksten": "Remove the text",
+    "Mosaikk": "Mosaic",
+    "Retro": "Retro",
+    "Oljemaleri": "Oil painting",
+    "Lavere lar bildet skinne gjennom, som et vannmerke": "Lower lets the picture through, like a watermark",
+    "Mindre støy": "Less noise",
+    "Framhev": "Highlight",
 }

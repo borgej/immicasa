@@ -101,10 +101,10 @@ It searches what is open: the PC, or Immich. The first search on the PC takes a 
 - **Basic:** cropping with fixed shapes, rotating, mirroring, straightening, Enhance, Auto contrast, Auto colour and fill light. **Custom shape …** in the list of shapes takes your own width and height, and remembers the last eight.
 - **Light:** highlights, shadows, brightness, contrast, gamma and colour temperature.
 - **Retouch** (under Basic): click on spots and scratches to cover them with what is around them, or on red eyes to make them dark. The slider sets the size of the ring. Esc ends.
-- **Text** (under Basic): write in the field, and drag the text on the picture to where you want it. Choose font, size, colour, bold, and whether it has a shadow, an outline or a background. Click somewhere else in the picture to write another one, or on a text to change it. The text always stands upright, also when the picture is rotated or cropped afterwards. Esc ends.
+- **Text** (under Basic): write in the field, and drag the text on the picture to where you want it. Choose font, size, colour, bold, and whether it has a shadow, an outline or a background. Pull “Strength” down to get a see-through watermark. Click somewhere else in the picture to write another one, or on a text to change it. The text always stands upright, also when the picture is rotated or cropped afterwards. Esc ends.
 - **Neutral colour** (under Light) takes away a colour cast: click on something in the picture that should be grey or white.
 - **Before and after** side by side: the button beside the arrows in the bottom bar. The arrows show the picture as it was for as long as you hold them.
-- **Effects:** 36 effects with a strength, among them sepia, black & white, vignette, Lomo, HDR, pencil and frames. Tint, Colour filter, Sky, Neon and the frames have a colour you choose. For Focal colour and Focal zoom, click in the picture where the effect is to be. For the frames and Pixels, the strength is the size.
+- **Effects:** 41 effects with a strength, among them sepia, black & white, vignette, Lomo, HDR, pencil and frames. Tint, Colour filter, Sky, Neon and the frames have a colour you choose. For Focal colour, Focal zoom and Highlight, click in the picture where the effect is to be. For the frames, Pixels and Mosaic, the strength is the size.
 
 **Enhance** stretches the tones towards black and white, reduces colour casts and adjusts the midtones.
 

@@ -81,14 +81,33 @@ def lettered(image: QImage, texts: list[Laid]) -> QImage:
     p = QPainter(out)
     p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
     for one in texts:
-        p.save()
-        p.translate(one.middle)
-        p.scale(one.scale, one.scale)
-        _draw(p, one)
-        p.restore()
+        if one.text.strength < 100:             # as one thing: the shadow must not show through the letters
+            at = one.box.toAlignedRect().adjusted(-2, -2, 2, 2).intersected(out.rect())
+            if at.isEmpty():
+                continue
+            layer = QImage(at.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            layer.fill(Qt.GlobalColor.transparent)
+            q = QPainter(layer)
+            q.setRenderHints(p.renderHints())
+            q.translate(-at.topLeft())
+            _place(q, one)
+            q.end()
+            p.setOpacity(one.text.strength / 100)
+            p.drawImage(at.topLeft(), layer)
+            p.setOpacity(1)
+        else:
+            _place(p, one)
     p.end()
     out.setColorSpace(space)
     return out
+
+
+def _place(p: QPainter, one: Laid) -> None:
+    p.save()
+    p.translate(one.middle)
+    p.scale(one.scale, one.scale)
+    _draw(p, one)
+    p.restore()
 
 
 def _draw(p: QPainter, one: Laid) -> None:

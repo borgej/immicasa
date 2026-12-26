@@ -2324,6 +2324,7 @@ def test_people_in_immich_are_named_hidden_and_joined(win, monkeypatch):
         assert self.list.item(0).text() == "Carl"       # most pictures: the likely one
         self.accept()
     monkeypatch.setattr(W.JoinDialog, "exec", choose)
+    win.until(lambda: page.counts.get("c") == 9)        # they are asked for again after a change
     page.b_join.click()
     win.until(lambda: writes)
     assert writes.pop() == ("POST", "/people/c/merge", {"ids": ["a"]})

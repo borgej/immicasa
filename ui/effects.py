@@ -143,6 +143,9 @@ TOY = _curve(*[lambda x: x * x * (3 - 2 * x)] * 3)
 LIGHTER = _curve(*[lambda x: 1 - (1 - x) ** 2] * 3)
 CINEMA = _curve(lambda x: x ** 1.06 * 1.02, lambda x: x, lambda x: 0.04 + 0.92 * x)
 LINES = _curve(*[lambda x: x ** 1.8] * 3)
+DIM = _curve(*[lambda x: 0.38 * x] * 3)
+OLD = _curve(lambda x: 0.10 + 0.88 * x ** 0.9, lambda x: 0.07 + 0.84 * x, lambda x: 0.10 + 0.66 * x)
+OIL = (0.05, 0.022), (0.026, 0.012), (0.016, 0.0095)     # how long the strokes are and how far apart, as parts of the longest side
 PAPER = _curve(*[lambda x: 0.12 + 0.88 * x] * 3)
 
 
@@ -301,6 +304,65 @@ def _polaroid(image: QImage, much: float) -> QImage:
 
 
 # The first ones can also be drawn while a video plays (ui.screen.LIVE)
+def _calm(image: QImage) -> QImage:
+    """Even places are smoothed. What has edges is kept as it is."""
+    even = _blur(image, _seen(image, 0.0022))
+    edges = mapped(_grey(painted(even, _blur(even, _seen(image, 0.004)), Mode.CompositionMode_Difference)), _curve(*[lambda x: (x - 0.008) * 22] * 3))
+    sharp = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    sharp.setAlphaChannel(_blur(edges, _seen(image, 0.0015)).convertToFormat(QImage.Format.Format_Grayscale8))
+    return painted(even, sharp)
+
+
+def _retro(image: QImage) -> QImage:
+    return _vignette(_grain(mapped(painted(image, _grey(image), opacity=0.35), OLD)), 150)
+
+
+def _mosaic(image: QImage, much: float) -> QImage:
+    """Small tiles with a joint between them."""
+    side = max(4.0, (0.008 + 0.03 * much) * max(image.width(), image.height()))
+    across, down = max(1, round(image.width() / side)), max(1, round(image.height() / side))
+    small = image.scaled(across, down, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+    def paint(p, w, h):
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)       # each tile has one colour
+        p.drawImage(QRectF(0, 0, w, h), small)
+        for colour, shift in ((QColor(255, 255, 255, 60), side * 0.1), (QColor(20, 20, 20, 170), 0)):      # light on the edge, and the joint
+            p.setPen(QPen(colour, max(1.0, side * 0.1)))
+            for n in range(across + 1):
+                p.drawLine(QPointF(n * w / across + shift, 0), QPointF(n * w / across + shift, h))
+            for n in range(down + 1):
+                p.drawLine(QPointF(0, n * h / down + shift), QPointF(w, n * h / down + shift))
+    return _over(image, paint)
+
+
+def _oil(image: QImage) -> QImage:
+    """Strokes of a brush, first broad ones and then finer, each in the colour of the picture there."""
+    unit = max(image.width(), image.height())
+    wide, high = round(image.width() / unit, 2), round(image.height() / unit, 2)       # the same for the small picture and the full one
+
+    def paint(p, w, h):
+        pen = QPen()
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        ground = image.scaled(max(1, round(wide / OIL[0][1])), max(1, round(high / OIL[0][1])), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        p.drawImage(QRectF(0, 0, w, h), ground)         # under the strokes, where they leave a gap
+        for size, space in OIL:
+            if space * unit < 2:              # finer than can be seen in a small preview
+                continue
+            chance, long = random.Random(7), size * unit        # the same strokes every time, so that what is saved is what was seen
+            across, down = max(1, round(wide / space)), max(1, round(high / space))
+            colours = pixels(image.scaled(across, down, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            order = list(range(across * down))
+            chance.shuffle(order)
+            pen.setWidthF(long / 3)
+            for n in order:
+                x, y, lean = (n % across + chance.random()) * w / across, (n // across + chance.random()) * h / down, chance.uniform(0.34, 0.94)
+                dx, dy = lean * long / 3, (1 - lean * lean) ** 0.5 * long / 3
+                pen.setColor(QColor(colours[4 * n], colours[4 * n + 1], colours[4 * n + 2], 215))
+                p.setPen(pen)
+                p.drawLine(QPointF(x - dx, y - dy), QPointF(x + dx, y + dy))
+    return _over(image, paint)
+
+
 EFFECTS = {
     "sharpen": (tr("Skarpere"), lambda i: _more(i, _blur(i, 0.0012))),
     "sepia": (tr("Sepia"), lambda i: mapped(_grey(i), SEPIA)),
@@ -331,6 +393,11 @@ EFFECTS = {
     "orton": (tr("Orton"), _orton),
     "cinema": (tr("Cinemascope"), _cinemascope),
     "pixels": (tr("Piksler"), _squares),
+    "calm": (tr("Mindre støy"), _calm),
+    "point": (tr("Framhev"), lambda i, spot: _around(i, mapped(i, DIM), spot, 0.16, 0.3)),
+    "mosaic": (tr("Mosaikk"), _mosaic),
+    "retro": (tr("Retro"), _retro),
+    "oil": (tr("Oljemaleri"), _oil),
     "pencil": (tr("Blyant"), _pencil),
     "neon": (tr("Neon"), _neon),
     "comic": (tr("Tegneserie"), _comic),
@@ -342,8 +409,8 @@ EFFECTS = {
 # Those that have a colour, and the one they start with
 TINTED = {"tint": "#3b7dc4", "filtered": "#c0392b", "graduated": "#3b7dc4", "neon": "#4f9a5b", "border": "#ffffff", "shadow": "#ffffff",
           "museum": "#ffffff"}
-SPOTTED = {"focal_bw", "zoom"}                  # the user points at what they are about
-SIZED = {"pixels", "border", "shadow", "museum", "polaroid"}        # the strength is how large, and not how much shows through
+SPOTTED = {"focal_bw", "zoom", "point"}                  # the user points at what they are about
+SIZED = {"pixels", "mosaic", "border", "shadow", "museum", "polaroid"}        # the strength is how large, and not how much shows through
 
 
 FRAMED = "border", "shadow", "museum", "polaroid"

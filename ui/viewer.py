@@ -18,7 +18,7 @@ from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
 from core.edits import FULL, Edits, Mend, Text, original_size
 from core.library import Asset
@@ -1922,6 +1922,11 @@ class Viewer(QWidget):
         self.text_size.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.text_size.setAccessibleName(tr("Størrelse"))
         self.text_size.valueChanged.connect(lambda v: self._write(size=v / 1000))
+        self.text_strength = Slider(Qt.Orientation.Horizontal, minimum=TEXT_FAINT, maximum=100, value=100)
+        self.text_strength.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.text_strength.setAccessibleName(tr("Styrke"))
+        self.text_strength.setToolTip(tr("Lavere lar bildet skinne gjennom, som et vannmerke"))
+        self.text_strength.valueChanged.connect(lambda v: self._write(strength=v))
         colours = QHBoxLayout()
         colours.setContentsMargins(0, 0, 0, 0)
         colours.setSpacing(2)
@@ -1934,7 +1939,7 @@ class Viewer(QWidget):
         self.b_text_gone = Button("trash", "", tr("Fjern teksten"), self._drop_text)
         for w in (self.text_font, self.text_style, self.text_bold):
             w.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # after a click one goes on writing
-        for part in (hint, self.words, self.text_font, self.text_style, QLabel(tr("Størrelse")), self.text_size):
+        for part in (hint, self.words, self.text_font, self.text_style, QLabel(tr("Størrelse")), self.text_size, QLabel(tr("Styrke")), self.text_strength):
             lay.addWidget(part)
         lay.addLayout(colours)
         last = QHBoxLayout()
@@ -1949,7 +1954,7 @@ class Viewer(QWidget):
         if not 0 <= self._text_at < len(texts):
             self._text_at = -1
         self._pen = texts[self._text_at] if self._text_at >= 0 else replace(self._pen, words="")
-        parts = self.words, self.text_font, self.text_style, self.text_size, self.text_bold
+        parts = self.words, self.text_font, self.text_style, self.text_size, self.text_strength, self.text_bold
         for w in parts:
             w.blockSignals(True)
         if self.words.toPlainText() != self._pen.words:
@@ -1958,6 +1963,7 @@ class Viewer(QWidget):
         self.text_font.setCurrentText(self._pen.font)
         self.text_style.setCurrentIndex(list(self.text_styles).index(self._pen.style))
         self.text_size.setValue(round(self._pen.size * 1000))
+        self.text_strength.setValue(self._pen.strength)
         self.text_bold.setChecked(self._pen.bold)
         for w in parts:
             w.blockSignals(False)

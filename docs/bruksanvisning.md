@@ -101,10 +101,10 @@ Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en
 - **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Autokontrast, Autofarge og fyll-lys. **Eget format …** i listen over formater tar din egen bredde og høyde, og husker de åtte siste.
 - **Lys:** høylys, skygger, lysstyrke, kontrast, gamma og fargetemperatur.
 - **Retusjer** (under Enkelt): klikk på flekker og riper for å dekke dem med det som er rundt, eller på røde øyne for å gjøre dem mørke. Glidebryteren bestemmer størrelsen på ringen. Esc avslutter.
-- **Tekst** (under Enkelt): skriv i feltet, og dra teksten på bildet dit den skal være. Velg skrift, størrelse, farge, fet skrift, og om den skal ha skygge, omriss eller bakgrunn. Klikk et annet sted i bildet for å skrive en til, eller på en tekst for å endre den. Teksten står alltid rett vei, også når bildet roteres eller beskjæres etterpå. Esc avslutter.
+- **Tekst** (under Enkelt): skriv i feltet, og dra teksten på bildet dit den skal være. Velg skrift, størrelse, farge, fet skrift, og om den skal ha skygge, omriss eller bakgrunn. Dra ned «Styrke» for å få et gjennomsiktig vannmerke. Klikk et annet sted i bildet for å skrive en til, eller på en tekst for å endre den. Teksten står alltid rett vei, også når bildet roteres eller beskjæres etterpå. Esc avslutter.
 - **Nøytral farge** (under Lys) tar bort fargestikk: klikk på noe i bildet som skal være grått eller hvitt.
 - **Før og etter** ved siden av hverandre: knappen ved siden av pilene i bunnlinjen. Pilene viser bildet slik det var så lenge du holder dem inne.
-- **Effekter:** 36 effekter med styrke, blant annet sepia, svart-hvitt, vignett, Lomo, HDR, blyant og rammer. Fargetone, Fargefilter, Himmel, Neon og rammene har en farge du velger. For Fargepunkt og Fokuszoom klikker du i bildet der effekten skal være. For rammene og Piksler er styrken størrelsen.
+- **Effekter:** 41 effekter med styrke, blant annet sepia, svart-hvitt, vignett, Lomo, HDR, blyant og rammer. Fargetone, Fargefilter, Himmel, Neon og rammene har en farge du velger. For Fargepunkt, Fokuszoom og Framhev klikker du i bildet der effekten skal være. For rammene, Piksler og Mosaikk er styrken størrelsen.
 
 **Forbedre** strekker tonene mot svart og hvitt, demper fargestikk og justerer mellomtonene.
 

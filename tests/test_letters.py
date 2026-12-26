@@ -92,3 +92,8 @@ def test_a_text_is_not_cropped_away():
     e = Edits(texts=(text(y=.95),)).with_shown_crop((0, 0, 1, .5))
     one = letters.laid(e, (600, 200), 0, (600, 200))[0]
     assert 0 <= one.box.top() and one.box.bottom() <= 200.01 and one.middle.x() == pytest.approx(300)
+
+
+def test_a_watermark_is_as_faint_all_over():
+    whole, faint = (render.finished(picture(300, 200, "#000000"), Edits(texts=(text(style="outline", size=.4, bold=True, words="I", strength=s),)), Tone()) for s in (100, 40))
+    assert QColor(whole.pixel(150, 100)).red() == 255 and QColor(faint.pixel(150, 100)).red() == pytest.approx(102, abs=3)

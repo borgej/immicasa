@@ -139,6 +139,7 @@ MEND_AWAY, MEND_WAYS = (2.2, 3.5), 12   # where to look for what can cover a spo
 MEND_LEAST, MEND_MOST, MEND_SIZE = 4, 80, 20     # thousandths of the longest side
 TEXT_FONTS = ("Segoe UI", "Arial", "Georgia", "Times New Roman", "Impact", "Comic Sans MS", "Segoe Print", "Segoe Script", "Courier New")
 TEXT_LEAST, TEXT_MOST, TEXT_SIZE = 12, 250, 60  # thousandths of the longest side
+TEXT_FAINT = 10                 # percent, the least of it that can be seen
 TEXT_PLACE = (0.5, 0.85)        # where a new text begins, in the picture as it is seen
 TEXT_ROOM = 0.92                # of the width of the picture, before a line is broken
 TEXT_AIR, TEXT_LINE, TEXT_BOX = 0.35, 0.09, 0.6     # around the words and the width of the outline, in heights of the letters; how dark the background is

@@ -35,6 +35,7 @@ class Text:
     colour: str = "#ffffff"
     style: str = "shadow"                       # "plain", "shadow", "outline" or "box"
     bold: bool = False
+    strength: int = 100                         # less than 100 lets the picture through, as in a watermark
 
 
 @dataclass(frozen=True)
