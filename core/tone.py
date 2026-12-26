@@ -7,6 +7,7 @@ saved, so what is seen is what is stored.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 
@@ -63,6 +64,33 @@ class Tone:
     def with_auto(self, kind: str, rgbx: bytes) -> Tone:
         """Those that look at each colour by itself take away the cast too, so it is not done twice."""
         return replace(self, auto=kind, levels=find_levels(kind, rgbx) if kind else None, grey=None if kind in ("lucky", "colour") else self.grey)
+
+
+SLIDERS = ("brightness", "contrast", "gamma", "fill", "highlights", "shadows", "warmth")
+
+
+def as_setup(t: Tone) -> dict:
+    """What can be used on other pictures too, for the settings. Not what belongs to this one: how it is levelled, and its grey."""
+    kept = {k: getattr(t, k) for k in (*SLIDERS, "look", "strength", "tint", "auto")}
+    return {k: v for k, v in kept.items() if v != getattr(Tone(), k)}
+
+
+def from_setup(given: object, looks) -> Tone | None:
+    """None: not a set-up. The file may have been changed by hand, or come from a newer version."""
+    if not isinstance(given, dict):
+        return None
+    found = {}
+    for k in (*SLIDERS, "strength"):
+        v = given.get(k)
+        if isinstance(v, int) and not isinstance(v, bool):
+            found[k] = min(100, max(0 if k in ("fill", "highlights", "shadows", "strength") else -100, v))
+    if given.get("look") in tuple(looks):
+        found["look"] = given["look"]
+    if isinstance(tint := given.get("tint"), str) and re.fullmatch("#[0-9a-fA-F]{6}", tint):
+        found["tint"] = tint
+    if given.get("auto") in ("lucky", "contrast", "colour"):
+        found["auto"] = given["auto"]
+    return Tone(**found) if Tone(**found) != Tone() else None
 
 
 def apply(rgbx: bytes, tables: tuple[bytes, bytes, bytes]) -> bytes:

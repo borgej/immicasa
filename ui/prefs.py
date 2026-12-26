@@ -5,8 +5,8 @@ from __future__ import annotations
 from PySide6.QtCore import QKeyCombination, Qt
 from PySide6.QtGui import QImage, QKeySequence
 
-from core import config
-from ui.effects import mapped
+from core import config, tone
+from ui.effects import EFFECTS, mapped
 
 AREA_BUTTONS = {"middle": Qt.MouseButton.MiddleButton, "right": Qt.MouseButton.RightButton, "off": None}
 
@@ -20,6 +20,7 @@ autoplay, loop, second_screen = True, False, False
 keep_zoom = False                               # also when going to the next picture
 fit = "whole"                                   # how large a picture is when it is opened; see FITS
 shapes: list[tuple[float, float]] = []          # own ones for cropping: width and height, the newest first
+setups: dict[str, tone.Tone] = {}               # saved light and effect, by name
 _tables: tuple[bytes, bytes, bytes] | None = None
 
 
@@ -34,6 +35,16 @@ def use(conf: dict) -> None:
     given = conf["shapes"] if isinstance(conf["shapes"], list) else []
     shapes = [(float(s[0]), float(s[1])) for s in given if isinstance(s, (list, tuple)) and len(s) == 2
               and all(isinstance(x, (int, float)) and 0 < x < 10_000 for x in s)][:config.SHAPES_KEPT]
+    use_setups(conf["setups"])
+
+
+def use_setups(given: object) -> None:
+    global setups
+    setups = {}
+    for one in given if isinstance(given, list) else []:
+        name, made = (one.get("name"), tone.from_setup(one, EFFECTS)) if isinstance(one, dict) else ("", None)
+        if made and isinstance(name, str) and name.strip() and len(setups) < config.SETUPS_KEPT:
+            setups[name.strip()[:config.SETUP_NAME]] = made
 
 
 def set_gamma(value: float) -> None:

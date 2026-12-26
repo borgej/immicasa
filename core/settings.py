@@ -12,7 +12,7 @@ from core.config import CELL_DEFAULT, SAVE_TRIES
 DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "autoplay": True, "loop": False, "second_screen": False,
             "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "window": "",
-            "shapes": []}
+            "shapes": [], "setups": []}
 
 
 def data_dir() -> Path:
@@ -54,6 +54,12 @@ def load() -> dict:
     values = {k: stored[k] if k in stored and fits(stored[k], v) else v for k, v in DEFAULTS.items()}
     _known[str(data_dir())] = dict(values)
     return values
+
+
+def stored_list(key: str) -> list:
+    """As it is in the file now: another window may have added to it since this one started."""
+    value = _stored().get(key)
+    return value if isinstance(value, list) else []
 
 
 def save(values: dict) -> bool:

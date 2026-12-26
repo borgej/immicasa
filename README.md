@@ -13,7 +13,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
 - **Video in another light.** Turn, zoom, and change light, colour and effects while a video plays. The file is not changed.
 - **Find the same picture.** Right-click a picture to see exact copies, other versions of it and those very much like it.
-- **Edit.** Crop, straighten, take away spots and red eyes, write text, light, colour and 41 effects, with before and after side by side, for one picture or many at once.
+- **Edit.** Crop, straighten, take away spots and red eyes, write text, draw, light, colour and 41 effects, with before and after side by side, for one picture or many at once.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.

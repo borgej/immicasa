@@ -557,6 +557,7 @@ class Window(QMainWindow):
         self._save_soon.timeout.connect(lambda: settings.save(self.conf))
         self.viewer.volume.changed.connect(self._volume_changed)
         self.viewer.shapes_changed.connect(self._shapes_changed)
+        self.viewer.setup_changed.connect(self._setup_changed)
         self.viewer.star_wanted.connect(lambda a: self.star([a]))
         self.viewer.labels_wanted.connect(lambda a: self.label([a]))
         self.viewer.trash_wanted.connect(lambda a: self.trash([a]))
@@ -1182,6 +1183,13 @@ class Window(QMainWindow):
     def _shapes_changed(self, shapes: list) -> None:
         self.conf["shapes"] = [list(s) for s in shapes]
         self._save_soon.start()
+
+    def _setup_changed(self, name: str, made: dict | None) -> None:
+        """Only this one: the others may be from another window, or from a newer version of the app."""
+        others = [s for s in settings.stored_list("setups") if not (isinstance(s, dict) and s.get("name") == name)]
+        self.conf["setups"] = ([{"name": name} | made] if made else []) + others
+        settings.save(self.conf)
+        prefs.use_setups(self.conf["setups"])
 
     def _volume_changed(self, level: int, muted: bool) -> None:
         self.conf["volume"], self.conf["muted"] = level, muted

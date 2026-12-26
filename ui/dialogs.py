@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayou
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
-from core.config import FACE, LABELS_SHOWN
+from core.config import FACE, LABELS_SHOWN, SETUP_NAME, SETUPS_KEPT
 from core.labels import rank, settle
 from core.library import pictures
 from core.people import key, tidy
@@ -391,6 +391,52 @@ class ShapeDialog(Dialog):
     @property
     def shape(self) -> tuple[float, float]:
         return round(self.wide.value(), 1), round(self.high.value(), 1)
+
+
+class SetupDialog(Dialog):
+    """A name for the light and effect of this picture. The answer is in `name`."""
+
+    def __init__(self, parent, taken):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Lagre oppsett"))
+        self._taken = {name.casefold(): name for name in taken}
+        title = QLabel(tr("Lagre oppsett"))
+        title.setProperty("title", True)
+        note = QLabel(tr("Lys, farge og effekt lagres under et navn, så du kan bruke dem på andre bilder."), wordWrap=True)
+        self.words = QLineEdit(placeholderText=tr("Navn på oppsettet"), maxLength=SETUP_NAME)
+        self.words.setAccessibleName(tr("Navn på oppsettet"))
+        self.same = QLabel(" ", wordWrap=True)
+        for w in (note, self.same):
+            w.setProperty("muted", True)
+            w.setFixedWidth(320)
+        self.ok, cancel = QPushButton(tr("&Lagre"), default=True), QPushButton(tr("&Avbryt"))
+        self.ok.setProperty("kind", "primary")
+        self.ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        self.words.textChanged.connect(self._typed)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(self.ok)
+        buttons.addWidget(cancel)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(12)
+        for w in (title, note, self.words, self.same):
+            lay.addWidget(w)
+        lay.addLayout(buttons)
+        self._typed()
+        self.words.setFocus()
+
+    def _typed(self) -> None:
+        name = self.words.text().strip().casefold()
+        there, full = name in self._taken, len(self._taken) >= SETUPS_KEPT
+        self.ok.setEnabled(bool(name) and (there or not full))
+        self.same.setText(tr("Det finnes fra før, og blir erstattet.") if there else tr("Det er ikke plass til flere. Slett et oppsett først.") if full else " ")
+
+    @property
+    def name(self) -> str:
+        name = self.words.text().strip()
+        return self._taken.get(name.casefold(), name)
 
 
 class LabelDialog(Dialog):

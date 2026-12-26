@@ -39,12 +39,22 @@ class Text:
 
 
 @dataclass(frozen=True)
+class Stroke:
+    """Drawn on the picture. The points are places on the original one, and the width is a part of its longest side."""
+    kind: str                                   # "pen", "marker", "line", "arrow", "box" or "ring"
+    points: tuple[tuple[float, float], ...]     # the way of the pen, both ends of a line, or the four corners of a shape
+    width: float
+    colour: str
+
+
+@dataclass(frozen=True)
 class Edits:
     crop: Rect = FULL                           # of the original picture
     angle: int = 0
     mirrored: bool = False
     mends: tuple[Mend, ...] = ()                # Immich cannot keep these, so they are saved as a new picture
     texts: tuple[Text, ...] = ()                # nor these. Drawn last, and always upright
+    strokes: tuple[Stroke, ...] = ()            # nor these. Under the text, and turned with the picture
 
     def turned(self, degrees: int) -> Edits:
         d = -degrees if self.mirrored else degrees

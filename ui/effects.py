@@ -303,7 +303,6 @@ def _polaroid(image: QImage, much: float) -> QImage:
                    lambda p, room, unit: p.fillRect(room.adjusted(-0.002 * unit, -0.002 * unit, 0, 0), QColor(0, 0, 0, 60)))
 
 
-# The first ones can also be drawn while a video plays (ui.screen.LIVE)
 def _calm(image: QImage) -> QImage:
     """Even places are smoothed. What has edges is kept as it is."""
     even = _blur(image, _seen(image, 0.0022))
@@ -363,6 +362,7 @@ def _oil(image: QImage) -> QImage:
     return _over(image, paint)
 
 
+# The first ones can also be drawn while a video plays (ui.screen.LIVE)
 EFFECTS = {
     "sharpen": (tr("Skarpere"), lambda i: _more(i, _blur(i, 0.0012))),
     "sepia": (tr("Sepia"), lambda i: mapped(_grey(i), SEPIA)),

@@ -219,6 +219,8 @@ def open_viewer(w, pos):
     w.box.go_to(pos)
     w._open_viewer()
     w.until(lambda: w.viewer.info)
+    end = time.time() + 5                       # some of them have no picture to wait for
+    w.until(lambda: w.viewer._base is not None or w.viewer.showing_video or time.time() > end)
     return w.viewer
 
 
@@ -2333,3 +2335,80 @@ def test_people_in_immich_are_named_hidden_and_joined(win, monkeypatch):
     win._join_persons(["a", "c"])
     wait(50)
     assert writes == []
+
+
+def test_a_setup_is_saved_used_on_another_picture_and_deleted(win, monkeypatch):
+    from core.tone import Tone, from_setup
+    from ui import prefs
+    monkeypatch.setattr(prefs, "setups", {})
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._show_setups()
+    menu = QApplication.activePopupWidget()
+    assert [a.isEnabled() for a in menu.actions()] == [False]           # nothing to save yet
+    menu.close()
+    v._slid("warmth", 30)
+    v._look("sepia")
+    v._slid("strength", 60)
+    v._slid("straighten", 10)
+    v._auto("contrast")
+    monkeypatch.setattr("ui.viewer.SetupDialog.exec", lambda self: self.words.setText(" Gammelt & godt ") or 1)
+    v._keep_setup()
+    kept = [{"name": "Gammelt & godt", "warmth": 30, "look": "sepia", "strength": 60, "auto": "contrast"}]
+    assert win.conf["setups"] == kept
+    v._original()
+    v._show_setups()
+    menu = QApplication.activePopupWidget()
+    assert menu.actions()[0].text() == "Gammelt && godt"
+    menu.actions()[0].trigger()
+    menu.close()
+    assert (v.tone.look, v.tone.strength, v.tone.warmth, v.tone.straighten, v.tone.auto) == ("sepia", 60, 30, 0, "contrast") and v.tone.levels
+    v._undo_one()
+    assert v.tone == Tone()
+    from core import settings
+    theirs = {"name": "Fra et annet vindu", "look": "something newer"}
+    settings.save({"setups": [*kept, theirs]})
+    v.setup_changed.emit("Gammelt & godt", None)
+    assert win.conf["setups"] == settings.stored_list("setups") == [theirs] and prefs.setups == {}
+    odd = [None, 3, {"name": "x"}, {"name": 5, "warmth": 3}, {"name": "ok", "warmth": 999, "look": "gone", "tint": "red", "auto": 4, "fill": -5, "gamma": "1"}]
+    prefs.use(win.conf | {"setups": odd})
+    assert prefs.setups == {"ok": Tone(warmth=100)} and from_setup({"name": "x", "look": "sepia"}, []) is None
+
+
+def test_drawing_with_the_mouse_is_undone_one_at_a_time(win):
+    from PySide6.QtGui import QMouseEvent
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v.menders["draw"].click()
+    c, left = v.canvas, Qt.MouseButton.LeftButton
+    t = c.target()
+
+    def drag(*parts):
+        kinds = [QEvent.Type.MouseButtonPress] + [QEvent.Type.MouseMove] * (len(parts) - 1) + [QEvent.Type.MouseButtonRelease]
+        for kind, (x, y) in zip(kinds, parts + parts[-1:]):
+            at = QPointF(t.x() + x * t.width(), t.y() + y * t.height())
+            held = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else left
+            QApplication.sendEvent(c, QMouseEvent(kind, at, c.mapToGlobal(at), left, held, Qt.KeyboardModifier.NoModifier))
+    assert v.draw_box.isVisibleTo(v) and c.drawing
+    drag((.2, .2), (.3, .3), (.5, .3))
+    assert [s.kind for s in v.edits.strokes] == ["pen"] and len(v.edits.strokes[0].points) == 3
+    assert v.edits.strokes[0].points[2] == pytest.approx((.5, .3), abs=.01)
+    v._draw_with(kind="arrow", colour="#3b7dc4")
+    drag((.5, .5), (.501, .5))                                                      # a click with a shaky hand
+    assert len(v.edits.strokes) == 1
+    drag((.5, .5), (.7, .7), (.8, .5))
+    assert len(v.edits.strokes) == 2 and v.edits.strokes[1].points[1] == pytest.approx((.8, .5), abs=.01) and v.b_copy.isVisibleTo(v)
+    win.until(lambda: not v._redraw.isActive())
+    v._undo_one()
+    assert len(v.edits.strokes) == 1
+    c.drew.emit(QPointF(.9, .9), False)                                              # the button is still down
+    assert len(v.edits.strokes) == 1
+    steps = len(v._undo)
+    drag((.5, .5), (.7, .7), (.5, .501))                                             # never mind
+    assert len(v.edits.strokes) == 1 and len(v._undo) == steps
+    v._undo_one()
+    assert v.edits.strokes == () and not v._undo
+    v._redo_one()
+    v._mend("")
+    drag((.2, .2), (.6, .6))
+    assert len(v.edits.strokes) == 1 and not c.drawing

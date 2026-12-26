@@ -18,6 +18,7 @@ from core import alike, config, exif, tone
 from core.api import ImmichError
 from core.edits import FULL, Edits, original_size
 from core.problems import explain
+from ui.drawing import drawn
 from ui.effects import FRAMED, mapped, pixel_format, pixels, with_effect
 from ui.letters import laid, lettered
 from ui.mend import mended
@@ -153,12 +154,13 @@ def toned(image: QImage, t: tone.Tone, straighten: bool = True) -> QImage:
 
 
 def finished(image: QImage, e: Edits, t: tone.Tone) -> QImage:
-    """The light, and then the text. A frame goes around both. image: cropped and turned."""
-    if not e.texts:
+    """The light, and then what is drawn and written. A frame goes around both. image: cropped and turned."""
+    if not (e.texts or e.strokes):
         return toned(image, t)
     framed = t.look in FRAMED
     out = toned(image, replace(t, look="") if framed else t)
-    out = lettered(out, laid(e, (image.width(), image.height()), t.straighten / 100 * config.STRAIGHTEN, (out.width(), out.height())))
+    size, degrees = (image.width(), image.height()), t.straighten / 100 * config.STRAIGHTEN
+    out = lettered(drawn(out, e, size, degrees), laid(e, size, degrees, (out.width(), out.height())))
     return toned(out, tone.Tone(look=t.look, strength=t.strength, tint=t.tint)) if framed else out
 
 
