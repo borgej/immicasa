@@ -27,6 +27,8 @@ class Tone:
     straighten: int = 0                         # drawn by ui.render, like `look`
     look: str = ""                              # one of ui.effects.EFFECTS
     strength: int = 100                         # of the look
+    tint: str = ""                              # its colour, as "#rrggbb", when it is not the usual one
+    spot: tuple[float, float] = (0.5, 0.5)      # what it is about, as parts of the picture
     auto: str = ""                              # "", "lucky", "contrast" or "colour"; `levels` is what it found
     levels: tuple[Level, Level, Level] | None = None
 

@@ -11,14 +11,14 @@ from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
 from core.edits import Edits, original_size
 from core.library import Asset
@@ -32,9 +32,9 @@ from ui.glass import EDGE, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
 from ui.dialogs import PersonDialog, ask
-from ui.effects import EFFECTS, with_effect
+from ui.effects import EFFECTS, SPOTTED, TINTED, with_effect
 from ui.glide import Glide
-from ui.screen import Screen
+from ui.screen import LIVE, Screen
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
@@ -109,6 +109,7 @@ class Canvas(QWidget):
     cropped = Signal()
     zoomed = Signal()
     full_wanted = Signal()
+    pointed = Signal(QPointF)                   # a click where the effect is to be, in fractions
     marked = Signal(QRectF)                     # a frame drawn around a face, in fractions
     coloured = Signal()                         # what the glass around it shows has changed
 
@@ -122,6 +123,7 @@ class Canvas(QWidget):
         self.offset = QPointF()
         self.crop: QRectF | None = None         # fractions, while the crop tool is on
         self.shape: float | None = None         # width / height the crop frame must keep
+        self.pointing = False                   # a click says where the effect is
         self.marking = False                    # drawing a frame around a face
         self.mark: QRectF | None = None
         self.focus_box: QRectF | None = None    # the face pointed at in the panel
@@ -369,7 +371,7 @@ class Canvas(QWidget):
             return
         if self._drag is None:
             grip = self._grip(e.position()) if self.crop is not None and self.image is not None else None
-            shape = S.ArrowCursor
+            shape = S.CrossCursor if self.pointing and self.image is not None and self.target().contains(e.position()) else S.ArrowCursor
             if grip is not None:
                 shape = (S.SizeAllCursor if grip == (0, 0) else S.SizeVerCursor if not grip[0] else
                          S.SizeHorCursor if not grip[1] else
@@ -411,7 +413,10 @@ class Canvas(QWidget):
                 area, self._area = self._area.normalized(), None
                 self.zoom_to(area) if max(area.width(), area.height()) >= AREA_LEAST else self.zoom(0)
             return
-        self._drag = None
+        held, self._drag = self._drag, None
+        if self.pointing and isinstance(held, tuple) and self.crop is None and self.target().contains(e.position()) and (
+                (e.position() - held[0]).manhattanLength() < QApplication.startDragDistance()):
+            self.pointed.emit(self._fraction(e.position()))
         if self.marking and self.mark is not None:
             if min(self.mark.width(), self.mark.height()) >= FACE_LEAST:
                 self.marked.emit(self.mark)
@@ -453,6 +458,36 @@ class Canvas(QWidget):
 def trash_tip(in_trash: bool, local: bool = False) -> str:
     return (tr("Flytt tilbake til biblioteket (Delete)") if in_trash else
             tr("Flytt til papirkurven i Windows (Delete)" if local else "Flytt til papirkurven i Immich (Delete)"))
+
+
+TINTS = (("#ffffff", tr("Hvit")), ("#1c1c1c", tr("Svart")), ("#c0392b", tr("Rød")), ("#e08a2e", tr("Oransje")), ("#e5c14a", tr("Gul")),
+         ("#4f9a5b", tr("Grønn")), ("#3b7dc4", tr("Blå")), ("#8256b0", tr("Lilla")))
+
+
+class Swatch(QAbstractButton):
+    """A colour for the effect."""
+
+    def __init__(self, colour: str, name: str, slot):
+        super().__init__()
+        self.colour = QColor(colour)
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.setCheckable(True)
+        self.setFixedSize(26, 26)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.clicked.connect(lambda: slot())
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        here = self.isChecked() or self.hasFocus()
+        if here or self.underMouse():
+            p.setPen(QPen(t.accent if here else t.muted, 2))
+            p.drawEllipse(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5))
+        p.setPen(QPen(t.muted, 1))
+        p.setBrush(self.colour)
+        p.drawEllipse(QRectF(self.rect()).adjusted(5, 5, -5, -5))
 
 
 class EffectTile(QAbstractButton):
@@ -652,6 +687,19 @@ class Viewer(QWidget):
         self.strength_box = QWidget()
         sb = QVBoxLayout(self.strength_box)
         sb.setContentsMargins(0, 0, 0, 0)
+        self.tint_box = QWidget()
+        tb = QHBoxLayout(self.tint_box)
+        tb.setContentsMargins(8, 4, 8, 4)
+        tb.setSpacing(2)
+        self.tints = {colour: Swatch(colour, name, lambda c=colour: self._tinted(c)) for colour, name in TINTS}
+        for swatch in self.tints.values():
+            tb.addWidget(swatch)
+        tb.addStretch()
+        sb.addWidget(self.tint_box)
+        self.spot_hint = QLabel(tr("Klikk i bildet der effekten skal være."), wordWrap=True)
+        self.spot_hint.setProperty("muted", True)
+        self.spot_hint.setContentsMargins(12, 4, 12, 4)
+        sb.addWidget(self.spot_hint)
         sb.addLayout(slider("strength", tr("Styrke"), 0))
         self._tiles_due = QTimer(self, singleShot=True, interval=TILES_MS)
         self._tiles_due.timeout.connect(self._draw_tiles)
@@ -737,7 +785,7 @@ class Viewer(QWidget):
         crop_row, straight_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
                           pair(tr("Speil"), self.b_fliph, self.b_flipv), straight_row, 8, *map(left, self.autos.values()), 8, fill),
-                     page(4, *(x for light in lights for x in (light, 4))), page(4, effects, 4, self.strength_box)]
+                     page(4, *(x for light in lights for x in (light, 4))), page(4, effects)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
         tab_row.setSpacing(2)
@@ -747,7 +795,19 @@ class Viewer(QWidget):
             b.setCheckable(True)
             self.tab_buttons.append(b)
             tab_row.addWidget(b, 1)
-        self.side = panel(tab_row, 6, *self.tabs, 10, self.undo_bar, self.b_save, self.b_copy, self.b_back, self.hint)
+        self.tool_area = panel(*self.tabs)
+        self.tool_area.setMinimumHeight(TOOLS_ROOM)
+        self.side = QWidget()                   # the tabs and what to do with the result stay put; what is between them scrolls
+        self.side.setFixedWidth(SIDE)
+        column = QVBoxLayout(self.side)
+        column.setContentsMargins(0, 10, 0, 12)
+        column.setSpacing(0)
+        tab_row.setContentsMargins(12, 0, 12, 0)
+        column.addLayout(tab_row)
+        column.addWidget(self.tool_area, 1)
+        foot = page(self.strength_box, self.undo_bar, self.b_save, self.b_copy, self.b_back, self.hint)
+        foot.layout().setContentsMargins(12, 6, 12, 0)
+        column.addWidget(foot)
         self._open_tab(0)
         self.people_title, self.about_title = heading(tr("Personer")), heading(tr("Om bildet"))
         self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
@@ -758,6 +818,7 @@ class Viewer(QWidget):
         self.canvas = Canvas()
         self.canvas.stepped.connect(self.step)
         self.canvas.marked.connect(self._marked)
+        self.canvas.pointed.connect(self._pointed)
         self.canvas.zoomed.connect(self._want_detail)
         self.canvas.full_wanted.connect(self.toggle_full)
         self.ahead, self._way = Ahead(self.tasks, self), 1
@@ -1492,6 +1553,7 @@ class Viewer(QWidget):
         for i, (b, w) in enumerate(zip(self.tab_buttons, self.tabs)):
             b.setChecked(i == n)
             w.setVisible(i == n)
+        self.strength_box.setVisible(bool(self.tone.look) and n == 2)
         self._tiles_due.start()
 
     def _picture(self) -> QImage | None:
@@ -1505,6 +1567,8 @@ class Viewer(QWidget):
         small = base.scaled(160, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         small = render.toned(small, replace(self.tone, look="", straighten=0))
         for kind, tile in self.looks.items():
+            if tile.isHidden():
+                continue
             tile.preview = QPixmap.fromImage(prefs.shown(with_effect(small, kind, 100)))
             tile.update()
 
@@ -1539,6 +1603,11 @@ class Viewer(QWidget):
             b.setChecked(tone.auto == kind)
         for kind, b in self.looks.items():
             b.setChecked(tone.look == kind)
+        self.tint_box.setVisible(tone.look in TINTED)
+        for colour, b in self.tints.items():
+            b.setChecked(colour == (tone.tint or TINTED.get(tone.look)))
+        self.spot_hint.setVisible(tone.look in SPOTTED)
+        self.canvas.pointing = tone.look in SPOTTED
         self._redraw.start()
 
     def _change_tone(self, tone: Tone, slider: str = "") -> None:
@@ -1556,7 +1625,14 @@ class Viewer(QWidget):
             self._change_tone(self.tone.with_auto(kind, render.small_pixels(base)))
 
     def _look(self, kind: str) -> None:
-        self._change_tone(replace(self.tone, look="" if self.tone.look == kind else kind, strength=100))
+        self._change_tone(replace(self.tone, look="" if self.tone.look == kind else kind, strength=100, tint="", spot=Tone().spot))
+
+    def _tinted(self, colour: str) -> None:
+        self._change_tone(replace(self.tone, tint="" if colour == TINTED[self.tone.look] else colour))
+
+    def _pointed(self, at: QPointF) -> None:
+        if self.editing and self.tone.look in SPOTTED and not self.storing:
+            self._change_tone(replace(self.tone, spot=(at.x(), at.y())))
 
     def _carry(self) -> None:
         """Light, colour and effect, but not what belongs to this picture alone."""
@@ -1785,7 +1861,9 @@ class Viewer(QWidget):
         self.b_back.setVisible(not (video or lit or dirty or cropping) and bool(self.info and self.info.get("kept")))
         self.b_back.setEnabled(self.writable and not self.storing)
         self.b_copy.setEnabled(self.writable and known and not self.in_trash and not self.storing)
-        self.strength_box.setVisible(bool(self.tone.look))
+        self.strength_box.setVisible(bool(self.tone.look) and self.tab_buttons[2].isChecked())
+        for kind, tile in self.looks.items():
+            tile.setVisible(not video or kind in LIVE)
         self.b_before.setEnabled((ready or live) and not cropping and (lit or dirty))
         for w in (*self.autos.values(), *self.looks.values(), *self.sliders.values()):
             w.setEnabled((ready or live) and not cropping)

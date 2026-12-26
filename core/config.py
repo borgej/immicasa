@@ -125,6 +125,7 @@ CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
 CHOSEN_LEAST, CHOSEN_MOST, CHOSEN_FEW = 110, 420, 200      # pixels; more pictures than this are asked for in pages
 GLASS_REST_MS = 120             # the glass around a picture takes its colours when the sliders have rested this long
 TOOLS_LEAST, FACTS_LEAST = 200, 160     # heights
+TOOLS_ROOM = 90                 # for the tools themselves, between the tabs and the buttons
 BOTH_ROOM = 1100                # width of the window for the tools on the left and the facts on the right. Below it the facts give way
 FILM_MOST = 13                  # pictures in the strip above the open one
 KIND_PAGE = 1000                # Immich gives no more at a time

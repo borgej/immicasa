@@ -2015,3 +2015,24 @@ def test_people_in_the_list_with_their_numbers(win):
     dialog = window_module.SettingsDialog(win, win.conf)
     assert dialog.people_by.currentData() == "name"
     dialog.close()
+
+
+def test_an_effect_with_a_colour_and_one_with_a_place(win):
+    from PySide6.QtTest import QTest
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._open_tab(2)
+    v._look("sepia")
+    assert v.tint_box.isHidden() and v.spot_hint.isHidden()
+    v._look("tint")
+    assert not v.tint_box.isHidden() and v.tints["#3b7dc4"].isChecked()
+    v.tints["#c0392b"].click()
+    assert v.tone.tint == "#c0392b" and v.tints["#c0392b"].isChecked()
+    v._look("focal_bw")
+    assert v.tone.tint == "" and not v.spot_hint.isHidden() and v.tone.spot == (0.5, 0.5)
+    t = v.canvas.target()
+    at = QPoint(round(t.x() + t.width() / 4), round(t.y() + t.height() / 2))
+    QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=at)
+    assert abs(v.tone.spot[0] - .25) < .02 and abs(v.tone.spot[1] - .5) < .02
+    v._undo_one()
+    assert v.tone.spot == (0.5, 0.5) and v.tone.look == "focal_bw"

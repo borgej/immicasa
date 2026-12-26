@@ -140,7 +140,7 @@ def toned(image: QImage, t: tone.Tone, straighten: bool = True) -> QImage:
     space = image.colorSpace()
     image = mapped(image, t.tables())
     if t.look:
-        image = with_effect(image, t.look, t.strength)
+        image = with_effect(image, t.look, t.strength, t.tint, t.spot)
     image.setColorSpace(space)
     return image
 

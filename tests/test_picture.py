@@ -168,3 +168,20 @@ def test_a_full_disk_says_so(monkeypatch):
     monkeypatch.setattr(render.tempfile, "NamedTemporaryFile", full)
     with pytest.raises(ValueError, match="plass"):
         render.decode(jpeg(picture()))
+
+
+def test_an_effect_has_the_colour_and_the_place_that_were_chosen():
+    image = picture(300, 200)
+    image.fill(QColor(200, 60, 60))
+    red, blue = (with_effect(image, "tint", 100, c).pixelColor(150, 100) for c in ("#c0392b", "#3b7dc4"))
+    assert red.red() > red.blue() and blue.blue() > blue.red()
+    assert with_effect(image, "border", 100, "#1c1c1c").pixelColor(1, 1) == QColor("#1c1c1c")
+    left = with_effect(image, "focal_bw", 100, spot=(0.1, 0.5))
+    assert left.pixelColor(30, 100).red() > 190 and left.pixelColor(280, 100).saturation() == 0
+
+
+def test_a_frame_is_as_wide_as_the_strength_says():
+    image = picture(300, 200)
+    image.fill(QColor(200, 60, 60))
+    wide, narrow = (with_effect(image, "border", much) for much in (100, 40))
+    assert wide.pixelColor(10, 100) == QColor("white") and narrow.pixelColor(10, 100) == QColor(200, 60, 60)

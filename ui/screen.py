@@ -45,7 +45,7 @@ MIXED, SCREENED, OFF_BLURRED, OFF_GREY = 1, 2, 3, 4     # what is laid over the 
 
 @dataclass(frozen=True)
 class Live:
-    """One of ui.effects.EFFECTS, as the shader makes it."""
+    """One of ui.effects.EFFECTS, as the shader makes it. The others are only for pictures."""
     grey: int = 0
     curves: tuple = SAME
     over: int = 0
@@ -60,7 +60,10 @@ LIVE = {"sharpen": Live(over=OFF_BLURRED, blur=0.0012), "sepia": Live(GREY, effe
         "soft": Live(over=MIXED, much=0.6, blur=0.01), "glow": Live(over=SCREENED, much=0.45, blur=0.012),
         "vignette": Live(corners=190 / 255), "lomo": Live(curves=effects.CROSS, corners=220 / 255),
         "sixties": Live(curves=effects.FADED), "infrared": Live(GREEN, effects.FILM, SCREENED, 0.35, 0.012),
-        "duotone": Live(GREY, effects.DUO), "posterize": Live(curves=effects.STEPS), "invert": Live(curves=effects.INVERT)}
+        "duotone": Live(GREY, effects.DUO), "posterize": Live(curves=effects.STEPS), "invert": Live(curves=effects.INVERT),
+        "hdr": Live(over=OFF_BLURRED, blur=0.02), "boost": Live(curves=effects.PUNCH, over=OFF_GREY), "cross": Live(curves=effects.DEVELOPED),
+        "heat": Live(GREY, effects.HEAT), "soften": Live(over=MIXED, much=1.0, blur=0.003),
+        "holga": Live(GREY, effects.TOY, corners=235 / 255, grain=0.4)}
 
 
 def space_of(form: QVideoFrameFormat) -> Space:

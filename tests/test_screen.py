@@ -62,9 +62,9 @@ def test_light_and_effects_look_as_on_a_picture(screen):
     picture = scene()
     screen.sink.setVideoFrame(QVideoFrame(picture))
     QApplication.processEvents()
-    assert away(drawn(screen), picture)[0] < .5 and set(LIVE) == set(EFFECTS)
+    assert away(drawn(screen), picture)[0] < .5 and list(LIVE) == list(EFFECTS)[:len(LIVE)]
     wrong = {}
-    for tone in (Tone(brightness=30), Tone(contrast=-40, warmth=60), Tone(fill=50, gamma=20), *(Tone(look=k) for k in EFFECTS), Tone(look="sepia", strength=40),
+    for tone in (Tone(brightness=30), Tone(contrast=-40, warmth=60), Tone(fill=50, gamma=20), *(Tone(look=k) for k in LIVE), Tone(look="sepia", strength=40),
                  Tone(look="vignette", warmth=50)):
         screen.set_look(tone)
         screen._grain_at = 0.0, 0.0             # it moves while the film plays
@@ -187,7 +187,8 @@ def test_a_video_is_changed_only_on_the_screen(win):  # noqa: F811
     v._redo_one()
     assert v.video.edits.angle == 90
     v._open_tab(2)
-    win.until(lambda: all(t.preview is not None for t in v.looks.values()))
+    win.until(lambda: all(v.looks[k].preview is not None for k in LIVE))
+    assert {k for k, t in v.looks.items() if not t.isHidden()} == set(LIVE)
     v.b_before.pressed.emit()
     assert v.video._plain
     v.b_before.released.emit()
