@@ -40,6 +40,11 @@ def answer(monkeypatch, kind, do, yes=1):
     return seen
 
 
+def copies(d):
+    d.look.setCurrentIndex(1)
+    d.where.setCurrentIndex(1)
+
+
 def pick(win, count=None):
     if count is None:
         win.box.select_all()
@@ -72,6 +77,7 @@ def test_many_pictures_become_copies(win, monkeypatch):  # noqa: F811
         assert not d.ok.isEnabled()                         # nothing chosen yet
         win.until(lambda: all(pm is not None for pm in d.samples.before))
         d.b_right.click()
+        d.where.setCurrentIndex(1)
         d.look.setCurrentIndex(d.look.findData("bw"))
         d.auto.setCurrentIndex(d.auto.findData("lucky"))
         win.until(lambda: all(pm is not None for pm in d.samples.after))
@@ -95,7 +101,7 @@ def test_one_that_cannot_be_read_does_not_stop_the_others(win, monkeypatch):  # 
     Path(win.paths[1]).write_bytes(b"not a picture")
     told = []
     monkeypatch.setattr(win, "_report", lambda *a: told.append(a))
-    answer(monkeypatch, BatchDialog, lambda d: d.look.setCurrentIndex(1))
+    answer(monkeypatch, BatchDialog, copies)
     win.edit_many()
     win.until(lambda: told)
     assert told[0][1] == "Endret 3 av 4 bilder." and len(told[0][2]) == 1
@@ -119,13 +125,13 @@ def test_those_that_wait_for_room_are_stopped_too(win, monkeypatch):  # noqa: F8
     stop, made, real = threading.Event(), [], batch.render.save_copy
     monkeypatch.setattr(batch.config, "BATCH_PIXELS", 1)                    # one at a time
     monkeypatch.setattr(batch.render, "save_copy", lambda *a: (made.append(1), stop.set(), real(*a))[2])
-    r = batch.carry_out(win.client, win.box.loaded_assets(), Recipe(90, Tone(look="bw")), lambda *a: None, stop)
+    r = batch.carry_out(win.client, win.box.loaded_assets(), Recipe(90, Tone(look="bw"), over=False), lambda *a: None, stop)
     assert len(made) == len(r.done) == 1 and not r.errors
 
 
 def test_copies_there_were_from_before_are_not_called_new(win, monkeypatch):  # noqa: F811
     open_local(win)
-    answer(monkeypatch, BatchDialog, lambda d: d.look.setCurrentIndex(1))
+    answer(monkeypatch, BatchDialog, copies)
     for count, said, total in ((2, "Lagret 2 nye kopier. Originalene er urørt.", 6), (2, "Begge kopiene fantes fra før.", 6)):
         choose_first(win, count)
         win.edit_many()
@@ -142,7 +148,7 @@ def test_a_copy_without_its_album_is_told_about(win, monkeypatch):  # noqa: F811
         raise ImmichError("opptatt")
     monkeypatch.setattr(win.client, "copy_details", refuse)
     monkeypatch.setattr(win, "_report", lambda *a: told.append(a))
-    answer(monkeypatch, BatchDialog, lambda d: d.look.setCurrentIndex(1))
+    answer(monkeypatch, BatchDialog, copies)
     choose_first(win, 2)
     win.edit_many()
     win.until(lambda: told)
@@ -229,10 +235,40 @@ def test_a_turn_in_immich_stays_on_the_picture_and_can_be_undone(win, monkeypatc
 def test_an_effect_in_immich_becomes_copies(win, monkeypatch):  # noqa: F811
     immich(win, monkeypatch)
     pick(win, 2)
-    answer(monkeypatch, BatchDialog, lambda d: d.look.setCurrentIndex(1))
+    answer(monkeypatch, BatchDialog, copies)
     win.edit_many()
     win.until(lambda: len(win.fake.uploads) == 2)
     assert not [w for w in win.fake.writes if w[1].endswith("/edits")]
+
+
+def test_an_effect_in_the_place_of_the_pictures_in_immich(win, monkeypatch):  # noqa: F811
+    immich(win, monkeypatch)
+    pick(win, 1)
+    answer(monkeypatch, BatchDialog, lambda d: d.look.setCurrentIndex(1))
+    old = win.tray()[0].id
+    r = batch.carry_out(win.client, win.tray(), Recipe(tone=Tone(look="bw")), lambda *a: None, threading.Event())
+    win._replaced(win.client, r.over)
+    assert [w[0] for w in win.fake.writes][-1] == "DELETE" and win.fake.writes[-1][2]["ids"] == [old]
+    assert win.box.find("new") and not win.box.find(old) and [a.id for a in win.tray()] == ["new"]
+
+
+def test_light_on_the_files_themselves(win, monkeypatch):  # noqa: F811
+    open_local(win)
+    pick(win)
+    before = {p: Path(p).read_bytes() for p in win.paths}
+    keys = {a.id: a.cache_key for a in win.box.loaded_assets()}
+
+    def do(d):
+        d.look.setCurrentIndex(d.look.findData("sepia"))
+        assert d.ok.text() == "&Lagre på 4 bilder" and "tas vare på" in d.note.text()
+    answer(monkeypatch, BatchDialog, do)
+    win.edit_many()
+    win.until(lambda: win._toast.text() == "Lagret 4 bilder. Originalene er tatt vare på.")
+    assert all(Path(p).read_bytes() != b for p, b in before.items()) and win.box.view_data.total == 4
+    assert all(a.cache_key != keys[a.id] for a in win.box.loaded_assets())
+    for p in win.paths:
+        win.client.bring_back(win.client.at(p))
+    assert {p: Path(p).read_bytes() for p in win.paths} == before
 
 
 def test_nothing_happens_when_locked(win, monkeypatch):  # noqa: F811
@@ -569,7 +605,7 @@ def test_words_for_one_and_a_long_name(win, monkeypatch):  # noqa: F811
     one = win.box.loaded_assets()[:1]
     d = BatchDialog(win, win.client, win.tasks, one, ("Mor&Far " + "x" * 250 + ".jpg", Tone(look="sepia")))
     assert "Mor&&Far" in d.use.text() and d.use.toolTip().endswith(".jpg") and "…" in d.use.text()
-    assert d.sizeHint().width() < 720 and "Originalen er" in d.note.text()
+    assert d.sizeHint().width() < 720 and "Originalen tas" in d.note.text()
     d.use.setChecked(False)
     assert d.note.text() == "Velg det som skal endres på bildet."
     d.b_right.click()

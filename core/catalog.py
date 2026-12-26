@@ -5,10 +5,13 @@ picture is saved as a new file, and deleting goes through the Windows recycle bi
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
+import random
 import re
+import shutil
 import sqlite3
 import threading
 import uuid
@@ -48,7 +51,10 @@ CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY, mode TEXT, searched I
 CREATE TABLE IF NOT EXISTS moving (
   n INTEGER PRIMARY KEY, job TEXT, picture TEXT, kind INTEGER, goal TEXT, other TEXT, now TEXT, disk TEXT, inode TEXT,
   size INTEGER, mtime INTEGER, waits INTEGER);
+CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 """
+# originals: where the file as it was before it was edited lies. Found by the size and time of the edited one, which it keeps
+# when it is moved or gets another name.
 # id: the same for as long as the picture is in the library, also when the app gives the file a new name. place: from the path.
 # tags: what each picture has now. labels: what the user has added to (1) or taken from (0) those in the file itself.
 # shot: the time the camera wrote; whole: the file could be read; fresh: found since the last completed search.
@@ -554,7 +560,7 @@ class Catalog:
         r = self._row(asset_id)
         tags = [t[0] for t in self.db.execute("SELECT tag FROM tags WHERE file = ? ORDER BY tag", (asset_id,))]
         return self._dto(r) | {
-            "folder": r["folder"], "tags": [{"id": t, "value": t} for t in tags],
+            "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags],
             "exifInfo": {"make": r["make"], "model": r["model"], "fNumber": r["aperture"], "exposureTime": r["exposure"],
                          "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"], "longitude": r["lon"],
                          "fileSizeInByte": r["size"], "exifImageWidth": r["width"], "exifImageHeight": r["height"],
@@ -664,8 +670,13 @@ class Catalog:
                 r = self.db.execute("SELECT path FROM files WHERE id = ?", (i,)).fetchone()
                 if r is None:                   # gone already
                     continue
+                original = self._kept(r["path"])
+                if original and self._shared(r["path"], original):
+                    original = None
                 if _missing(r["path"]) or self._recycle(r["path"]):
                     gone.append(r["path"])
+                    if original and self._recycle(str(original)):       # or the user would think it was gone
+                        self._tidy(original)
                 else:
                     kept[i] = r["path"]
             self.store([], gone)
@@ -733,8 +744,7 @@ class Catalog:
                 rows.append({"job": job, "picture": i, "kind": kind, "goal": waits[i, kind]["goal"] if (i, kind) in waits else a,
                              "other": b, "now": a, "disk": str(stat.st_dev), "inode": str(stat.st_ino), "size": stat.st_size,
                              "mtime": stat.st_mtime_ns, "waits": 0})
-        self.db.execute("PRAGMA synchronous=FULL")          # on the disk before the first file is touched, also if the power goes
-        try:
+        with self._surely():                    # before the first file is touched
             with self.write() as db:
                 db.executemany("DELETE FROM moving WHERE picture = ?", [(i,) for i, _new in wanted])
                 n = db.execute("SELECT COALESCE(MAX(n), 0) FROM moving").fetchone()[0]
@@ -742,8 +752,6 @@ class Catalog:
                     n += 1
                     r["n"] = n
                 db.executemany(f"INSERT INTO moving ({', '.join(MOVING)}) VALUES (:{', :'.join(MOVING)})", rows)
-        finally:
-            self.db.execute("PRAGMA synchronous=NORMAL")
         return rows
 
     def _put_right(self, rows: list, at: dict[int, str] | None = None) -> tuple[int, list[tuple[str, str]], int]:
@@ -877,6 +885,133 @@ class Catalog:
         except sqlite3.Error:                   # the library is full or busy: then it was not saved, and that is what is said
             path.unlink(missing_ok=True)
             raise
+
+    # ---- edits on the picture itself
+    def _kept(self, path: str) -> Path | None:
+        """The original of an edited file, if the file is still the one that was saved here."""
+        try:
+            now = os.stat(path)
+        except OSError:
+            return None
+        r = self.db.execute("SELECT * FROM originals WHERE size = ? AND mtime = ?", (now.st_size, now.st_mtime)).fetchone()
+        if not r:
+            return None
+        here = Path(path).parent / config.ORIGINALS / Path(r["path"]).name      # the whole folder may have been moved
+        found = []
+        for p in dict.fromkeys((Path(r["path"]), here)):
+            with contextlib.suppress(OSError):
+                it = p.stat()                   # another picture's original may have got the same name since. A disk may round the time
+                if it.st_size == r["was_size"] and (off := abs(it.st_mtime - r["was_mtime"])) <= 2:
+                    found.append((off, p))
+        return min(found, key=lambda f: f[0])[1] if found else None
+
+    def _shared(self, path: str, original: Path) -> bool:
+        """Whether another file in the library has the same original: a copy of the edited one, edited further or not."""
+        rows = self.db.execute("SELECT f.path FROM originals o JOIN files f ON f.size = o.size AND f.mtime = o.mtime "
+                               "WHERE o.was_size = ?", (original.stat().st_size,)).fetchall()
+        return any(os.path.normcase(r["path"]) != os.path.normcase(path) and self._kept(r["path"]) == original for r in rows)
+
+    @staticmethod
+    def _tidy(original: Path) -> None:
+        with contextlib.suppress(OSError):      # not empty
+            original.parent.rmdir()
+
+    def _file_changed(self, path: Path) -> None:
+        """The same picture, with new contents."""
+        stat = path.stat()
+        row, tags = self.describe(str(path), stat.st_size, stat.st_mtime)
+        row["fresh"] = 0
+        self.store([(row, tags)])
+
+    def replace(self, asset_id: str, data: bytes) -> None:
+        """New contents for the file. It is there all the time, and the original is kept beside it the first time."""
+        with self._moving:
+            self.recover()
+            path = Path(self.path(asset_id))
+            was, kept, made, swapped = path.stat(), self._kept(str(path)), None, False
+            if not os.access(path, os.W_OK):
+                raise ValueError(tr("Filen er skrivebeskyttet. Lagre som kopi i stedet."))
+            tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
+            try:
+                with open(tmp, "wb") as fh:
+                    fh.write(data)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                # The same second as before, for pictures that have no other date, but never the very same time.
+                second = 10 ** 9
+                os.utime(tmp, ns=(was.st_atime_ns, was.st_mtime_ns // second * second + random.randrange(1, second // 100) * 100))
+                now = tmp.stat()
+                if kept is None:
+                    folder = path.parent / config.ORIGINALS
+                    folder.mkdir(exist_ok=True)
+                    ctypes.windll.kernel32.SetFileAttributesW(str(folder), 0x2)     # hidden
+                    kept = made = free_path(folder, path.name)
+                    shutil.copy2(path, made)
+                    with open(made, "rb+") as fh:
+                        os.fsync(fh.fileno())
+                it = kept.stat()
+                # On the disk before the file is touched, also if the power goes. A line that fits no file does no harm.
+                with self._surely(), self.write() as db:
+                    db.execute("INSERT OR REPLACE INTO originals VALUES (?, ?, ?, ?, ?)",
+                               (str(kept), now.st_size, now.st_mtime, it.st_size, it.st_mtime))
+                os.replace(tmp, path)
+                swapped = True
+            finally:
+                tmp.unlink(missing_ok=True)
+                if made and not swapped and self._untouched(path, was):
+                    made.unlink(missing_ok=True)
+                    self._tidy(made)
+            self._settle(path)
+
+    @staticmethod
+    def _untouched(path: Path, was: os.stat_result) -> bool:
+        """Certain that the file is as it was. If not, its original stays."""
+        try:
+            now = path.stat()
+        except OSError:
+            return False
+        return (now.st_size, now.st_mtime_ns) == (was.st_size, was.st_mtime_ns)
+
+    def _settle(self, path: Path) -> None:
+        """The file is in place, so whatever goes wrong now is put right by the next search, and is no reason to say it failed."""
+        with contextlib.suppress(Exception):
+            self._file_changed(path)
+
+    @contextmanager
+    def _surely(self):
+        """What is written is on the disk, also if the power goes."""
+        self.db.execute("PRAGMA synchronous=FULL")
+        try:
+            yield
+        finally:
+            self.db.execute("PRAGMA synchronous=NORMAL")
+
+    def bring_back(self, asset_id: str) -> None:
+        """The original in its place again. The edited one goes to the recycle bin."""
+        with self._moving:
+            self.recover()
+            path = Path(self.path(asset_id))
+            original = self._kept(str(path))
+            if original is None:
+                raise ValueError(tr("Originalen finnes ikke lenger, eller filen er endret av et annet program."))
+            shared, was = self._shared(str(path), original), path.stat()
+            tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.part")
+            try:
+                shutil.copy2(original, tmp)     # so that all that can fail has been done before the edited one goes
+                with open(tmp, "rb+") as fh:
+                    os.fsync(fh.fileno())
+                if not self._recycle(str(path)):
+                    raise ValueError(tr("Det redigerte bildet kunne ikke legges i papirkurven, så ingenting er endret. Er det i bruk?"))
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+            if not shared:
+                with contextlib.suppress(OSError):      # held by another program: then it only takes up room
+                    original.unlink()
+                    self._tidy(original)
+                    with contextlib.suppress(sqlite3.Error), self.write() as db:
+                        db.execute("DELETE FROM originals WHERE size = ? AND mtime = ?", (was.st_size, was.st_mtime))
+            self._settle(path)
 
     def _take_in(self, path: Path, info: dict) -> str:
         """A copy the app has made, without waiting for the next search. info: about the picture it was made from."""

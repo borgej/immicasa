@@ -19,7 +19,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 ## What you can do with a picture
 
-Click *Edit* while you look at a picture. The tools are on three tabs, and you see the result at once. On the PC the result is saved as a new copy; in Immich the original is kept.
+Click *Edit* while you look at a picture. The tools are on three tabs, and you see the result at once. *Save* puts the changes on the picture and keeps the original; *Save as copy* makes a new picture beside it.
 
 | Basic | Crop |
 | :---: | :---: |
@@ -35,7 +35,7 @@ Undo and redo every step, or go back to the original. You can copy the light, co
 
 ## Your pictures are safe
 
-- The contents of picture files on the PC are never changed. Edits are saved as new copies; labels, stars and captions are kept in the app's own database.
+- The files on the PC are only changed when you save an edit on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database.
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file.
@@ -75,7 +75,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Saving on the original or as a copy, effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
+“On this day”, captions and labels in the picture files, effects and zoom in video, retouching and more effects, faces and duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

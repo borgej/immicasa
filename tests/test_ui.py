@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 import core.api
 from core.config import ROW_FIT
 from core.tone import Tone
+from ui import render
 from ui import window as window_module
 from ui.glass import Message
 
@@ -682,7 +683,7 @@ def test_light_is_saved_as_a_copy_and_the_original_is_left_alone(win):
     v = viewing(win, writable=True)
     v.sliders["brightness"].setValue(40)
     v._look("bw")
-    assert not v.b_copy.isHidden() and v.b_save.isHidden()
+    assert not v.b_copy.isHidden() and not v.b_save.isHidden()
     v.b_copy.click()
     win.until(lambda: v.tone == Tone() and not v._copies)
     assert [w[:2] for w in win.fake.writes] == [("POST", "/assets"), ("PUT", "/assets/copy"), ("PATCH", "/assets")]
@@ -693,6 +694,69 @@ def test_light_is_saved_as_a_copy_and_the_original_is_left_alone(win):
     image = QImage.fromData(body[start:body.rindex(b"\xff\xd9") + 2])
     c = image.pixelColor(200, 150)
     assert (image.width(), image.height()) == (400, 300) and max(c.getRgb()[:3]) - min(c.getRgb()[:3]) < 6
+
+
+def test_light_can_be_saved_in_the_place_of_the_picture(win):
+    v = viewing(win, writable=True, visibility="archive", tags=[{"id": "t", "value": "Tur"}])
+    v._set_editing(True)
+    v.sliders["brightness"].setValue(40)
+    v.b_save.click()
+    win.until(lambda: not v._copies)
+    writes = win.fake.writes
+    assert [w[:2] for w in writes] == [("POST", "/assets"), ("PUT", "/assets/copy"), ("PATCH", "/assets"), ("PUT", "/tags"),
+                                       ("PUT", "/tags/assets"), ("DELETE", "/assets")]
+    assert writes[1][2]["sharedLinks"] and writes[2][2]["visibility"] == "archive" and writes[5][2] == {"ids": ["12-1"], "force": False}
+    assert b"x.jpg" in win.fake.uploads[0] and b"redigert" not in win.fake.uploads[0]
+    assert v.asset.id == "new" and win.box.find("new") == (0, 1) and win.box.find("12-1") is None and v.editing
+    win.until(lambda: v.info and v._plain is not None)
+    assert v.info["id"] == "new" and not v.unsaved and list(win.box.selected) == ["new"]
+
+
+@pytest.mark.parametrize("what", ["/assets/copy", "/tags", "trash"])
+def test_the_old_picture_stays_until_the_new_one_has_everything(win, monkeypatch, what):
+    told = []
+    monkeypatch.setattr(Message, "warning", lambda *a: told.append(a))
+    v = viewing(win, writable=True, tags=[{"id": "t", "value": "Tur"}])
+    win.viewer.notice.connect(told.append)
+    if what == "trash":
+        win.fake.trash_on = False
+    else:
+        win.fake.refuse = (what,)
+    v.sliders["brightness"].setValue(40)
+    v.b_save.click()
+    win.until(lambda: not v._copies)
+    assert not any(w[0] == "DELETE" for w in win.fake.writes) and v.asset.id == "12-1" and len(told) == 2
+    assert bool(win.fake.uploads) == (what != "trash")
+    v._set_tone(Tone())
+
+
+@pytest.mark.parametrize("facts", [{"originalFileName": "x.dng"}, {"originalFileName": "x.heic"}, {"originalFileName": "x.webp"}, {"originalFileName": "x.gif"}, {"livePhotoVideoId": "film"}])
+def test_what_would_be_lost_can_only_be_saved_as_a_copy(win, facts):
+    v = viewing(win, writable=True, **facts)
+    v._set_editing(True)
+    v._apply(v.edits.turned(90))
+    assert not v.b_save.isHidden() and v.b_save.isEnabled()         # Immich keeps the original of these itself
+    v.sliders["brightness"].setValue(40)
+    assert v.b_save.isHidden() and v.b_copy.isEnabled() and "kopi" in v.hint.text()
+    v._discard()
+
+
+def test_what_is_said_about_the_old_picture_meanwhile_follows(monkeypatch):
+    """A caption or a label from another window, a phone, or the one who waits."""
+    said = [{"tags": [{"id": "a", "value": "Tur"}], "exifInfo": {"description": "Før"}},
+            {"tags": [], "exifInfo": {"description": "Ny tekst"}}]
+    told = []
+
+    class Client:
+        def asset(self, _id):
+            return {"fileCreatedAt": "2024-01-01T10:00:00.000Z", "localDateTime": "2024-01-01T10:00:00.000Z",
+                    **(said.pop(0) if len(said) > 1 else said[0])}
+
+        def __getattr__(self, name):
+            return lambda *a, **k: told.append((name, a, k))
+    render._hand_over(Client(), "old", "new")
+    assert [n for n, *_ in told] == ["copy_details", "update_assets", "change_labels"] * 2
+    assert told[-2][2]["description"] == "Ny tekst" and told[-1][1] == (["new"], [], ["Tur"])
 
 
 def test_a_failed_copy_keeps_the_changes(win, monkeypatch):

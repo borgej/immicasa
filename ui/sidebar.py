@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QHBoxLayout, QWidget)
 
@@ -17,6 +17,7 @@ from ui.theme import CAPTION, Choice, font, paint_icon, theme
 SPEC = Qt.ItemDataRole.UserRole
 COUNT, GLYPH, COLOR = SPEC + 1, SPEC + 2, SPEC + 3
 ROW, INDENT, EDGE = 36, 18, 8
+TREE_ALPHA, TREE_DOTS = 110, (1, 2)              # the lines between what belongs together. A row is a whole number of dots
 ARROW = 20                                      # kept free on every row, so that the numbers stand in line
 
 
@@ -98,6 +99,7 @@ class Sidebar(QTreeWidget):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.setPen(QPen(t.text, 1.5))
                 p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 6, 6)
+        self._draw_lines(p, option.rect, index, depth, r.left())
         x = r.left() + 12 + max(0, depth - 1) * INDENT
         glyph = item.data(0, GLYPH)
         if glyph:
@@ -120,6 +122,26 @@ class Sidebar(QTreeWidget):
         p.setPen(t.text)
         name = p.fontMetrics().elidedText(item.text(0), Qt.TextElideMode.ElideRight, right - x)
         p.drawText(QRect(x, r.top(), right - x, r.height()), Qt.AlignmentFlag.AlignVCenter, name)
+        p.restore()
+
+    def _draw_lines(self, p: QPainter, row: QRect, index, depth: int, left: int) -> None:
+        """Dotted lines from what lies below something to what it lies below. From the icon of a heading, or the first letter."""
+        color = QColor(theme().muted)
+        color.setAlpha(TREE_ALPHA)
+        pen = QPen(color, 1, c=Qt.PenCapStyle.FlatCap)
+        pen.setDashPattern(TREE_DOTS)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        p.setPen(pen)
+        middle, own = row.top() + row.height() // 2, True
+        for level in range(depth, 0, -1):
+            x = left + (20 if level == 1 else 44 + (level - 2) * INDENT)
+            more = index.row() < index.model().rowCount(index.parent()) - 1
+            if own:
+                p.drawLine(x, middle, left + 34 + (level - 1) * INDENT, middle)
+            if own or more:
+                p.drawLine(x, row.top(), x, row.bottom() if more else middle)
+            index, own = index.parent(), False
         p.restore()
 
     def mousePressEvent(self, e) -> None:

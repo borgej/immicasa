@@ -303,6 +303,19 @@ def test_the_picture_opens_again_on_the_way_back(immich, where):
     assert w.viewer.asset.id == was and w.view_title.text() == where
 
 
+def test_a_date_leaves_the_album_or_person_one_came_from(immich):
+    w = immich
+    source(w, "Tur")
+    was = look_at(w, (2, 1))
+    w.viewer._follow(("day", w.viewer.asset.taken[:10], "En dag"))
+    quiet(w)
+    assert w.view_title.text() != "Tur" and not w.b_back.isHidden()
+    w.b_back.click()
+    quiet(w)
+    assert not viewing(w) and w.view_title.text() == "Alle bilder" and w.b_back.isHidden()
+    assert w.box.find(was) == w.box.position() and w.tree.currentItem().text(0) == "Alle bilder"
+
+
 def test_an_album_has_what_was_put_in_it_meanwhile(immich, monkeypatch):
     w = immich
     source(w, "Tur")

@@ -37,6 +37,7 @@ class Recipe:
     """What is done to each picture."""
     angle: int = 0
     tone: Tone = Tone()
+    over: bool = True                           # on the pictures themselves, and not as copies
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Result:
     lacks: list[str] = field(default_factory=list)          # copies the album, star, date and caption did not follow, and why
     stills: int = 0                                         # animations that became a picture
     before: list[Turn] = field(default_factory=list)        # what undoes a turn in Immich
+    over: list[render.Over] = field(default_factory=list)   # those that were saved over
 
 
 class Room:
@@ -77,8 +79,8 @@ class Room:
 
 
 def on_the_picture(client, recipe: Recipe) -> bool:
-    """Immich keeps a turn on the picture itself, and it can be taken away again. Everything else becomes a new copy."""
-    return not client.is_local and recipe.tone == Tone()
+    """Immich keeps a turn on the picture itself, and it can be taken away again. Everything else becomes a new file."""
+    return not client.is_local and recipe.over and recipe.tone == Tone()
 
 
 def carry_out(client, assets: list[Asset], recipe: Recipe, progress, cancel) -> Result:
@@ -100,7 +102,10 @@ def carry_out(client, assets: list[Asset], recipe: Recipe, progress, cancel) -> 
             client.set_edits(asset.id, edits.to_api(*size))
             return before, None
         with room.of(size[0] * size[1]):
-            return None if over() else (before, render.save_copy(client, info, edits, recipe.tone))      # it may have waited long
+            if over():                          # it may have waited long
+                return None
+            return before, (render.save_over(client, info, edits, recipe.tone, show=False) if recipe.over else
+                            render.save_copy(client, info, edits, recipe.tone))
     with ThreadPoolExecutor(config.BATCH_WORKERS) as pool:
         work = {pool.submit(one, a): a for a in assets}
         for n, job in enumerate(as_completed(work)):
@@ -118,6 +123,9 @@ def carry_out(client, assets: list[Asset], recipe: Recipe, progress, cancel) -> 
                     result.done.append(asset)
                     if kept_there:
                         result.before.append(Turn(asset, before, recipe.angle))
+                    elif recipe.over:
+                        result.over += [copy] if copy.new else []
+                        result.lacks += [] if copy.new else [copy.text]
                     else:
                         result.known += copy.known
                         result.lacks += [f"{copy.name}: {copy.lacks}"] if copy.lacks else []
@@ -253,6 +261,10 @@ class BatchDialog(Dialog):
             self.use.setText(tr("&Bruk redigeringen kopiert fra «{name}»", name=name.replace('&', '&&')))
             self.use.setToolTip(carried[0])
         self.use.setVisible(bool(carried))
+        self.where = Choice()
+        self.where.addItem(many(n, "På bildet", "På bildene"), True)
+        self.where.addItem(many(n, "Som ny kopi", "Som nye kopier"), False)
+        self.where.set_glyphs("photos", "save_copy")
         self.note = QLabel("", wordWrap=True)
         self.note.setProperty("muted", True)
         self.note.setMinimumHeight(high(2))                    # so that nothing jumps
@@ -274,7 +286,8 @@ class BatchDialog(Dialog):
         much.addWidget(self.strength, 1)
         much.addWidget(self.percent)
         for n, (label, part, buddy) in enumerate(((tr("Roter"), turn, None), (tr("L&ys og farge"), self.auto, self.auto),
-                                                  (tr("&Effekt"), self.look, self.look), (tr("&Styrke"), much, self.strength))):
+                                                  (tr("&Effekt"), self.look, self.look), (tr("&Styrke"), much, self.strength),
+                                                  (tr("Lag&res"), self.where, self.where))):
             words = QLabel(label)
             if buddy:                           # not the turning: Alt and a letter would turn at once
                 words.setBuddy(buddy)
@@ -292,6 +305,7 @@ class BatchDialog(Dialog):
         self._due.timeout.connect(self._draw)
         self.auto.currentIndexChanged.connect(self._changed)
         self.look.currentIndexChanged.connect(self._changed)
+        self.where.currentIndexChanged.connect(self._changed)
         self.strength.valueChanged.connect(self._changed)
         self.use.toggled.connect(self._take_carried)
         for n, asset in enumerate(chosen):
@@ -360,20 +374,26 @@ class BatchDialog(Dialog):
     def _changed(self) -> None:
         base = self._carried[1] if self.use.isChecked() else Tone()
         look = self.look.currentData()
-        self.recipe = replace(self.recipe, tone=replace(base, auto=self.auto.currentData(), look=look, levels=None,
+        self.recipe = replace(self.recipe, over=self.where.currentData(), tone=replace(base, auto=self.auto.currentData(), look=look, levels=None,
                                                         strength=self.strength.value() if look else 100))
         self.strength.setEnabled(bool(look))
         self.percent.setText(str(self.strength.value()) if look else "")
         self.angle.setText(TURNS[self.recipe.angle])
         for b in (self.b_left, self.b_right):
             b.setAccessibleDescription(tr("Valgt nå: {angle}", angle=TURNS[self.recipe.angle]))
-        something, n = self.recipe != Recipe(), len(self.pictures)
+        something, n = replace(self.recipe, over=True) != Recipe(), len(self.pictures)
         if not something:
             text, action = many(n, "Velg det som skal endres på bildet.", "Velg det som skal endres på alle bildene."), tr("&Lagre")
         elif on_the_picture(self.client, self.recipe):
             text = many(n, "Roteringen lagres på bildet i Immich. Originalfilen endres ikke, og du kan angre.",
                         "Roteringen lagres på bildene i Immich. Originalfilen endres ikke, og du kan angre.")
             action = tr("&Lagre roteringen")
+        elif self.recipe.over:
+            text = (many(n, "Originalen tas vare på, og kan hentes tilbake når du åpner bildet og trykker «Rediger».",
+                         "Originalene tas vare på. Åpne et bilde og trykk «Rediger» for å hente originalen tilbake.") if self.client.is_local else
+                    many(n, "Det nye bildet overtar album, stjerne og etiketter, og det gamle legges i papirkurven i Immich.",
+                         "De nye bildene overtar album, stjerner og etiketter, og de gamle legges i papirkurven i Immich."))
+            action = many(n, "&Lagre på bildet", "&Lagre på {n} bilder")
         else:
             place = tr("i samme mappe") if self.client.is_local else tr("i Immich")
             text = many(n, "Lagres som en ny kopi {place}. Originalen er urørt.", "Lagres som {n} nye kopier {place}. Originalene er urørt.", place=place)

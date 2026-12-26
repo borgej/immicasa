@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import struct
+import zlib
 
+PNG, XMP = b"\x89PNG\r\n\x1a\n", b"http://ns.adobe.com/xap/1.0/\0"
 ORIENTATION, EXIF_IFD, PIXEL_WIDTH, PIXEL_HEIGHT = 0x0112, 0x8769, 0xA002, 0xA003
 
 
@@ -37,16 +40,62 @@ def orientation(jpeg: bytes) -> int:
 
 
 def carry(source: bytes, copy: bytes, width: int, height: int) -> bytes | None:
-    """`copy` with the Exif of `source`, marked as upright and with its new size.
+    """`copy` with the Exif of `source`, marked as upright and with its new size, and with its keywords and captions.
     None if there is nothing usable to carry."""
-    found = find(source)
-    if not found or copy[:2] != b"\xff\xd8":
+    if source[:8] == copy[:8] == PNG:
+        return _carry_png(source, copy, width, height)
+    if copy[:2] != b"\xff\xd8":
         return None
+    found, kept = find(source), _words(source)
     try:
-        exif = _adjusted(bytearray(found), width, height)
+        exif = _adjusted(bytearray(found), width, height) if found else b""
     except (struct.error, KeyError):            # damaged; better none than wrong
+        exif = b""
+    if exif:
+        kept.insert(0, (0xE1, exif))
+    if not kept:
         return None
-    return copy[:2] + b"\xff\xe1" + (len(exif) + 2).to_bytes(2, "big") + exif + copy[2:]
+    return copy[:2] + b"".join(b"\xff" + bytes([kind]) + (len(x) + 2).to_bytes(2, "big") + x for kind, x in kept) + copy[2:]
+
+
+def _upright(xmp: bytes) -> bytes:
+    """The picture has been turned, and no film follows it any more."""
+    xmp = re.sub(rb'(tiff:Orientation(?:="|>))[2-8]', rb"\g<1>1", xmp)
+    return re.sub(rb'(G?Camera:(?:MotionPhoto|MicroVideo)(?:="|>))1', rb"\g<1>0", xmp)
+
+
+def _words(jpeg: bytes) -> list[tuple[int, bytes]]:
+    """The segments with keywords and captions: XMP and IPTC."""
+    out, at = [], 2
+    while jpeg[:2] == b"\xff\xd8" and at + 4 <= len(jpeg) and jpeg[at] == 0xFF and jpeg[at + 1] != 0xDA:
+        size = int.from_bytes(jpeg[at + 2:at + 4], "big")
+        body = jpeg[at + 4:at + 2 + size]
+        if jpeg[at + 1] == 0xE1 and body.startswith(XMP):
+            out.append((0xE1, _upright(body)))
+        elif jpeg[at + 1] == 0xED:
+            out.append((0xED, body))
+        at += 2 + size
+    return out
+
+
+def _carry_png(source: bytes, copy: bytes, width: int, height: int) -> bytes | None:
+    kept, at = b"", 8
+    while at + 12 <= len(source):
+        size, kind = struct.unpack_from(">I4s", source, at)
+        body = source[at + 8:at + 8 + size]
+        at += 12 + size
+        if kind == b"eXIf":
+            try:
+                body = bytes(_adjusted(bytearray(b"Exif\0\0" + body), width, height)[6:])
+            except (struct.error, KeyError):
+                continue
+        elif kind == b"iTXt":
+            body = _upright(body)
+        elif kind not in (b"tEXt", b"zTXt"):
+            continue
+        kept += struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    after = 8 + 12 + 13                         # the first chunk always has the same size
+    return copy[:after] + kept + copy[after:] if kept else None
 
 
 def _adjusted(exif: bytearray, width: int, height: int) -> bytes:

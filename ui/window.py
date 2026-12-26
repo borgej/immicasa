@@ -499,6 +499,7 @@ class Window(QMainWindow):
         self.viewer.stored.connect(self._something_else)
         self.viewer.people_changed.connect(lambda: self.reload(tree_only=True))
         self.viewer.carried.connect(self._carry)
+        self.viewer.replaced.connect(lambda result: self._replaced(self.client, [result]))
         self.viewer.copied.connect(lambda: QTimer.singleShot(REDRAW_MS, self._copy_arrived))
         self.pages = QStackedWidget()
         self.pages.addWidget(root)
@@ -640,7 +641,18 @@ class Window(QMainWindow):
                 "folder": lambda: timeline_view(c, title, folder=value, **order()),
                 "tag": lambda: timeline_view(c, title, tagId=value, **order()),
                 "filter": lambda: filter_view(c, title, **value, **order())}
-        self._visit(title, jobs[kind], self.viewer.asset)
+        asset, searched = self.viewer.asset, self._on_hits() or bool(self.search.text().strip())
+        leaves = kind == "day" and self._make is not None and not searched
+        self._visit(title, jobs[kind], asset)
+        if leaves:                              # a date is not about the person or the album one came from
+            self._back = lambda: self._among_all(asset)
+
+    def _among_all(self, asset: Asset) -> None:
+        """Alle bilder, where this picture is."""
+        self._pause.stop()
+        self.search.clear()
+        self._select_source(("timeline", tr("Alle bilder"), {}))
+        self._open_all(then=lambda: self._reopen(asset, asset.taken[:7], look=False))
 
     def _way_back(self, asset: Asset | None = None):
         """What brings back that which is shown now. asset: the picture that was open."""
@@ -680,24 +692,25 @@ class Window(QMainWindow):
                 reopen()
         return go_back
 
-    def _reopen(self, asset: Asset, bucket: str) -> None:
-        """Open it where it lies now, also when its part of the library has not been fetched yet."""
+    def _reopen(self, asset: Asset, bucket: str, look: bool = True) -> None:
+        """Open it where it lies now, also when its part of the library has not been fetched yet. look=False: only go there."""
         view, ticket = self.box.view_data, self._ticket
         self._reopening = False
 
-        def look() -> bool:
+        def found() -> bool:
             pos = self.box.find(asset.id)
             if ticket == self._ticket:
                 self._reopening = False
                 if pos and not self.box.selected and self.pages.currentIndex() == 0:
                     self.box.go_to(pos)
-                    self._open_viewer()
+                    if look:
+                        self._open_viewer()
             return bool(pos)
-        if not look():
+        if not found():
             month = next((s for s in view.sections if s.assets is None and s.bucket.startswith(bucket)), None)
             if month:
                 self._reopening = True
-                self._load_section(month, look)
+                self._load_section(month, found)
 
     def _visit(self, title: str, make, asset: Asset | None, shown=None) -> None:
         """Show something beside the list of sources, with a way back. asset: the picture that was open."""
@@ -1433,19 +1446,19 @@ class Window(QMainWindow):
                          every=True)
         self._make = None
 
-    def _open_all(self, bucket: str = "") -> None:
+    def _open_all(self, bucket: str = "", then=None) -> None:
         if bucket and self._as_shown["by"] not in (NEWEST, OLDEST):     # a month, and there are none in this order
             self.order.setCurrentIndex(0)
             self.conf["sort"] = NEWEST
             self._as_shown, self._stale = self._arranged(), True
         if self._stale or self._copied or self._all is None:
-            return self._fetch_all(lambda _view: self._go_to_month(bucket))
+            return self._fetch_all(lambda _view: then() if then else self._go_to_month(bucket))
         self.middle.setCurrentIndex(0)
         if self.box.view_data is not self._all or self._make:       # or hits that are still on their way
             self._make = None
             self._back = None
             self._show(self._all)
-        self._go_to_month(bucket)
+        then() if then else self._go_to_month(bucket)
 
     def _go_to_month(self, bucket: str) -> None:
         if not bucket or self.box.scroll_to_bucket(bucket):
@@ -2005,6 +2018,35 @@ class Window(QMainWindow):
                 return None
         self.tasks.run(lambda: [ask_for(a) for a in assets], done, self._failed, quiet=True)
 
+    def _replaced(self, c, results: list) -> None:
+        """Pictures saved over (render.Over). In Immich they are new ones in the same places."""
+        if c is not self.client:
+            return
+        news = {r.old: r for r in results}
+        self._edition += 1
+        moved = {r.old: r.new for r in results if r.old != r.new}
+        for asset in self._known():
+            if r := news.get(asset.id):
+                asset.id, asset.thumbhash = r.new, r.info.get("thumbhash")
+                if r.info.get("width") and r.info.get("height"):
+                    asset.ratio = r.info["width"] / r.info["height"]
+        if moved:
+            self._gone |= dict.fromkeys(moved, self._edition)       # lists on their way still have the old ones
+            self.duplicates.forget(set(moved))
+            self._copied = True                 # the counts, and the pictures from those lists
+            for kept in (self.held, self.box.selected):
+                now = {moved.get(i, i): a for i, a in kept.items()}
+                kept.clear()
+                kept.update(now)
+        self.box.section_loaded(Section("", 0))
+        self.sizes.forget()
+        self._want_sizes()
+        for r in results:
+            self.viewer.swapped(r)
+        if self.pages.currentWidget() is not self.viewer:
+            self._catch_up()
+        self._count_colours()
+
     # ---- the same change to many
     def _carry(self, name: str, tone) -> None:
         self._carried = name, tone
@@ -2037,6 +2079,11 @@ class Window(QMainWindow):
             count = pictures(len(result.done))
             if turned:
                 self._turned(c, result.done)
+            elif recipe.over and result.done:
+                self._something_else()
+                self._replaced(c, result.over)
+                if not c.is_local:              # it has had time to draw them, and the ones it was not done with show up
+                    QTimer.singleShot(REDRAW_MS, lambda: self.reload(calm=True))
             elif result.done:
                 self._something_else()
                 chosen = set(self.box.selected)
@@ -2049,10 +2096,13 @@ class Window(QMainWindow):
                 self.toast(tr("Roterte {count}.", count=count), lambda: self._turn_back(c, result.before))
             untried = tr(" {untried} ble ikke prøvd, fordi serveren ikke svarer.", untried=pictures(result.untried)) if result.untried else ""
             if result.errors or result.lacks:
-                lacks = (tr(" På noen av kopiene fulgte ikke album, stjerne, dato eller bildetekst med.") if result.lacks else "")
+                lacks = "" if recipe.over else (tr(" På noen av kopiene fulgte ikke album, stjerne, dato eller bildetekst med.") if result.lacks else "")
                 self._report(tr("Rediger"), tr("Endret {done} av {pictures}.", done=len(result.done), pictures=pictures(len(wanted))) + untried + lacks, result.errors, result.lacks)
             elif not result.done:
                 self.toast(tr("Avbrutt. Ingenting er endret."))
+            elif not turned and recipe.over:
+                self.toast(many(len(result.over), "Lagret 1 bilde.", "Lagret {n} bilder.") + (
+                    tr(" Originalene er tatt vare på.") if c.is_local else tr(" De gamle ligger i papirkurven i Immich.")))
             elif not turned:
                 self.toast(self._copies(len(result.done) - result.known, result.known, result.stills))
         self._transfer(tr("Redigerer …"), lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done)

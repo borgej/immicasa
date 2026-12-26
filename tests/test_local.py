@@ -3,6 +3,7 @@ are the only ones touched."""
 
 import os
 import sqlite3
+import shutil
 import struct
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core import metadata, rename, scanner
+from core import config, metadata, rename, scanner
 from core.catalog import ALWAYS, NEVER, ONCE, Catalog, cut_off, ident
 from core.library import day_view, filter_view, search_view, timeline_view
 
@@ -1161,3 +1162,158 @@ def test_captions_stay_on_their_pictures_on_a_memory_card(pc, tmp_path):
     pc.db.execute("UPDATE moving SET inode = 'x' || n")
     pc.scan()
     assert kept(pc) == before and not journal(pc)
+
+
+# ---- edits on the file itself
+def test_the_first_original_is_kept_through_edits_names_and_folders(pc):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100, tiff()))
+    ready(pc)
+    i, first = pc.at(path), Path(path).read_bytes()
+    pc.update_assets([i], isFavorite=True)
+    assert not pc.asset(i)["kept"]
+    for size in (90, 80):
+        pc.replace(i, jpeg(size, 50, tiff()))
+        info = pc.asset(i)
+        assert info["kept"] and info["width"] == size and info["isFavorite"]
+    kept = list((pc.pictures / config.ORIGINALS).iterdir())
+    assert [k.read_bytes() for k in kept] == [first] and not list(pc.pictures.glob("*.part"))
+    os.rename(path, pc.pictures / "b.jpg")
+    pc.scan()
+    assert pc.total() == 1                          # and the search does not find the hidden one
+    new = pc.at(str(pc.pictures / "b.jpg"))
+    assert pc.asset(new)["kept"]
+    moved = pc.pictures.with_name("Bilder") / "Tur"
+    moved.mkdir()
+    os.rename(pc.pictures / "b.jpg", moved / "b.jpg")
+    os.rename(pc.pictures / config.ORIGINALS, moved / config.ORIGINALS)
+    pc.scan()
+    new = pc.at(str(moved / "b.jpg"))
+    pc.bring_back(new)
+    assert (moved / "b.jpg").read_bytes() == first and not pc.asset(new)["kept"] and not (moved / config.ORIGINALS).exists()
+    with pytest.raises(ValueError):
+        pc.bring_back(new)
+
+
+def test_a_file_changed_by_another_program_gets_a_new_original(pc):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100))
+    ready(pc)
+    i = pc.at(path)
+    pc.replace(i, jpeg(90, 50))
+    Path(path).write_bytes(jpeg(70, 50))
+    assert not pc.asset(i)["kept"]
+    pc.replace(i, jpeg(60, 50))
+    pc.bring_back(i)
+    assert pc.asset(i)["width"] == 70 and len(list((pc.pictures / config.ORIGINALS).iterdir())) == 1
+
+
+def test_a_new_picture_with_an_old_name_does_not_take_the_original(pc):
+    """The folder gets a new name, and the camera begins its numbers again in one with the old name."""
+    old = pc.pictures / "Import"
+    old.mkdir()
+    first = Path(write(old / "a.jpg", jpeg(200, 100))).read_bytes()
+    ready(pc)
+    pc.replace(pc.at(str(old / "a.jpg")), jpeg(90, 50))
+    os.rename(old, pc.pictures / "2024")
+    old.mkdir()
+    second = Path(write(old / "a.jpg", jpeg(300, 100))).read_bytes()
+    pc.scan()
+    pc.replace(pc.at(str(old / "a.jpg")), jpeg(80, 50))
+    for folder, was in (("2024", first), ("Import", second)):
+        pc.bring_back(pc.at(str(pc.pictures / folder / "a.jpg")))
+        assert (pc.pictures / folder / "a.jpg").read_bytes() == was
+
+
+@pytest.mark.parametrize("what", ["edit", "back", "trash"])
+def test_a_copy_of_an_edited_file_leaves_the_original_to_the_other(pc, what):
+    path, first = write(pc.pictures / "a.jpg", jpeg(200, 100)), jpeg(200, 100)
+    ready(pc)
+    pc.replace(pc.at(path), jpeg(90, 50))
+    shutil.copy2(path, pc.pictures / "c.jpg")
+    pc.scan()
+    other = pc.at(str(pc.pictures / "c.jpg"))
+    {"edit": lambda: pc.replace(other, jpeg(80, 50)), "back": lambda: pc.bring_back(other), "trash": lambda: pc.trash_assets([other])}[what]()
+    if what == "edit":
+        pc.trash_assets([other])                    # not the same file any more, but the same original
+    assert pc.asset(pc.at(path))["kept"]
+    pc.bring_back(pc.at(path))
+    assert Path(path).read_bytes() == first and not (pc.pictures / config.ORIGINALS).exists()
+
+
+def test_a_stop_right_after_saving_leaves_the_way_back(pc, monkeypatch):
+    path, first = write(pc.pictures / "a.jpg", jpeg(200, 100)), jpeg(200, 100)
+    ready(pc)
+    monkeypatch.setattr(pc, "_file_changed", lambda *_a: (_ for _ in ()).throw(sqlite3.OperationalError("full")))
+    pc.replace(pc.at(path), jpeg(90, 50))           # it is saved, so it does not say that it failed
+    monkeypatch.undo()
+    pc.scan()
+    assert pc.asset(pc.at(path))["width"] == 90
+    pc.replace(pc.at(path), jpeg(80, 50))
+    pc.bring_back(pc.at(path))
+    assert Path(path).read_bytes() == first
+
+
+def test_an_original_that_cannot_be_read_leaves_the_edited_one(pc, monkeypatch):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100))
+    ready(pc)
+    pc.replace(pc.at(path), edited := jpeg(90, 50))
+    monkeypatch.setattr(shutil, "copy2", lambda *_a: (_ for _ in ()).throw(PermissionError("in use")))
+    with pytest.raises(PermissionError):
+        pc.bring_back(pc.at(path))
+    assert Path(path).read_bytes() == edited and pc.asset(pc.at(path))["kept"]
+
+
+def test_a_read_only_file_is_left_alone(pc):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100))
+    ready(pc)
+    os.chmod(path, 0o444)
+    try:
+        with pytest.raises(ValueError, match="skrivebeskyttet"):
+            pc.replace(pc.at(path), jpeg(90, 50))
+    finally:
+        os.chmod(path, 0o666)
+    assert os.listdir(pc.pictures) == ["a.jpg"]
+
+
+@pytest.mark.parametrize("what", ["library", "file"])
+def test_nothing_is_lost_when_saving_on_the_file_fails(pc, monkeypatch, what):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100))
+    ready(pc)
+    i, before = pc.at(path), Path(path).read_bytes()
+
+    def broken(*_a, **_k):
+        raise sqlite3.OperationalError("full") if what == "library" else PermissionError("in use")
+    monkeypatch.setattr(*(pc, "write") if what == "library" else (os, "replace"), broken)
+    with pytest.raises((sqlite3.OperationalError, PermissionError)):
+        pc.replace(i, jpeg(90, 50))
+    assert Path(path).read_bytes() == before and os.listdir(pc.pictures) == ["a.jpg"]
+
+
+def test_the_original_goes_with_the_edited_picture_to_the_bin(pc):
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100))
+    ready(pc)
+    pc.replace(pc.at(path), jpeg(90, 50))
+    pc.trash_assets([pc.at(path)])
+    assert len(pc.binned) == 2 and not os.listdir(pc.pictures)
+
+
+def test_an_original_that_cannot_be_put_back_leaves_everything(pc):
+    path = write(pc.pictures / "låst.jpg", jpeg(200, 100))
+    ready(pc)
+    i = pc.at(path)
+    pc.replace(i, jpeg(90, 50))
+    with pytest.raises(ValueError):
+        pc.bring_back(i)
+    assert pc.asset(i)["kept"] and pc.asset(i)["width"] == 90
+
+
+def test_keywords_and_captions_follow_an_edited_file(tmp_path):
+    from core import exif
+    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description '
+           b'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="6"><dc:subject>'
+           b'<rdf:Bag><rdf:li>Hytta</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>')
+    source = jpeg(200, 100, tiff(turned=6), xmp, ["Tur"])
+    path = tmp_path / "a.jpg"
+    path.write_bytes(exif.carry(source, jpeg(90, 50), 90, 50))
+    f = metadata.read(path)
+    assert set(f.tags) == {"Hytta", "Tur"} and f.taken and (f.width, f.height) == (90, 50)
+    assert b'tiff:Orientation="1"' in path.read_bytes() and exif.orientation(path.read_bytes()) == 1

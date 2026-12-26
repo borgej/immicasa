@@ -1,10 +1,12 @@
-"""Drawing edits and light on pictures, and storing the result as a new picture in Immich."""
+"""Drawing edits and light on pictures, and saving the result as a new picture or in the place of the old one."""
 
 from __future__ import annotations
 
+import contextlib
 import math
 import tempfile
-from dataclasses import dataclass, replace
+import time
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -214,35 +216,159 @@ class Copy:
         return tr("Lagret som ny kopi: «{name}». Originalen er urørt.", name=self.name)
 
 
-def save_copy(client, info: dict, edits: Edits, t: tone.Tone) -> Copy:
-    """Upload what is on screen as a new picture beside the original."""
+def _drawn(client, info: dict, edits: Edits, t: tone.Tone, ending: str = "") -> tuple[bytes, str]:
+    """What is on screen in full size as a file, and its ending. ending: what it has to be, if that is given."""
     source, data = full_size(client, info)
+    if ending and moves(data):
+        raise ValueError(only_copy(True))
+    if ending and not data.startswith(exif.PNG if ending == ".png" else b"\xff\xd8"):     # what the camera wrote would not follow
+        raise ValueError(only_copy())
     image = edited(source, edits)
     image = toned(image, measured(t, image))
-    see_through = image.hasAlphaChannel()
+    see_through = ending == ".png" if ending else image.hasAlphaChannel()
     out = QByteArray()
     buffer = QBuffer(out)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, "PNG" if see_through else "JPG", -1 if see_through else config.COPY_QUALITY):
-        raise ValueError(tr("Kopien kunne ikke lages."))
-    copy = bytes(out)
-    carried = exif.carry(data, copy, image.width(), image.height())
-    copy = carried or copy
-    name = Path(info["originalFileName"]).stem + (tr(" (redigert).png") if see_through else tr(" (redigert).jpg"))
-    new, known = client.store_copy(info, name, copy, "image/png" if see_through else "image/jpeg")
+        raise ValueError(tr("Bildet kunne ikke lages."))
+    made = bytes(out)
+    return exif.carry(data, made, image.width(), image.height()) or made, ".png" if see_through else ".jpg"
+
+
+def only_copy(moving: bool = False) -> str:
+    return (tr("Bildet har bevegelse, og kan bare lagres som kopi.") if moving else
+            tr("Denne filtypen kan bare lagres som kopi."))
+
+
+def why_not_over(client, info: dict) -> str:
+    """Why a picture with new light, colours or effects cannot take the place of this one. Nothing if it can."""
+    ending = Path(info["originalFileName"]).suffix.lower()
+    if info.get("livePhotoVideoId") or ending == ".gif":
+        return only_copy(True)
+    if ending not in config.REPLACED:           # what the camera wrote in the file cannot be carried over
+        return only_copy()
+    return ""
+
+
+@dataclass(frozen=True)
+class Over:
+    """A picture that has been saved over. new: its id now, and what there is to know about it."""
+    old: str
+    new: str = ""                               # nothing if both are there still
+    info: dict = field(default_factory=dict)
+    preview: QImage | None = None
+    text: str = ""
+
+
+def save_over(client, info: dict, edits: Edits, t: tone.Tone, show: bool = True) -> Over:
+    """Save what is on screen in the place of the picture. On the PC the original is kept beside it, and in Immich it goes
+    to the trash when the new one has got all that belongs to it. show: fetch the preview too."""
+    if why := why_not_over(client, info):
+        raise ValueError(why)
+    old = info["id"]
+    if client.is_local:
+        name = info["originalFileName"]
+        data, _ending = _drawn(client, info, edits, t, ".png" if name.lower().endswith(".png") else ".jpg")
+        client.replace(old, data)
+        now = preview = None
+        with contextlib.suppress(Exception):    # it is saved. To say anything else would have it done twice
+            now = client.asset(old)
+            preview = decode(client.thumbnail(old, "preview")) if show else None
+        return Over(old, old, now or info, preview, tr("Lagret. Originalen er tatt vare på."))
+    if not client.features().get("trash"):
+        raise ValueError(tr("Papirkurven er slått av i Immich, så det gamle bildet ville blitt slettet for godt. Lagre som kopi i stedet."))
+    data, ending = _drawn(client, info, edits, t, ".png" if info["originalFileName"].lower().endswith(".png") else ".jpg")
+    name = Path(info["originalFileName"]).stem + ending
+    new, known = client.store_copy(info, name, data, "image/png" if ending == ".png" else "image/jpeg")
+    try:
+        if known and client.asset(new).get("isTrashed"):
+            client.restore_assets([new])
+        preview = _when_drawn(client, new) if show else None
+        if new != old:
+            _read(client, new)
+            _hand_over(client, old, new)
+        now = client.asset(new)
+        if new != old:
+            client.trash_assets([old])
+    except ImmichError as exc:                  # nothing is lost: both are there
+        return Over(old, text=tr("Lagret «{name}» som et nytt bilde, men det gamle er ikke byttet ut: {why}", name=name, why=explain(exc)))
+    return Over(old, new, now, preview, tr("Lagret. Det gamle bildet ligger i papirkurven i Immich."))
+
+
+def _hand_over(client, old: str, new: str) -> None:
+    """All that Immich knows about the old picture, also what was said about it while the new one was on its way."""
+    done, given = None, set()
+    for _ in range(config.HAND_TRIES):
+        info = client.asset(old)
+        labels = {tag["value"] for tag in info.get("tags") or []}
+        details = _details(info)
+        details.setdefault("description", "")
+        if info.get("visibility") == "archive":
+            details["visibility"] = "archive"
+        if (rating := (info.get("exifInfo") or {}).get("rating")) is not None:
+            details["rating"] = rating
+        if done == (state := (details, labels, info.get("isFavorite"))):
+            break
+        client.copy_details(old, new, instead=True)
+        client.update_assets([new], **details)
+        if labels or given:
+            client.change_labels([new], sorted(labels), sorted(given - labels))
+        done, given = state, labels
+        _settled(client, new, info, labels)
+
+
+def _read(client, asset_id: str) -> None:
+    """Wait until Immich has read what is in the new file, or that would be written over what it is told here."""
+    end = time.monotonic() + config.DRAWN_WAIT
+    while time.monotonic() < end and not all(original_size(client.asset(asset_id))):
+        time.sleep(config.DRAWN_ASK)
+
+
+def _settled(client, asset_id: str, was: dict, labels: set[str]) -> None:
+    """Immich puts the date in place a little later, and brings labels back from the file that had been taken off the picture."""
+    end, calm = time.monotonic() + config.DRAWN_WAIT, 0
+    while calm < 2 and time.monotonic() < end:
+        now = client.asset(asset_id)
+        if extra := {tag["value"] for tag in now.get("tags") or []} - labels:
+            client.change_labels([asset_id], [], sorted(extra))
+        calm = 0 if extra or now["localDateTime"][:19] != was["localDateTime"][:19] else calm + 1
+        if calm < 2:
+            time.sleep(config.DRAWN_ASK)
+
+
+def _when_drawn(client, asset_id: str) -> QImage | None:
+    end = time.monotonic() + config.DRAWN_WAIT
+    while time.monotonic() < end:
+        try:
+            return decode(client.thumbnail(asset_id, "preview"))
+        except (ImmichError, ValueError):
+            time.sleep(config.DRAWN_ASK)
+    return None                                 # it comes later
+
+
+def _details(info: dict) -> dict:
+    """What Immich knows that is not in the file. Date and place may have been corrected there."""
+    x = info.get("exifInfo") or {}
+    details = {"description": x["description"]} if x.get("description") else {}
+    details["dateTimeOriginal"] = taken(info)
+    if x.get("latitude") is not None and x.get("longitude") is not None:
+        details |= {"latitude": x["latitude"], "longitude": x["longitude"]}
+    return details
+
+
+def save_copy(client, info: dict, edits: Edits, t: tone.Tone) -> Copy:
+    """Upload what is on screen as a new picture beside the original."""
+    copy, ending = _drawn(client, info, edits, t)
+    name = Path(info["originalFileName"]).stem + (tr(" (redigert).png") if ending == ".png" else tr(" (redigert).jpg"))
+    new, known = client.store_copy(info, name, copy, "image/png" if ending == ".png" else "image/jpeg")
     if known and client.asset(new).get("isTrashed"):
         client.restore_assets([new])
         return Copy(name, known=True, binned=True)
     if known:
         return Copy(name, known=True)
-    x = info.get("exifInfo") or {}
-    details = {"description": x["description"]} if x.get("description") else {}
-    details["dateTimeOriginal"] = taken(info)    # date and place may have been corrected in Immich
-    if x.get("latitude") is not None and x.get("longitude") is not None:
-        details |= {"latitude": x["latitude"], "longitude": x["longitude"]}
     try:
         client.copy_details(info["id"], new)
-        client.update_assets([new], **details)
+        client.update_assets([new], **_details(info))
     except ImmichError as exc:                  # the picture itself is safe, so this is not a failure
         return Copy(name, lacks=explain(exc))
     return Copy(name)

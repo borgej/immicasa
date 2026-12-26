@@ -14,8 +14,8 @@ from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel
                                QVBoxLayout, QWidget)
 
 from core.language import decimal, tr
-from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
+from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
+                         MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
 from core.edits import Edits, original_size
 from core.library import Asset
@@ -526,6 +526,7 @@ class Viewer(QWidget):
     linked = Signal(tuple)                      # show other pictures: (kind, value, title)
     notice = Signal(str)
     named = Signal(str)                         # the file that is shown
+    replaced = Signal(object)                   # render.Over: the picture has new contents, and perhaps another id
     copied = Signal()                           # a new picture was added to the library
     carried = Signal(str, object)               # name, Tone: to be used on other pictures
     people_changed = Signal()
@@ -553,7 +554,9 @@ class Viewer(QWidget):
         self._saves = 0                         # how many are on their way, also for pictures left behind
         self._saving: Edits | None = None       # the edits now being stored
         self._people_lock = threading.Lock()    # looking for a name and making the person is one step
+        self._gave_way = False                  # the facts, to the tools in a narrow window
         self._copies = 0                        # uploads on their way
+        self._changing: set[str] = set()        # pictures that are being saved over. Nothing new is done to them meanwhile
         self._when_copied: list = []
         self.editing = False                    # the tools are only shown while editing
         self._full: QImage | None = None        # full size, fetched when zooming in
@@ -605,8 +608,8 @@ class Viewer(QWidget):
         carry = QAction(self, shortcut=QKeySequence("Ctrl+Shift+C"), shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         carry.triggered.connect(self._carry)
         self.addAction(carry)
-        self.b_copy = button("save", tr("L&agre som ny kopi"), lambda: self._save_copy(),
-                             tr("Originalen blir ikke endret"), "primary")
+        self.b_copy = button("save_copy", tr("Lagre &som kopi"), lambda: self._save_copy(),
+                             tr("Originalen blir ikke endret"), "plain")
         self.sliders: dict[str, Slider] = {}
         self.values: dict[str, QLabel] = {}
 
@@ -649,7 +652,9 @@ class Viewer(QWidget):
         self._tiles_due.timeout.connect(self._draw_tiles)
         self._redraw = QTimer(self, singleShot=True, interval=0)     # many slider steps, one drawing
         self._redraw.timeout.connect(self._draw_tone)
-        self.b_save = button("save", tr("L&agre endringer"), self._save, tr("Originalen beholdes i Immich"), "primary")
+        self.b_save = button("save", tr("L&agre"), lambda: self._save(), tr("Lagre endringene på bildet"), "primary")
+        self.b_back = button("reset", tr("&Hent tilbake originalen"), self._bring_back,
+                             tr("Bildet blir som før det ble redigert. Det redigerte legges i papirkurven."), "plain")
         self.tools = [self.b_crop, self.b_left, self.b_right, self.b_fliph, self.b_flipv]
         self.crop_bar = QWidget()
         self.shape = Choice()
@@ -735,7 +740,7 @@ class Viewer(QWidget):
             b.setCheckable(True)
             self.tab_buttons.append(b)
             tab_row.addWidget(b, 1)
-        self.side = panel(tab_row, 6, *self.tabs, 10, self.undo_bar, self.b_save, self.b_copy, self.hint)
+        self.side = panel(tab_row, 6, *self.tabs, 10, self.undo_bar, self.b_save, self.b_copy, self.b_back, self.hint)
         self._open_tab(0)
         self.people_title, self.about_title = heading(tr("Personer")), heading(tr("Om bildet"))
         self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
@@ -800,6 +805,7 @@ class Viewer(QWidget):
         bar.addWidget(self.clock)
         bar.addWidget(self.volume)
         bar.addWidget(self.caption, 1)
+        bar.addStretch(0)                       # takes the room when neither of those with a stretch is there
         self.b_out, self.b_in = (button("zoom_out", "", lambda: self.canvas.zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
                                  button("zoom_in", "", lambda: self.canvas.zoom(BUTTON_ZOOM), tr("Zoom inn")))
         for w in (self.b_out, self.b_in,
@@ -812,15 +818,11 @@ class Viewer(QWidget):
         self.film.resized.connect(lambda: self.asset and self._fill_film())
         self.side.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
         self.side.setMinimumHeight(TOOLS_LEAST)
-        rest = QSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        rest.setVerticalStretch(1)                      # gets what is left; on the widget, since full screen takes it out and back
-        self.about.setSizePolicy(rest)
+        self.about.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.about.setMinimumHeight(FACTS_LEAST)
         self.about.wish = FACTS_LEAST
-        self.between = QWidget()                        # so that the tools and the facts are two blocks
-        self.between.setFixedHeight(BLOCK_GAP)
-        middle, blocks, under, lay = QVBoxLayout(), QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
-        for box in (middle, blocks, under, lay):
+        middle, tools, under, lay = QVBoxLayout(), QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
+        for box in (middle, tools, under, lay):
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(0)
         for box in (middle, under, lay):
@@ -830,15 +832,15 @@ class Viewer(QWidget):
         self.stack.setParent(self)
         middle.addWidget(self.room, 1)
         middle.addWidget(self.bottom_bar)
+        tools.addWidget(self.side)                      # where the list is in the library
+        tools.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
+        under.addLayout(tools)
         under.addLayout(middle, 1)
-        for w in (self.side, self.between, self.about):
-            blocks.addWidget(w)
-        blocks.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))     # below the tools alone
-        under.addLayout(blocks)
+        under.addWidget(self.about)
         lay.addWidget(self.top_bar)
         lay.addLayout(under, 1)
         QWidget.setTabOrder(back, self.b_edit)
-        self.full = FullScreen(self, (self.top_bar, lay, 0), (self.bottom_bar, middle, 1), (self.about, blocks, 2))
+        self.full = FullScreen(self, (self.top_bar, lay, 0), (self.bottom_bar, middle, 1), (self.about, under, 2))
         self.full.came.connect(self._make_room)
         self.glasses = [Under(bar, self.canvas.behind) for bar in (self.top_bar, self.bottom_bar, self.side, self.about)]
         self.canvas.coloured.connect(self._recolour)
@@ -909,7 +911,8 @@ class Viewer(QWidget):
     def _show_about(self) -> None:
         shown = self.b_about.isChecked()
         self.full.pin(shown) if self.full.on else self.about.setVisible(shown)
-        self.between.setVisible(shown and self.editing)
+        self._gave_way = False
+        self._make_room()
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
@@ -920,11 +923,17 @@ class Viewer(QWidget):
 
     def _make_room(self) -> None:
         video = bool(self.asset and not self.asset.is_image)
-        self.caption.setVisible(not video or self.bottom_bar.width() >= CAPTION_ROOM or self.caption.hasFocus())
-        roomy = not video or self.bottom_bar.width() >= BAR_ROOM
+        width = self.bottom_bar.width()
+        if not self.full.on:                    # as it will be; the panels may just have come or gone
+            width = self.width() - 2 * EDGE - (SIDE + EDGE) * (self.editing + self.b_about.isChecked())
+        crowded = video or self.editing
+        self.caption.setVisible(not crowded or width >= (CAPTION_ROOM if video else WORDS_ROOM) or self.caption.hasFocus())
+        roomy = not crowded or width >= BAR_ROOM
         self.b_slides.setVisible(roomy)
+        for w in (self.b_out, self.b_in):       # nothing to zoom in a video yet, and the wheel does it too
+            w.setVisible(not video and width >= BAR_LEAST)
         words = tr("&Gjenopprett") if self.in_trash else tr("&Papirkurv")
-        said = words if self.bottom_bar.width() >= BAR_ROOM else ""
+        said = words if width >= BAR_ROOM else ""
         if self.b_trash.text() != said:
             self.b_trash.shorten(said)
         self.b_trash.setAccessibleName(words.replace("&", ""))
@@ -942,7 +951,15 @@ class Viewer(QWidget):
             self._stand_still()
         self.editing = on
         self.side.setVisible(on)
-        self.between.setVisible(on and self.b_about.isChecked())
+        if on and self.b_about.isChecked() and self.width() < BOTH_ROOM:       # the picture needs the room more
+            self.b_about.setChecked(False)
+            self.about.hide()
+            self._gave_way = True
+        elif not on and self._gave_way:
+            self.b_about.setChecked(True)
+            self.about.show()
+            self._gave_way = False
+        self._make_room()
         self.b_before.setVisible(on)
         self.b_edit.setText(tr("Fer&dig") if on else tr("&Rediger"))
         self.b_edit.setProperty("kind", "plain" if on else "primary")    # "Lagre" is the one that matters then
@@ -961,8 +978,8 @@ class Viewer(QWidget):
             self._crop_cancel()
         if self.unsaved:
             answer = self._ask_save() if self.writable else QMessageBox.StandardButton.Discard
-            if answer == QMessageBox.StandardButton.Save:
-                (self._save_copy if self.tone != Tone() else self._save)()
+            if answer in (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.SaveAll):
+                (self._save if answer == QMessageBox.StandardButton.Save else self._save_copy)()
             elif answer == QMessageBox.StandardButton.Discard:
                 self._discard()
             else:
@@ -1128,7 +1145,7 @@ class Viewer(QWidget):
         self._full_wanted, self._mapped = False, None
         self.saved = self.edits = Edits()
         self._forget()
-        self._raw_waiting = []
+        self._raw_waiting, self._typed = [], None
         self._copying = self._saving = None
         self.caption.clear()
         self.facts.show_facts([])
@@ -1157,7 +1174,9 @@ class Viewer(QWidget):
             w, h = original_size(self.info)
             if w and h:
                 self.saved = self.edits = Edits.from_api(items, w, h)
-            self.caption.setText((self.info.get("exifInfo") or {}).get("description") or "")
+            self.caption.setText((self.info.get("exifInfo") or {}).get("description") or "" if self._typed is None else self._typed)
+            self.caption.setModified(self._typed is not None)
+            self._typed = None
             self.facts.show_facts(describe(self.info))
             self.faces.show_faces(faces, self.writable and not self.in_trash)
             self._refresh()
@@ -1495,22 +1514,35 @@ class Viewer(QWidget):
         self._apply(Edits(), remember=False)
         self._refresh()
 
-    def _save_copy(self, then=None) -> None:
+    def _save_copy(self, then=None, over: bool = False) -> None:
+        """over: in the place of the picture."""
         self._copying = self.edits, self.tone
         if then:
             self._when_copied.append(then)
-        self._send_copy(self.client, self.info, self._copying, self._ticket)
+        self._send_copy(self.client, self.info, self._copying, self._ticket, over)
         self._refresh()
 
-    def _send_copy(self, c, info: dict, state: tuple[Edits, Tone], ticket: int) -> None:
+    def _save(self, then=None) -> None:
+        """On the picture itself."""
+        self._save_copy(then, over=True) if self.tone != Tone() or self.local else self._save_edits(then)
+
+    def _send_copy(self, c, info: dict, state: tuple[Edits, Tone], ticket: int, over: bool) -> None:
         self._copies += 1
+        if over:
+            self._changing.add(info["id"])
 
         def here() -> bool:
             return ticket == self._ticket and self._copying == state
 
-        def done(text):
+        def done(result):
             self._copies -= 1
-            if here():
+            self._changing.discard(info["id"])
+            swapped = over and result.new
+            if here() and swapped:
+                self._copying = None            # what is on screen is what the picture is now
+                self.saved, self.tone = self.edits, Tone()
+                self._forget()
+            elif here():
                 self._copying = None
                 self.edits = self.saved         # the original stays as it was
                 self._forget()
@@ -1519,24 +1551,76 @@ class Viewer(QWidget):
                     self._present(self._plain)
             self._refresh()
             self.stored.emit()
-            self.notice.emit(text)
-            self.copied.emit()
+            self.notice.emit(result.text if over else str(result))
+            if swapped:
+                self.replaced.emit(result)
+            else:
+                self.copied.emit()
             self._arrived()
 
         def failed(exc):
             self._copies -= 1
+            self._changing.discard(info["id"])
             if here():                          # everything is still on screen
                 self._copying = None
                 self._when_copied = []
                 self._set_editing(True)
                 return self._save_failed(exc)
+            self._refresh()
             # The user has moved on, so the changes only exist here.
-            if ask(self, tr("Kopien ble ikke lagret"), f"{tr('«{name}»', name=info['originalFileName'])}: {explain(exc)}", tr("Prøv igjen")):
-                self._send_copy(c, info, state, ticket)
+            if ask(self, tr("Endringene ble ikke lagret") if over else tr("Kopien ble ikke lagret"), f"{tr('«{name}»', name=info['originalFileName'])}: {explain(exc)}", tr("Prøv igjen")):
+                self._send_copy(c, info, state, ticket, over)
             elif not self._copies:
                 self._when_copied = []
-        self.notice.emit(tr("Lagrer kopien i full størrelse …"))
-        self.tasks.run(lambda: str(render.save_copy(c, info, *state)), done, failed)
+        self.notice.emit(tr("Lagrer i full størrelse …") if over else tr("Lagrer kopien i full størrelse …"))
+        self.tasks.run(lambda: (render.save_over if over else render.save_copy)(c, info, *state), done, failed)
+
+    def _bring_back(self) -> None:
+        a, c, ticket = self.asset, self.client, self._ticket
+        self._copying = self.edits, self.tone   # nothing is changed meanwhile
+        self._copies += 1
+        self._changing.add(a.id)
+
+        def work():
+            c.bring_back(a.id)
+            return render.Over(a.id, a.id, c.asset(a.id), render.decode(c.thumbnail(a.id, "preview")))
+
+        def ended():
+            self._copies -= 1
+            self._changing.discard(a.id)
+            if ticket == self._ticket:
+                self._copying = None
+            self._refresh()
+
+        def done(result):
+            ended()
+            self.stored.emit()
+            self.notice.emit(tr("Originalen er tilbake. Det redigerte bildet ligger i papirkurven."))
+            self.replaced.emit(result)
+            self._arrived()
+
+        def failed(exc):
+            ended()
+            self._when_copied = []
+            Message.warning(self, tr("Originalen ble ikke hentet"), explain(exc))
+        self.tasks.run(work, done, failed)
+        self._refresh()
+
+    def swapped(self, result: render.Over) -> None:
+        """The picture has got new contents, and perhaps another id. The list knows already."""
+        self.ahead.forget(result.old)
+        a = self.asset
+        if not a or a.id != result.new:
+            return
+        if result.preview is not None:
+            self.ahead.keep(a, result.preview)
+        typed = self.caption.text() if self.caption.isModified() else None
+        self._show()
+        self._typed = typed                     # a caption that was begun meanwhile
+
+    def _only_copy(self) -> str:
+        """Why what has been done here cannot be saved on the picture itself."""
+        return "" if not self.info or self.tone == Tone() and not self.local else render.why_not_over(self.client, self.info)
 
     @property
     def half_done(self) -> bool:
@@ -1564,7 +1648,7 @@ class Viewer(QWidget):
     @property
     def storing(self) -> bool:
         """What is on screen is on its way to the server, so it must not change."""
-        return self._copying is not None or self._saving is not None
+        return self._copying is not None or self._saving is not None or bool(self.asset and self.asset.id in self._changing)
 
     # ---- editing
     @property
@@ -1601,12 +1685,14 @@ class Viewer(QWidget):
         self.b_redo.setEnabled(bool(self._redo) and not cropping and not self.storing)
         self.b_carry.setEnabled(replace(self.tone, straighten=0, levels=None) != Tone() and not cropping)
         self.b_reset.setEnabled((lit or self.edits != Edits()) and not cropping and not self.storing)
-        self.b_save.setEnabled(dirty and self.writable and not cropping and not self.storing)
+        copy, only = (lit or dirty) and not cropping, self._only_copy()
+        self.b_save.setEnabled(copy and self.writable and known and not only and not self.in_trash and not self.storing)
         self.crop_bar.setVisible(cropping)
         self.undo_bar.setVisible(not cropping and (bool(self._undo or self._redo) or lit or self.edits != Edits()))
-        copy = lit or (dirty and self.local)
-        self.b_save.setVisible(dirty and not copy and not cropping)
-        self.b_copy.setVisible(copy and not cropping)
+        self.b_save.setVisible(copy and not only)
+        self.b_copy.setVisible(copy)
+        self.b_back.setVisible(not (lit or dirty or cropping) and bool(self.info and self.info.get("kept")))
+        self.b_back.setEnabled(self.writable and not self.storing)
         self.b_copy.setEnabled(self.writable and known and not self.in_trash and not self.storing)
         self.strength_box.setVisible(bool(self.tone.look))
         self.b_before.setEnabled(ready and not cropping and (lit or dirty))
@@ -1624,9 +1710,12 @@ class Viewer(QWidget):
         self.b_trash.set_glyph("reset" if self.in_trash else "trash")
         self.b_trash.setToolTip(trash_tip(self.in_trash, self.local))
         self.hint.setText(tr("Skrivebeskyttet: du kan prøve verktøyene, men ikke lagre.") if (dirty or lit) and not self.writable
-                          else tr("Lagres som en ny fil i samme mappe. Originalen blir ikke endret.") if copy and self.local and not cropping
-                          else tr("Immich kan ikke lagre slike endringer på selve bildet, så du får en ny kopi.") if lit and not cropping
-                          else tr("Dra i rammen for å velge utsnitt.") if cropping else "")
+                          else only if copy and only
+                          else tr("Når du lagrer, tas originalen vare på, så du kan hente den tilbake.") if copy and self.local
+                          else tr("Når du lagrer, overtar det nye bildet plassen, og det gamle legges i papirkurven i Immich.") if copy and lit
+                          else tr("Originalen beholdes i Immich, så du kan angre senere.") if copy
+                          else tr("Dra i rammen for å velge utsnitt.") if cropping
+                          else tr("Bildet lagres. Du kan redigere videre når det er ferdig.") if self.storing else "")
         self.hint.setVisible(bool(self.hint.text()))
         self.caption.setReadOnly(not self.writable)
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
@@ -1638,8 +1727,7 @@ class Viewer(QWidget):
         self.clock.setVisible(video)
         self.about_title.setText(tr("Om videoen") if video else tr("Om bildet"))
         self._make_room()
-        for w in (self.b_out, self.b_in, self.histogram):       # nothing to zoom or measure in a video yet
-            w.setVisible(not video)
+        self.histogram.setVisible(not video)
 
     def _with_raw(self, then) -> None:
         """Edits are drawn on the unedited picture, fetched once, the first time it is needed."""
@@ -1705,7 +1793,7 @@ class Viewer(QWidget):
         self._present(self._render())
         self._refresh()
 
-    def _save(self, then=None) -> None:
+    def _save_edits(self, then=None) -> None:
         a, c, edits, ticket = self.asset, self.client, self.edits, self._ticket
         items = edits.to_api(*original_size(self.info))
         self._saving = edits
@@ -1766,8 +1854,8 @@ class Viewer(QWidget):
         if not self.unsaved or not self.writable:
             return True
         answer = self._ask_save()
-        if answer == QMessageBox.StandardButton.Save:
-            (self._save_copy if self.tone != Tone() or self.local else self._save)(after_save)
+        if answer in (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.SaveAll):
+            (self._save if answer == QMessageBox.StandardButton.Save else self._save_copy)(after_save)
             return after_save is None
         return answer == QMessageBox.StandardButton.Discard
 
@@ -1781,12 +1869,18 @@ class Viewer(QWidget):
         return False
 
     def _ask_save(self):
-        B = QMessageBox.StandardButton
+        """Save is on the picture itself, and SaveAll a copy."""
+        B, only = QMessageBox.StandardButton, self._only_copy()
         box = Message(QMessageBox.Icon.Question, tr("Lagre endringene?"), tr("Bildet har endringer som ikke er lagret.") +
-                          (tr(" Du får en ny fil i samme mappe, og originalen blir ikke endret.") if self.local else
-                           tr(" Lys, farge og oppretting lagres i en ny kopi, og originalen blir ikke endret.") if self.tone != Tone() else ""),
-                          B.Save | B.Discard | B.Cancel, parent=self)
-        box.button(B.Save).setText(tr("&Lagre"))
+                          (" " + only if only else
+                           tr(" Lagrer du på bildet, tas originalen vare på.") if self.local else
+                           tr(" Lagrer du på bildet, legges det gamle i papirkurven i Immich.") if self.tone != Tone() else
+                           tr(" Originalen beholdes i Immich.")),
+                          B.SaveAll | B.Discard | B.Cancel | (B.NoButton if only else B.Save), parent=self)
+        if not only:
+            box.button(B.Save).setText(tr("&Lagre"))
+            box.setDefaultButton(B.Save)
+        box.button(B.SaveAll).setText(tr("Lagre &som kopi"))
         box.button(B.Discard).setText(tr("&Forkast"))
         box.button(B.Cancel).setText(tr("&Avbryt"))
         answer = box.exec()

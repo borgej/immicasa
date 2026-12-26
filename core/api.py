@@ -251,10 +251,10 @@ class ImmichClient:
         new = self.upload_asset(name, io.BytesIO(data), mime, info["fileCreatedAt"], hashlib.sha1(data).hexdigest())
         return new["id"], new.get("status") == "duplicate"
 
-    def copy_details(self, source: str, target: str) -> None:
-        """Same albums and star. Not shared links: an edited copy is not published by itself."""
+    def copy_details(self, source: str, target: str, instead: bool = False) -> None:
+        """Same albums and star. Not shared links, unless it takes the place of the other: an edited copy is not published by itself."""
         self.request("PUT", "/assets/copy", json={"sourceId": source, "targetId": target, "albums": True,
-                     "favorite": True, "sharedLinks": False, "stack": False, "sidecar": False})
+                     "favorite": True, "sharedLinks": instead, "stack": instead, "sidecar": False})
 
     def labels_of(self, ids: list[str]) -> dict[str, int]:
         """The labels on these pictures, and on how many of them each is. One question to the server per picture."""

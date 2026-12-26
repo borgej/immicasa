@@ -14,8 +14,8 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
 - **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
-- **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet blir nye kopier, og animerte bilder blir stillbilder i kopien. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
-- **Bildevisning:** filmstripe, zoom og bildetekst. Til høyre står dato, sted, kamera, histogram og hvem som er i bildet. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
+- **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet lagres på bildene eller som nye kopier, det velger du i listen **Lagre**. Animerte bilder kan bare lagres som kopi, og blir stillbilder. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
+- **Bildevisning:** filmstripe, zoom og bildetekst. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram og hvem som er i bildet. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram over «Om bildet», og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
@@ -29,8 +29,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk alltid**, **Søk én gang** eller **Ikke ta med**, og
 undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
 
-- Appen endrer aldri innholdet i bildefilene. Stjerner, album og bildetekster lagres i appens egen database.
-- Redigerte bilder lagres som en ny fil i samme mappe.
+- Bildefilene endres bare når du lagrer en redigering på bildet, og da tas originalen vare på. Stjerner, album og bildetekster lagres i appens egen database.
 - **Gi nytt navn** (F2) gir de valgte filene et felles navn med nummer, og datoen foran om du vil. Stjerner, album og etiketter følger med, og det gjør også XMP-filer fra Lightroom, darktable og digiKam. Ctrl+Z angrer. Blir appen stoppet midt i, får filene de gamle navnene igjen neste gang den starter. Er en fil i bruk i et annet program, får den navnet sitt når den er ledig.
 - Fargene i bildene finnes første gang du bruker fargefilteret. Det går i bakgrunnen, og bare én gang for hvert bilde. Bilder på en disk som ikke er koblet til, tas når den er tilbake.
 - **Papirkurv** legger filene i papirkurven i Windows.
@@ -73,8 +72,13 @@ Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde behol
 
 **Forbedre** strekker tonene mot svart og hvitt, demper fargestikk og justerer mellomtonene.
 
-Beskjæring, rotering og speiling lagres på bildet i Immich, og kan angres der. Alt annet lagres som en ny kopi,
-«navn (redigert).jpg», fordi Immich ikke kan lagre slike endringer. Originalen blir aldri endret.
+Du velger selv hvordan endringene lagres:
+
+- **Lagre som kopi** gir et nytt bilde, «navn (redigert).jpg», og det du redigerte blir ikke endret.
+- **Lagre på PC-en** erstatter filen. Originalen legges i den skjulte mappen `.immicasa-originals` ved siden av. **Hent tilbake originalen** står under verktøyene så lenge den finnes, og legger det redigerte bildet i papirkurven. Dette gjelder JPEG og PNG. Andre filtyper kan bare lagres som kopi. Endres filen siden av et annet program, kan originalen ikke hentes fra appen, men den ligger fortsatt i mappen.
+- **Lagre i Immich** legger beskjæring, rotering og speiling på bildet, og det kan angres der. Lys, farge, oppretting og effekter kan ikke Immich lagre selv. Da lastes det opp et nytt bilde som overtar album, stjerne, etiketter, dato, bildetekst og delte lenker, og det gamle legges i papirkurven i Immich. Ansikter må Immich finne på nytt, så navn du har satt for hånd, kan mangle. Med slike endringer kan bare JPEG og PNG lagres på bildet. HEIC, WebP, RAW, GIF og bilder med bevegelse (Live Photo) kan bare lagres som kopi.
+
+Sletter du et redigert bilde på PC-en, legges originalen også i papirkurven.
 
 ## Skrivebeskyttelse
 
@@ -86,7 +90,7 @@ Klikk hengelåsen øverst når du vil bruke stjerner, album, papirkurv, redigeri
 Velg ett eller flere bilder og trykk **T**. Skriv noen bokstaver og trykk Enter for å legge til etiketten, og Enter
 en gang til for å lagre. Klikk på en etikett for å fjerne den. Skråstrek gir nivåer: `Ferie/Italia`.
 
-For bilder på PC-en lagres etikettene bare i ImmiCasa, og bildefilene endres aldri. Når du bruker **Til Immich**, sendes
+For bilder på PC-en lagres etikettene bare i ImmiCasa, og de skrives ikke i bildefilene. Når du bruker **Til Immich**, sendes
 etikettene og bildeteksten med i en sidecar-fil (XMP). Finnes bildet i Immich fra før, legges bare etikettene til.
 Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligger i selve bildefilen.
 

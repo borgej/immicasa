@@ -87,7 +87,7 @@ GLYPHS = {
     "upload": "\ue898", "refresh": "\ue72c", "settings": "\ue713", "sun": "\ue706", "moon": "\ue708", "stop": "\ue71a",
     "tools": "\ue90f", "brush": "\ue771", "letters": "\ue8d2", "sort": "\ue8cb", "full": "\ue740", "sound": "\ue767", "silent": "\ue74f", "full_end": "\ue73f", "select_all": "\ue73a", "select_none": "\ue739", "globe": "\ue774", "falling": "\ue74b", "video": "\ue714", "whole": "\ue9a6", "actual": "\ue9a7", "own_size": "\ue73f", "width": "\ue8ab", "height": "\ue8cb", "fill": "\ue740", "export": "\uede1", "more": "\ue712", "pin": "\ue718", "close": "\ue711", "right": "\ue76c",
     "down": "\ue70d", "left": "\ue76b", "back": "\ue72b", "slides": "\ue786", "turn": "\ue7ad", "crop": "\ue7a8",
-    "undo": "\ue7a7", "save": "\ue74e", "info": "\ue946", "play": "\ue768", "pause": "\ue769", "place": "\ue707",
+    "undo": "\ue7a7", "save": "\ue74e", "save_copy": "\uea35", "info": "\ue946", "play": "\ue768", "pause": "\ue769", "place": "\ue707",
     "camera": "\ue722", "zoom_in": "\ue8a3", "zoom_out": "\ue71f", "check": "\ue73e", "file": "\ue8a5",
     "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
 }

@@ -10,7 +10,6 @@ from PySide6.QtTest import QTest
 import ui.fullscreen as fullscreen
 from test_ui import app  # noqa: F401
 from test_ui_local import open_local, win  # noqa: F401
-from core.config import BLOCK_GAP
 from ui.glass import EDGE
 from ui import prefs, render
 from version import __version__
@@ -391,25 +390,38 @@ def test_sizes_come_in_pages_when_many_are_chosen(app, monkeypatch):  # noqa: F8
     assert len(pages) == 1 and single == ["old"]                # not all the years in between
 
 
-def test_the_picture_stands_still_when_the_tools_come(win):  # noqa: F811
+def test_the_tools_on_the_left_and_the_facts_on_the_right(win):  # noqa: F811
     v = viewing(win)
-    before = v.canvas.target()
-    assert v.side.isHidden() and v.between.isHidden() and v.stack.geometry() == v.rect()
+    assert v.side.isHidden() and v.stack.geometry() == v.rect()
     v.toggle_editing()
     win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() > 200)
-    assert v.canvas.target() == before
-    assert v.side.x() == v.between.x() == v.about.x() and v.side.geometry().bottom() < v.between.y() < v.about.y()
+    assert v.side.x() == EDGE and v.side.y() == v.about.y() and v.about.geometry().right() >= v.width() - 2 - EDGE
+    assert v.side.geometry().right() < v.canvas.target().left() and v.canvas.target().right() < v.about.x()
     assert v.about.geometry().bottom() >= v.height() - 2 - EDGE        # and the facts have all the rest
     win.resize(1200, 860)
-    v._open_tab(2)                                              # a taller tab pushes the facts down
-    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() and v.about.y() == v.side.geometry().bottom() + 1 + BLOCK_GAP)
-    win.resize(1200, 560)
-    win.until(lambda: v.about.height() >= 160 and v.about.geometry().bottom() < v.height() and v.side.height() >= 200)
+    v._open_tab(2)
+    win.resize(1200, 600)
+    win.until(lambda: v.about.geometry().bottom() < v.height() and v.side.height() >= 200 and v.side.geometry().bottom() < v.height())
     v.b_about.click()
-    assert v.between.isHidden() and not v.side.isHidden()
+    assert v.about.isHidden() and not v.side.isHidden()
     v.b_about.click()
     v.toggle_editing()
-    assert v.side.isHidden() and v.between.isHidden() and not v.about.isHidden()
+    assert v.side.isHidden() and not v.about.isHidden()
+
+
+def test_the_facts_give_way_to_the_tools_in_a_narrow_window(win):  # noqa: F811
+    v = viewing(win)
+    win.resize(960, 640)
+    v.toggle_editing()
+    assert v.about.isHidden() and not v.b_about.isChecked()
+    v.toggle_editing()
+    assert not v.about.isHidden() and v.b_about.isChecked()
+    v.toggle_editing()
+    v.b_about.click()                                           # asked for: both, and everything in the bar has room
+    win.until(lambda: not v.about.isHidden() and v.bottom_bar.geometry().right() < v.about.x())
+    assert win.width() == 960 and v.bottom_bar.width() >= v.bottom_bar.minimumSizeHint().width()
+    v.toggle_editing()
+    assert not v.about.isHidden()
 
 
 def test_the_tools_stay_at_the_top_without_the_facts(win):  # noqa: F811
@@ -425,7 +437,7 @@ def test_the_tools_stay_at_the_top_without_the_facts(win):  # noqa: F811
     v.toggle_full()
     v.leave_full()
     v.toggle_editing()
-    win.until(lambda: v.side.y() == top and v.about.geometry().bottom() >= v.height() - 2 - EDGE and v.about.y() > v.side.geometry().bottom())
+    win.until(lambda: v.side.y() == top and v.about.geometry().bottom() >= v.height() - 2 - EDGE and v.about.y() == top)
 
 
 def test_the_sizes_are_not_asked_for_while_a_picture_is_shown(win, monkeypatch):  # noqa: F811

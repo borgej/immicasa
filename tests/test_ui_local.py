@@ -2,6 +2,7 @@
 
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -161,7 +162,7 @@ def test_an_edit_becomes_a_new_file(win):
     assert v.faces.isHidden() and v.b_person.isHidden() and "Windows" in v.b_trash.toolTip()
     v._set_editing(True)
     v.b_right.click()
-    assert not v.b_copy.isHidden() and v.b_save.isHidden()
+    assert not v.b_copy.isHidden() and not v.b_save.isHidden() and v.b_back.isHidden()
     v.b_copy.click()
     copy = Path(win.paths[2]).with_name(Path(win.paths[2]).stem + " (redigert).jpg")
     win.until(lambda: copy.exists() and win.catalog.total() == 5)
@@ -169,6 +170,53 @@ def test_an_edit_becomes_a_new_file(win):
     info = win.catalog.asset(ident(str(copy)))
     assert (info["width"], info["height"]) == (300, 400) and info["localDateTime"][:10] == "2024-05-12"
     win.until(lambda: not v._copies)
+
+
+def test_saving_on_the_file_and_bringing_the_original_back(win):
+    open_local(win)
+    path = Path(win.paths[2])
+    before, when = path.read_bytes(), path.stat().st_mtime
+    win.box.go_to((0, 0))
+    win._open_viewer()
+    v = win.viewer
+    win.until(lambda: v._plain is not None and v.info)
+    was, key = v.asset.id, v.asset.cache_key
+    v._set_editing(True)
+    v.b_right.click()
+    v.sliders["brightness"].setValue(30)
+    v.b_save.click()
+    win.until(lambda: not v._copies and v.info and v._plain is not None)
+    assert path.read_bytes() != before and win.catalog.total() == 4 and int(path.stat().st_mtime) == int(when)
+    assert v.asset.id == was and v.asset.cache_key != key and (v._plain.width() < v._plain.height()) and not v.unsaved
+    assert v.editing and not v.b_back.isHidden() and v.b_copy.isHidden()
+    v.b_back.click()
+    win.until(lambda: not v._copies and v.info and v._plain is not None)
+    assert path.read_bytes() == before and win.binned == [str(path)] and v.b_back.isHidden() and v.asset.cache_key == key
+    assert not list(path.parent.glob(".immicasa*"))
+
+
+def test_a_picture_that_is_being_saved_cannot_be_edited_meanwhile(win, monkeypatch):
+    open_local(win)
+    win.box.go_to((0, 0))
+    win._open_viewer()
+    v, go = win.viewer, threading.Event()
+    ready = lambda: v._plain is not None and v.info is not None
+    win.until(ready)
+    real = win.catalog.replace
+    monkeypatch.setattr(win.catalog, "replace", lambda *a: (go.wait(20), real(*a)))
+    was = v.asset.id
+    v._set_editing(True)
+    v.sliders["brightness"].setValue(30)
+    v.b_save.click()
+    v.step(1)
+    win.until(lambda: v.asset.id != was and ready())
+    assert v.sliders["gamma"].isEnabled()
+    v.step(-1)
+    win.until(lambda: v.asset.id == was and ready())
+    assert not v.sliders["gamma"].isEnabled() and not v.b_left.isEnabled() and v.hint.text()
+    go.set()
+    win.until(lambda: not v._copies and ready())
+    assert v.sliders["gamma"].isEnabled() and v.asset.id == was and not v.unsaved
 
 
 def test_upload_from_the_pc(win):

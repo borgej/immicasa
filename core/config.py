@@ -53,6 +53,11 @@ RAW = {".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", "
        ".gpr", ".3fr", ".fff", ".iiq", ".cap", ".x3f", ".erf", ".mef", ".mos", ".mrw", ".kdc", ".dcr"}     # also those that are not shown
 SAMPLE = 200                    # pixels along the longest side when colours are counted
 COPY_QUALITY = 95               # JPEG
+REPLACED = {".jpg", ".jpeg", ".jpe", ".png"}    # files on the PC that can be saved over: written the way they were
+ORIGINALS = ".immicasa-originals"       # beside the picture, and hidden. The search goes past names that begin with a dot
+DRAWN_WAIT = 12                 # seconds Immich gets to draw a new picture before it is shown without waiting
+HAND_TRIES = 3                  # looks at the old picture in Immich before it goes, until nothing more is said about it
+DRAWN_ASK = .5                  # seconds between each time it is asked
 DECODE_MB = 1024                # largest unpacked picture
 
 # The line that shows that something is on its way: when it appears, the least time it stays, seconds per pass
@@ -109,12 +114,15 @@ AHEAD_BYTES, AHEAD_WORKERS = 400 << 20, 2      # pictures ready beside the open 
 FULL_EDGE, FULL_LOOK_MS, FULL_REST_S, FULL_SLIDE_MS = 48, 50, 2.0, 140     # full screen: what slides in at the edges
 MOVING = {".gif", ".webp"}      # may be animations
 MOVING_MOST = 60 << 20
+BAR_LEAST = 420                 # below it the buttons for zoom are left out of the bar under the picture
+WORDS_ROOM = 620                # and below this the caption of a picture, while it is edited
 CAPTION_ROOM, BAR_ROOM, SEEK_LEAST = 1000, 800, 120     # below them a video has no caption field, and fewer words
 VOLUME_WIDTH, VOLUME_STEP, SAVE_SOON_MS = 96, 5, 400
 CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
 CHOSEN_LEAST, CHOSEN_MOST, CHOSEN_FEW = 110, 420, 200      # pixels; more pictures than this are asked for in pages
 GLASS_REST_MS = 120             # the glass around a picture takes its colours when the sliders have rested this long
-TOOLS_LEAST, FACTS_LEAST, BLOCK_GAP = 200, 160, 12       # heights: the tools, the facts below them, the space between
+TOOLS_LEAST, FACTS_LEAST = 200, 160     # heights
+BOTH_ROOM = 1100                # width of the window for the tools on the left and the facts on the right. Below it the facts give way
 FILM_MOST = 13                  # pictures in the strip above the open one
 KIND_PAGE = 1000                # Immich gives no more at a time
 NAMES_KEPT = 200_000            # file names whose place in the alphabet is remembered
@@ -152,7 +160,7 @@ BATCH_WORKERS = 3               # pictures being changed at the same time
 BATCH_PIXELS = 75_000_000       # and at most so many pixels in all of them: each takes up to 28 bytes of memory while it is changed
 BATCH_GIVE_UP = 3               # pictures in a row the server did not answer about, before the rest are left alone
 SAMPLES, SAMPLE_SIDE, SAMPLE_GAP = 4, 132, 8         # how many are shown first, and their size in pixels
-SAMPLE_LEAST = 72               # their size on a low screen
+SAMPLE_LEAST = 64               # their size on a low screen
 TITLE_BAR = 40                  # pixels above a dialog that Windows draws itself
 CARRIED_WIDTH = 300             # most pixels for the name of the picture an edit was copied from
 BATCH_WORDS = 92                # pixels for what stands before the samples and the choices

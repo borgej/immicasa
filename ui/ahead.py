@@ -36,6 +36,10 @@ class Ahead(QObject):
         for key in [k for k in self._kept if k[0] == asset_id]:
             self._bytes -= self._kept.pop(key).sizeInBytes()
 
+    def keep(self, a, image: QImage) -> None:
+        """A picture someone else has fetched."""
+        self._keep(_key(a), image)
+
     def has(self, a) -> bool:
         return _key(a) in self._kept
 

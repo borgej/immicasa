@@ -14,8 +14,8 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 - **Search:** in Immich by content (“children on the beach”) or file name. On the PC the hits come while you type, from file names, folders, labels and captions. Esc takes you back.
 - **Colours:** open the list **All colours** above the pictures (Ctrl+Shift+F) and choose a colour. The number on the right shows how many pictures have it. It can be combined with folders, albums, labels and searches. You can also type “colour:blue” or “colour:black-and-white” in the search field.
 - **The window:** size and place are remembered. The version is in the title bar.
-- **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else makes new copies, and animated pictures become still pictures in the copy. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
-- **Picture view:** film strip, zoom and caption. On the right are date, place, camera, histogram and who is in the picture. Click a date, person, place, camera or label to see the other pictures. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
+- **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else is saved on the pictures or as new copies, as you choose in the list **Save**. Animated pictures can only be saved as copies, and become still pictures. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
+- **Picture view:** film strip, zoom and caption. **Edit** (E) opens the editing tools on the left. On the right are date, place, camera, histogram and who is in the picture. Click a date, person, place, camera or label to see the other pictures. From a date, **Back** takes you to the same place in **All pictures**, also when you came from a person or an album. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
 - **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them above “About the picture”, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
@@ -29,8 +29,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 Press **Folders** and choose what to include. Each folder can be set to **Always search**, **Search once** or **Leave out**, and
 subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
 
-- The app never changes the contents of the picture files. Stars, albums and captions are stored in the app's own database.
-- Edited pictures are saved as a new file in the same folder.
+- The picture files are only changed when you save an edit on the picture, and then the original is kept. Stars, albums and captions are stored in the app's own database.
 - **Rename** (F2) gives the selected files a common name with numbers, and the date first if you like. Stars, albums and labels come along, and so do XMP files from Lightroom, darktable and digiKam. Ctrl+Z undoes it. If the app is stopped half-way, the files get their old names back the next time it starts. A file that is in use by another program gets its name when it is free.
 - The colours of the pictures are found the first time you use the colour filter. That happens in the background, and only once for each picture. Pictures on a disk that is not connected are done when it is back.
 - **Trash** puts the files in the Recycle Bin in Windows.
@@ -73,8 +72,13 @@ The files that are not kept are moved to the trash in Immich. When one picture i
 
 **Enhance** stretches the tones towards black and white, reduces colour casts and adjusts the midtones.
 
-Cropping, rotating and mirroring are saved on the picture in Immich, and can be undone there. Everything else is saved as a new copy,
-“name (edited).jpg”, because Immich cannot store such changes. The original is never changed.
+You choose how the changes are saved:
+
+- **Save as copy** makes a new picture, “name (edited).jpg”, and the one you edited is not changed.
+- **Save on the PC** replaces the file. The original is put in the hidden folder `.immicasa-originals` beside it. **Bring back the original** is below the tools for as long as it exists, and moves the edited picture to the recycle bin. This goes for JPEG and PNG. Other types of files can only be saved as a copy. If another program changes the file later, the app cannot bring the original back, but it is still in the folder.
+- **Save in Immich** puts cropping, rotating and mirroring on the picture, and that can be undone there. Immich cannot store light, colour, straightening and effects itself. A new picture is then uploaded, which takes over the albums, star, labels, date, caption and shared links, and the old one is moved to the trash in Immich. Immich has to find the faces again, so names you have set by hand may be missing. With such changes, only JPEG and PNG can be saved in place. HEIC, WebP, RAW, GIF and pictures with motion (Live Photo) can only be saved as a copy.
+
+If you delete an edited picture on the PC, the original goes to the recycle bin too.
 
 ## Read-only
 
@@ -86,7 +90,7 @@ Click the padlock at the top when you want to use stars, albums, the trash, edit
 Select one or more pictures and press **T**. Type some letters and press Enter to add the label, and Enter
 once more to save. Click a label to remove it. A slash makes levels: `Holiday/Italy`.
 
-For pictures on the PC the labels are only stored in ImmiCasa, and the picture files are never changed. When you use **To Immich**, the
+For pictures on the PC the labels are only stored in ImmiCasa, and are not written in the picture files. When you use **To Immich**, the
 labels and the caption are sent along in a sidecar file (XMP). If the picture is in Immich already, only the labels are added.
 If you remove *all* the labels from a picture, Immich may still read those that are in the picture file itself.
 
