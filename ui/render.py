@@ -14,7 +14,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QSize
 from PySide6.QtGui import QImage, QImageReader, QPainter, QTransform
 
 from core.language import tr
-from core import config, exif, tone
+from core import alike, config, exif, tone
 from core.api import ImmichError
 from core.edits import FULL, Edits, original_size
 from core.problems import explain
@@ -155,6 +155,16 @@ def small_pixels(image: QImage) -> bytes:
     """Enough of the picture to count its colours."""
     return pixels(image.scaled(config.SAMPLE, config.SAMPLE, Qt.AspectRatioMode.KeepAspectRatio,
                                Qt.TransformationMode.SmoothTransformation))
+
+
+def small_print(image: QImage) -> bytes | None:
+    """What core/alike.py compares pictures by."""
+    if image.isNull():
+        return None
+    small = image.scaled(alike.SIDE, alike.SIDE, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    small = small.convertToFormat(QImage.Format.Format_Grayscale8)
+    data, line = bytes(small.constBits()), small.bytesPerLine()
+    return b"".join(data[y * line:y * line + alike.SIDE] for y in range(alike.SIDE))
 
 
 def measured(t: tone.Tone, image: QImage) -> tone.Tone:

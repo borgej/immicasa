@@ -597,7 +597,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
     win._context_menu(QPoint())
-    assert len(seen) == 11 and all(seen) and len(set(seen)) == 11, seen
+    assert len(seen) == 12 and all(seen) and len(set(seen)) == 12, seen
 
 
 def test_words_for_one_and_a_long_name(win, monkeypatch):  # noqa: F811

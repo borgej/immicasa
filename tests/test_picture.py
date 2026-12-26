@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QTransform
 from core import exif
 from core.tone import Tone, apply, find_levels
 from ui import render
-from ui.effects import EFFECTS, with_effect
+from ui.effects import EFFECTS, FRAMED, with_effect
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -82,7 +82,7 @@ def test_effects_keep_the_size_and_change_something(name):
 def test_effects_keep_half_transparency():
     image = QImage(300, 200, QImage.Format.Format_RGBA8888)
     image.fill(QColor(180, 90, 40, 100))
-    for name in EFFECTS:
+    for name in set(EFFECTS) - set(FRAMED):      # behind a frame there is paper
         for strength in (50, 100):
             assert with_effect(image, name, strength).pixelColor(150, 100).alpha() == 100, name
 
@@ -92,7 +92,7 @@ def test_effects_keep_transparency():
     for x in range(20):
         for y in range(40):
             image.setPixelColor(x, y, QColor(0, 0, 0, 0))
-    for name in EFFECTS:
+    for name in set(EFFECTS) - set(FRAMED):      # behind a frame there is paper
         assert with_effect(image, name, 100).pixelColor(3, 3).alpha() == 0, name
 
 

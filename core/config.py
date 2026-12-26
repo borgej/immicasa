@@ -125,6 +125,11 @@ CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
 CHOSEN_LEAST, CHOSEN_MOST, CHOSEN_FEW = 110, 420, 200      # pixels; more pictures than this are asked for in pages
 GLASS_REST_MS = 120             # the glass around a picture takes its colours when the sliders have rested this long
 TOOLS_LEAST, FACTS_LEAST = 200, 160     # heights
+# The same picture elsewhere (core/alike.py). How different two may be is in shades of grey, from 0 to 255, on average.
+ALIKE_SAME, ALIKE_LIKE, ALIKE_CODE = 2.0, 9.0, 14.0
+ALIKE_SHAPE, ALIKE_MS = 0.03, 1500      # how different their shape and length may be
+ALIKE_MOST, ALIKE_LOOK_AT = 60, 200     # so many that are only like it are shown, and so many are looked at in Immich
+ALIKE_BATCH, ALIKE_WORKERS, ALIKE_KEPT = 96, 6, 100_000
 MEND_AWAY, MEND_WAYS = (2.2, 3.5), 12   # where to look for what can cover a spot: so many sizes of it away, in so many directions
 MEND_LEAST, MEND_MOST, MEND_SIZE = 4, 80, 20     # thousandths of the longest side
 TOOLS_ROOM = 90                 # for the tools themselves, between the tabs and the buttons

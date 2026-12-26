@@ -1027,3 +1027,60 @@ def test_a_file_that_cannot_take_the_words_is_told_about_once(win, monkeypatch):
     win.write_words(quiet=True)
     win.until(lambda: not win._writing_words)
     assert len(told) == 1
+
+
+def test_the_same_picture_elsewhere(win):
+    import shutil
+
+    from test_alike import scene
+    folder = win.pictures
+    for p in win.paths:
+        os.remove(p)
+    scene(1).save(str(folder / "one.jpg"), "JPG", 92)
+    scene(1).scaled(450, 300).save(str(folder / "small.jpg"), "JPG", 60)
+    scene(2).save(str(folder / "other.jpg"), "JPG", 92)
+    shutil.copy(folder / "one.jpg", folder / "copy.jpg")
+    open_local(win)
+    ids = {win.client.asset(a.id)["originalFileName"]: a for s in win.box.view_data.sections for a in s.assets or ()}
+    for _ in range(2):                          # the second time the prints are there
+        win.box.selected = {ids["one.jpg"].id: ids["one.jpg"]}
+        win.find_alike()
+        win.until(lambda: win.box.view_data and win.box.view_data.title == "Like bilder")
+        found = [(s.title, [win.client.asset(a.id)["originalFileName"] for a in s.assets]) for s in win.box.view_data.sections]
+        assert found == [("Dette bildet", ["one.jpg"]), ("Samme fil", ["copy.jpg"]), ("Samme bilde i en annen utgave", ["small.jpg"])]
+        assert not win.b_back.isHidden()
+        shown = win.box.view_data
+        win.reload()                            # fetched again, as after a change
+        win.until(lambda: win.box.view_data and win.box.view_data is not shown)
+        assert len(win.box.view_data.sections) == 3
+        win.b_back.click()
+        win.until(lambda: win.box.view_data and win.box.view_data.title != "Like bilder")
+
+
+def test_the_menu_of_an_open_picture(win, monkeypatch):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QContextMenuEvent
+    open_local(win)
+    win.box.go_to((0, 0))
+    win._open_viewer()
+    v = win.viewer
+    win.until(lambda: v._plain is not None)
+    asset = v.asset
+    monkeypatch.setattr("ui.viewer.Menu.exec", lambda self, _pos: self.actions()[0].trigger())
+    v.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, v.canvas.mapTo(v, v.canvas.target().center().toPoint()), QPoint()))
+    win.until(lambda: win.box.view_data and win.box.view_data.title == "Like bilder")
+    assert win.box.view_data.sections[0].assets[0].id == asset.id
+    win.b_back.click()
+    win.until(lambda: win.pages.currentWidget() is v and v.asset and v.asset.id == asset.id)
+
+
+def test_a_picture_without_copies_says_so(win):
+    from test_alike import scene
+    for n, p in enumerate(win.paths):
+        scene(n).save(p)
+    open_local(win)
+    said = []
+    win.toast = lambda text, *_a, **_k: said.append(text)
+    win.find_alike(win.box.loaded_assets()[0])
+    win.until(lambda: said)
+    assert said == ["Fant ingen andre som ligner."] and len(win.box.view_data.sections) == 1

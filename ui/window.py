@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import subprocess
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
 from shiboken6 import isValid
 
 from core.language import many, tr, number
-from core import colours, config, credentials, parts, settings, transfer
+from core import alike, colours, config, credentials, parts, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
@@ -33,13 +34,13 @@ from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
 from core.video import VideoRelay
 from ui.activity import ActivityLine
-from ui.colour_bar import ColourChoice, Counting
+from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
 from ui.dialogs import LabelDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
-from ui import batch, film, prefs, shell
+from ui import batch, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -63,6 +64,17 @@ NO_HITS = tr("Fant ingen bilder. Prøv andre ord.")
 NONE_TODAY = tr("Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde for å se en annen dag.")
 ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST, "up"), (tr("Filnavn A–Å"), NAME, "letters"),
           (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
+
+
+class Comparing:
+    """Makes the view with the same picture elsewhere. Each time it is fetched it can be stopped by itself."""
+
+    def __init__(self, make: Callable[[threading.Event], View]):
+        self._make = make
+
+    def anew(self) -> tuple[Callable[[], View], threading.Event]:
+        cancel = threading.Event()
+        return lambda: self._make(cancel), cancel
 
 
 class Hits:
@@ -215,6 +227,7 @@ class Window(QMainWindow):
     root = bar = None                           # before they are made, `eventFilter` is asked about others
 
     _progress = Signal(object, int, int, str)
+    _compared = Signal(object, int, int)
 
     def __init__(self, icon: QIcon):
         super().__init__()
@@ -273,6 +286,8 @@ class Window(QMainWindow):
         self._starred: dict[str, tuple[int, bool]] = {}         # and those that got a star or lost it
         self._fresh = 0                         # the pictures are being fetched too: ASKED for by the user, or CALM
         self._due = False                       # the pictures shown are to be fetched again when that disturbs nobody
+        self._comparing: threading.Event | None = None      # stops the search for the same picture
+        self._compared.connect(self._tell_compared)
         self._seeking = False                   # colours are being looked for
         self._unseen = False                    # that stopped before all the pictures had been looked at
         self._regret, self._regret_ends = None, False       # undoes the last change to many files; ends: another was made since
@@ -685,6 +700,8 @@ class Window(QMainWindow):
     def _follow(self, link: tuple) -> None:
         """A date, person, place, camera or tag was clicked beside a picture."""
         kind, value, title = link
+        if kind in ("alike", "yearly"):
+            return self.find_alike(value) if kind == "alike" else self.same_day(value)
         c = self.client
         order = lambda: self._as_shown          # not the boxes themselves: this runs on another thread
         jobs = {"day": lambda: day_view(c, value, **order()), "person": lambda: timeline_view(c, title, personId=value, **order()),
@@ -697,10 +714,36 @@ class Window(QMainWindow):
         if leaves:                              # a date is not about the person or the album one came from
             self._back = lambda: self._among_all(asset)
 
-    def same_day(self) -> None:
+    def same_day(self, opened: Asset | None = None) -> None:
         """The day of the chosen picture, in every year."""
-        (asset,), c = self.box.selected.values(), self.client
-        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], **self._as_shown), None)
+        (asset,), c = [opened] if opened else self.box.selected.values(), self.client
+        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], **self._as_shown), opened or None)
+
+    def find_alike(self, opened: Asset | None = None) -> None:
+        """The same picture elsewhere in what is open: the PC, or Immich."""
+        (asset,), c, thumbs = [opened] if opened else self.box.selected.values(), self.client, self.thumbs
+        at_hand = AtHand(c) if c.is_local else c
+
+        def make(cancel: threading.Event) -> View:
+            def see(a: Asset) -> bytes | None:
+                try:
+                    return None if cancel.is_set() else render.small_print(thumbs.fetch(at_hand, a.cache_key, "asset", a.id))
+                except Exception:               # one that cannot be drawn or reached now is only left out
+                    return None
+
+            def tell(n: int, whole: int) -> None:
+                with contextlib.suppress(RuntimeError):     # the window closed meanwhile
+                    self._compared.emit(cancel, n, whole)
+            if c.is_local:
+                return alike.in_library(c, asset.id, title, see, tell, cancel)
+            return alike.on_server(c, asset, title, see, tell, cancel)
+        title = tr("Like bilder")
+        self._visit(title, Comparing(make), opened or None,
+                    lambda view: None if len(view.sections) > 1 else self.toast(tr("Fant ingen andre som ligner.")))
+
+    def _tell_compared(self, cancel: threading.Event, n: int, whole: int) -> None:
+        if cancel is self._comparing and self._on_way:
+            self.box.set_view(None, tr("Sammenligner bilder … {n} av {whole}", n=number(n), whole=number(whole)))
 
     def _among_all(self, asset: Asset) -> None:
         """Alle bilder, where this picture is."""
@@ -1809,6 +1852,9 @@ class Window(QMainWindow):
     def _turn_page(self) -> None:
         """What is on its way must not take over from what is shown now."""
         self._ticket += 1
+        if self._comparing is not None:
+            self._comparing.set()
+            self._comparing = None
         self._arriving, self._on_way, self._reopening = None, False, False
 
     def _blank(self, title: str, message: str) -> None:
@@ -1842,6 +1888,8 @@ class Window(QMainWindow):
             self._blank(title, tr("Henter bilder …"))
         self._arriving, self._on_way = shown, True
         ticket, began = self._ticket, self._edition
+        if isinstance(make, Comparing):
+            make, self._comparing = make.anew()
 
         def done(view):
             if ticket == self._ticket and calm and self.pages.currentWidget() is self.viewer:
@@ -1911,7 +1959,7 @@ class Window(QMainWindow):
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
         self.order.setEnabled(not view.ranked)
-        self.order.setToolTip(tr("Immich viser de som ligner mest først") if view.ranked else tr("Rekkefølgen bildene vises i"))
+        self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked else tr("Rekkefølgen bildene vises i"))
         videos = self._as_shown.get("kind") == "video"
         self.view_count.setText(in_words(0, view.total) if videos and view.total else
                                 pictures(view.total))
@@ -2058,6 +2106,7 @@ class Window(QMainWindow):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
         menu.addAction(icon("today"), tr("Samme &dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
+        menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
         if self.local:
             menu.addSeparator()
             menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
@@ -2812,6 +2861,8 @@ class Window(QMainWindow):
             return
         if self.viewer.busy(self._close_again):
             return self.toast(tr("Lagrer endringene. Appen lukkes når det er gjort."))
+        if self._comparing is not None:
+            self._comparing.set()
         self.finder.stop(wait=2)
         self.counting.stop(wait=2)
         self.recognition.stop()

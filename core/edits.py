@@ -69,6 +69,11 @@ class Edits:
         left, top, right, bottom = self.crop
         return left + x * (right - left), top + y * (bottom - top)
 
+    def ahead(self, x: float, y: float) -> tuple[float, float]:
+        """The opposite of `behind`. Outside 0..1 when it was cropped away."""
+        left, top, right, bottom = self.crop
+        return self._show((x - left) / (right - left), (y - top) / (bottom - top))
+
     def to_api(self, width: int, height: int) -> list[dict]:
         out: list[dict] = []
         x, y = round(self.crop[0] * width), round(self.crop[1] * height)

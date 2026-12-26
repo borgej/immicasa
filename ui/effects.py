@@ -346,10 +346,17 @@ SPOTTED = {"focal_bw", "zoom"}                  # the user points at what they a
 SIZED = {"pixels", "border", "shadow", "museum", "polaroid"}        # the strength is how large, and not how much shows through
 
 
+FRAMED = "border", "shadow", "museum", "polaroid"
+
+
 def with_effect(image: QImage, name: str, strength: int, tint: str = "", spot: tuple[float, float] = (0.5, 0.5)) -> QImage:
     if not strength:
         return image
     see_through = image.hasAlphaChannel()
+    if see_through and name in FRAMED:          # there is something behind it now
+        whole = QImage(image.size(), QImage.Format.Format_RGB32)
+        whole.fill(QColor("white"))
+        image, see_through = painted(whole, image), False
     solid = image.convertToFormat(QImage.Format.Format_RGBX8888)
     solid.setColorSpace(QColorSpace())          # with one, Qt makes other greys, and the copy would differ
     given = ([strength / 100] if name in SIZED else []) + ([tint or TINTED[name]] if name in TINTED else []) + ([spot] if name in SPOTTED else [])

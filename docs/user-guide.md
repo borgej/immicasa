@@ -82,11 +82,22 @@ The list can be divided:
 
 The files that are not kept are moved to the trash in Immich. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
 
+## The same picture elsewhere
+
+Right-click a picture and choose **Find the same picture**. The app then shows, under a heading each:
+
+- **The same file:** exact copies in other folders. Immich never keeps two of these, so this is only for the PC.
+- **The same picture in another version:** another size, quality or file type.
+- **Very much alike:** for example the next picture of a series.
+
+It searches what is open: the PC, or Immich. The first search on the PC takes a while when there are many pictures, and later ones are quick. Cropped and turned copies are not found. Nothing is deleted.
+
 ## Editing
 
 - **Basic:** cropping with fixed shapes, rotating, mirroring, straightening, Enhance, Auto contrast, Auto colour and fill light.
 - **Light:** highlights, shadows, brightness, contrast, gamma and colour temperature.
-- **Effects:** 15 effects with a strength, among them sepia, black & white, vignette and Lomo.
+- **Retouch** (under Basic): click on spots and scratches to cover them with what is around them, or on red eyes to make them dark. The slider sets the size of the ring. Esc ends.
+- **Effects:** 36 effects with a strength, among them sepia, black & white, vignette, Lomo, HDR, pencil and frames. Tint, Colour filter, Sky, Neon and the frames have a colour you choose. For Focal colour and Focal zoom, click in the picture where the effect is to be. For the frames and Pixels, the strength is the size.
 
 **Enhance** stretches the tones towards black and white, reduces colour casts and adjusts the midtones.
 
@@ -94,7 +105,7 @@ You choose how the changes are saved:
 
 - **Save as copy** makes a new picture, “name (edited).jpg”, and the one you edited is not changed.
 - **Save on the PC** replaces the file. The original is put in the hidden folder `.immicasa-originals` beside it. **Bring back the original** is below the tools for as long as it exists, and moves the edited picture to the recycle bin. This goes for JPEG and PNG. Other types of files can only be saved as a copy. If another program changes the file later, the app cannot bring the original back, but it is still in the folder.
-- **Save in Immich** puts cropping, rotating and mirroring on the picture, and that can be undone there. Immich cannot store light, colour, straightening and effects itself. A new picture is then uploaded, which takes over the albums, star, labels, date, caption and shared links, and the old one is moved to the trash in Immich. Immich has to find the faces again, so names you have set by hand may be missing. With such changes, only JPEG and PNG can be saved in place. HEIC, WebP, RAW, GIF and pictures with motion (Live Photo) can only be saved as a copy.
+- **Save in Immich** puts cropping, rotating and mirroring on the picture, and that can be undone there. Immich cannot store light, colour, straightening, retouching and effects itself. A new picture is then uploaded, which takes over the albums, star, labels, date, caption and shared links, and the old one is moved to the trash in Immich. Immich has to find the faces again, so names you have set by hand may be missing. With such changes, only JPEG and PNG can be saved in place. HEIC, WebP, RAW, GIF and pictures with motion (Live Photo) can only be saved as a copy.
 
 If you delete an edited picture on the PC, the original goes to the recycle bin too.
 

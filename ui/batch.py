@@ -374,6 +374,8 @@ class BatchDialog(Dialog):
     def _changed(self) -> None:
         base = self._carried[1] if self.use.isChecked() else Tone()
         look = self.look.currentData()
+        if look != base.look:                   # the colour belonged to another effect
+            base = replace(base, tint="", spot=Tone().spot)
         self.recipe = replace(self.recipe, over=self.where.currentData(), tone=replace(base, auto=self.auto.currentData(), look=look, levels=None,
                                                         strength=self.strength.value() if look else 100))
         self.strength.setEnabled(bool(look))

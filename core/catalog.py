@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS moving (
   n INTEGER PRIMARY KEY, job TEXT, picture TEXT, kind INTEGER, goal TEXT, other TEXT, now TEXT, disk TEXT, inode TEXT,
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
+CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
 """
 # unwritten: what is to be put in the files themselves, when the user has asked for that. what: a label that was put on or taken
@@ -523,6 +524,33 @@ class Catalog(Faces):
             now = {i: _version(r) for _bits, i, _v in found
                    if (r := db.execute("SELECT size, mtime FROM files WHERE id = ?", (i,)).fetchone())}
             db.executemany("UPDATE files SET colours = ? WHERE id = ?", [(bits, i) for bits, i, v in found if now.get(i) == v])
+
+    # ---- the same picture elsewhere (core/alike.py)
+    def of_size(self, size: int) -> list[tuple[str, str]]:
+        """Files that may be the same one, as (id, path)."""
+        return [(r[0], r[1]) for r in self.db.execute("SELECT id, path FROM files WHERE size = ? AND whole", (size,))]
+
+    def prints(self, images: bool) -> list[tuple[str, str, float, int | None, bytes | None]]:
+        """(id, version, shape, length, print) of every picture, or every video. The print is None until somebody has made it."""
+        rows = self.db.execute("SELECT id, size, mtime, width, height, duration, prints.version, print FROM files "
+                               "LEFT JOIN prints ON file = id WHERE image = ? AND whole", (int(images),))
+        return [(r["id"], v := _version(r), r["width"] / r["height"] if r["width"] and r["height"] else 0.0, r["duration"],
+                 r["print"] if r["version"] == v else None) for r in rows]
+
+    def forget_prints(self) -> None:
+        """Those of files that are gone."""
+        with self.write() as db:
+            db.execute("DELETE FROM prints WHERE file NOT IN (SELECT id FROM files)")
+
+    def set_prints(self, found: list[tuple[bytes, str, str]]) -> None:
+        """(print, id, version) for each."""
+        with self.write() as db:
+            db.executemany("INSERT OR REPLACE INTO prints (print, file, version) VALUES (?, ?, ?)", found)
+
+    def some(self, ids: list[str]) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM files LEFT JOIN marks ON file = id WHERE id IN (SELECT value FROM json_each(?))",
+                               (json.dumps(ids),))
+        return [self._dto(r) for r in rows]
 
     def look_again(self) -> None:
         """Pictures nobody could draw the last time. Windows may have learned it since."""

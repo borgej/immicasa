@@ -69,3 +69,19 @@ def test_the_place_on_the_screen_is_found_in_the_original(edits, degrees):
 def test_what_is_put_right_follows_turns_and_is_forgotten_by_none():
     e = Edits(mends=(Mend("eye", .5, .5, .1),)).turned(90).flipped("horizontal").with_shown_crop((0, 0, .5, .5))
     assert e.mends and e.to_api(100, 100) == Edits(e.crop, e.angle, e.mirrored).to_api(100, 100)
+
+
+def test_a_place_is_followed_both_ways():
+    e = Edits((.1, .2, .7, .9), 90, True)
+    assert e.behind(*e.ahead(.3, .4)) == pytest.approx((.3, .4))
+
+
+def test_a_frame_is_whole_around_a_see_through_picture():
+    from ui.effects import with_effect
+    half = QImage(200, 100, QImage.Format.Format_ARGB32)
+    half.fill(Qt.GlobalColor.transparent)
+    p = QPainter(half)
+    p.fillRect(0, 0, 100, 100, QColor("red"))
+    p.end()
+    out = with_effect(half, "border", 100, "#000000")
+    assert out.pixelColor(199, 50) == QColor("black") and out.pixelColor(150, 50) == QColor("white")

@@ -28,7 +28,7 @@ from core.tone import Tone
 from ui import glass, mend, prefs, render
 from ui.ahead import Ahead
 from ui.fullscreen import FullScreen
-from ui.glass import EDGE, Message, Under
+from ui.glass import EDGE, Menu, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
 from ui.dialogs import PersonDialog, ask
@@ -37,7 +37,7 @@ from ui.glide import Glide
 from ui.screen import LIVE, Screen
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
-from ui.theme import CAPTION, Button, Choice, Slider, dark, font, theme
+from ui.theme import CAPTION, Button, Choice, Slider, dark, font, icon, theme
 
 
 class Block(QScrollArea):
@@ -337,7 +337,7 @@ class Canvas(QWidget):
         self._drag = self._area = None
 
     def mouseDoubleClickEvent(self, e) -> None:
-        if e.button() == Qt.MouseButton.LeftButton and self.crop is None and not self.marking:
+        if e.button() == Qt.MouseButton.LeftButton and self.crop is None and not self.marking and not self.pointing:
             self._let_go()
             return self.full_wanted.emit()
         super().mouseDoubleClickEvent(e)
@@ -1575,7 +1575,8 @@ class Viewer(QWidget):
     # ---- light and colour
     def _present(self, image: QImage, keep_zoom: bool = False) -> None:
         self._base = image
-        shown = render.toned(image, self.tone, straighten=self.canvas.crop is None)     # crop frames the level picture
+        tone = replace(self.tone, look="") if self.mending else self.tone      # a frame would move what is to be clicked on
+        shown = render.toned(image, tone, straighten=self.canvas.crop is None)     # crop frames the level picture
         self.canvas.set_image(prefs.shown(shown), keep_zoom)
         self._want_detail()
         self.histogram.show_pixels(render.small_pixels(shown))
@@ -1665,7 +1666,9 @@ class Viewer(QWidget):
         self._change_tone(replace(self.tone, tint="" if colour == TINTED[self.tone.look] else colour))
 
     def _mend(self, kind: str) -> None:
-        self.mending = kind if self.editing and self.canvas.image is not None else ""
+        before, self.mending = self.mending, kind if self.editing and self.canvas.image is not None else ""
+        if bool(before) != bool(self.mending) and self.tone.look:
+            self._redraw.start()
         self.mend_hint.setText(tr("Klikk på flekken eller ripa. Ringen må gå litt utenfor den. Esc avslutter.") if kind == "spot" else
                                tr("Klikk midt i hvert røde øye. Ringen må dekke pupillen. Esc avslutter."))
         self._show_brush()
@@ -1688,9 +1691,10 @@ class Viewer(QWidget):
             degrees = self.tone.straighten / 100 * STRAIGHTEN
             turned = self._raw.size() if self.edits.angle % 180 == 0 else self._raw.size().transposed()
             left, top, right, bottom = self.edits.shown_crop()
-            shrink = render.level_shrink(max(1, turned.width() * (right - left)), max(1, turned.height() * (bottom - top)), degrees)
+            wide, high = max(1, turned.width() * (right - left)), max(1, turned.height() * (bottom - top))
+            shrink = render.level_shrink(wide, high, degrees)
             x, y = mend.place(at, shown, degrees, shrink, self.edits)
-            r = size * max(shown) / max(self._raw.width(), self._raw.height())
+            r = size * shrink * max(wide, high) / max(turned.width(), turned.height())
             new = mend.spot(mend.mended(self._raw, self.edits.mends), x, y, r) if kind == "spot" else Mend(kind, x, y, r)
             self._apply(replace(self.edits, mends=(*self.edits.mends, new)))
         self._with_raw(draw)
@@ -1705,7 +1709,7 @@ class Viewer(QWidget):
         """Light, colour and effect, but not what belongs to this picture alone."""
         if self.asset and not self.asset.is_image:
             return
-        tone = replace(self.tone, straighten=0, levels=None)
+        tone = replace(self.tone, straighten=0, levels=None, spot=Tone().spot)
         if self.info and tone != Tone():
             self.carried.emit(self.info["originalFileName"], tone)
 
@@ -2005,13 +2009,17 @@ class Viewer(QWidget):
             return
         if remember:
             self._remember()
+            if self.tone.look in SPOTTED:       # it stays on the same thing in the picture
+                x, y = edits.ahead(*self.edits.behind(*self.tone.spot))
+                self._set_tone(replace(self.tone, spot=(min(1.0, max(0.0, x)), min(1.0, max(0.0, y)))))
+        same_cut = replace(edits, mends=()) == replace(self.edits, mends=())
         self.edits = edits
         if self.asset and not self.asset.is_image:
             if isinstance(self.video, Screen):
                 self.video.show_edits(edits)
                 self._tiles_due.start()
             return self._refresh()
-        self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None)))
+        self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None), keep_zoom=same_cut))
         self._refresh()
 
     def _crop_start(self) -> None:
@@ -2154,6 +2162,17 @@ class Viewer(QWidget):
             self.toggle_editing()
         else:
             self.leave()
+
+    def contextMenuEvent(self, e) -> None:
+        by_mouse = e.reason() == e.Reason.Mouse
+        if (not self.asset or self.editing or self.in_trash or self.full.on or by_mouse and (
+                prefs.area == "right" or not self.canvas.target().contains(QPointF(self.canvas.mapFrom(self, e.pos()))))):
+            return super().contextMenuEvent(e)
+        menu, asset = Menu(self), self.asset
+        for glyph, text, kind in (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Samme &dag hvert år"), "yearly")):
+            menu.addAction(icon(glyph), text, lambda k=kind: self._follow((k, asset, "")))
+        menu.exec(e.globalPos())
+        menu.deleteLater()
 
     def keyPressEvent(self, e) -> None:
         K, ctrl = Qt.Key, bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)

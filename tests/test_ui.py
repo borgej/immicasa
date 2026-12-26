@@ -2053,3 +2053,34 @@ def test_a_click_takes_a_spot_away_and_undo_brings_it_back(win):
     assert not v.mending and v.mend_box.isHidden() and v.editing and v.edits.mends
     v._undo_one()
     assert not v.edits.mends and not v.unsaved
+
+
+def test_retouching_with_a_frame_zoomed_in_and_a_double_click(win):
+    from PySide6.QtTest import QTest
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._look("museum")
+    v._mend("spot")
+    v._draw_tone()
+    v.canvas.zoom(3)
+    scale, full = v.canvas.scale, []
+    v.canvas.full_wanted.connect(lambda: full.append(1))
+    QTest.mouseDClick(v.canvas, Qt.MouseButton.LeftButton, pos=v.canvas.rect().center())
+    QTest.mouseRelease(v.canvas, Qt.MouseButton.LeftButton, pos=v.canvas.rect().center())
+    win.until(lambda: v.edits.mends)
+    wait(100)
+    assert not full and v.canvas.scale == scale > 1 and v.tone.look == "museum"
+    r = v.mend_size.value() / 1000
+    assert v.edits.mends[0].r == pytest.approx(r, rel=.02)
+
+
+def test_the_place_of_an_effect_follows_a_turn(win):
+    from PySide6 import QtCore
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._look("focal_bw")
+    v._pointed(QtCore.QPointF(.2, .3))
+    v._apply(v.edits.turned(90))
+    assert v.tone.spot == pytest.approx((.7, .2))
+    v._undo_one()
+    assert v.tone.spot == pytest.approx((.2, .3))
