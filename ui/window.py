@@ -11,17 +11,17 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath
-from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
-                               QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton,
+from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
+                               QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
                                QSlider, QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from shiboken6 import isValid
 
 from core import colours, config, credentials, settings, transfer
-from core.config import (HEAD_ROOMY, SAVE_SOON_MS, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
-                         UPLOAD_EDGE, UPLOAD_VIEWER, OPENING_MS, WINDOW, WINDOW_FRAME)
+from core.config import (SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+                         UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
 from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole)
@@ -29,8 +29,8 @@ from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
 from core.video import VideoRelay
 from ui.activity import ActivityLine
-from ui.colour_bar import ColourBar, Counting
-from ui.dialogs import LabelDialog, ask
+from ui.colour_bar import ColourChoice, Counting
+from ui.dialogs import LabelDialog, ask, pick
 from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
@@ -40,6 +40,8 @@ from ui.sidebar import SPEC as ROLE, PeoplePage, Sidebar, number
 from ui.chosen import Chosen, Sizes, in_words
 from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
+from ui import glass
+from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
 from ui.theme import MODES, Button, Choice, ShortLabel, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet, theme
 from ui.timeline import Timeline
 from ui.uploads import Uploads
@@ -49,7 +51,7 @@ from version import __version__
 
 NAMED = f"ImmiCasa {__version__}"
 CALM, ASKED = 1, 2                          # why the pictures are fetched anew, see `reload`
-COLOUR_WORDS = "farge", "farger"          # with Enter these open the row of colours
+COLOUR_WORDS = "farge", "farger"          # with Enter these open the list of colours
 PLAIN = {"by": NEWEST, "kind": "", "colour": ""}
 NO_HITS = "Fant ingen bilder. Prøv andre ord."
 ORDERS = (("Nyeste først", NEWEST, "falling"), ("Eldste først", OLDEST, "up"), ("Filnavn A–Å", NAME, "letters"),
@@ -66,7 +68,7 @@ class Hits:
         return self._make()
 
 
-class ConnectDialog(QDialog):
+class ConnectDialog(Dialog):
     def __init__(self, server: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Koble til Immich")
@@ -177,6 +179,8 @@ class TrayStrip(QWidget):
 
 
 class Window(QMainWindow):
+    root = bar = None                           # before they are made, `eventFilter` is asked about others
+
     _progress = Signal(object, int, int, str)
 
     def __init__(self, icon: QIcon):
@@ -274,13 +278,13 @@ class Window(QMainWindow):
         self.b_lock = Button("lock", "Skrivebeskyttet", slot=self.act_ro.trigger)
         self.b_import = Button("upload", "&Importer", "Last opp bilder til Immich. Du kan også dra dem hit fra Utforsker",
                                kind="plain")
-        sources = QMenu(self.b_import)
+        sources = Menu(self.b_import)
         sources.setMinimumWidth(MENU_WIDTH)      # air between the words and the keys
         mark(sources.addAction("&Bilder …\tCtrl+M", self.import_files), "photos")
         mark(sources.addAction("&Mappe …\tCtrl+Shift+M", self.import_folder), "folder")
         self.b_import.setMenu(sources)
         more = Button("more", tip="Flere valg")
-        menu = QMenu(more)
+        menu = Menu(more)
         menu.setMinimumWidth(MENU_WIDTH)
         mark(menu.addAction("&Oppdater\tF5", self.refresh), "refresh")
         looks = menu.addMenu("&Utseende")
@@ -359,12 +363,12 @@ class Window(QMainWindow):
         self.kind.setAccessibleName("Bilder eller video")
         self.kind.setToolTip("Vis bilder, video eller begge deler")
         self.kind.activated.connect(lambda _i: self._arrange())
-        self.b_colour = Button("colour", tip="Filtrer på farge (Ctrl+Shift+F)", slot=self.filter_colours)
-        self.b_colour.setCheckable(True)
-        self.colours = ColourBar()
-        self.colours.chosen.connect(lambda _c: self._arrange())
+        self.colours = ColourChoice()
+        self.colours.opened.connect(self._colours_opened)
+        self.colours.chosen.connect(self._colour_chosen)
+        self.colours.left.connect(lambda: self.box.setFocus())
         self.head = head = QHBoxLayout()
-        head.setContentsMargins(20, 10, 16, 2)
+        head.setContentsMargins(20, 5, 12, 5)
         head.addStrut(HEAD)
         head.setSpacing(10)
         head.addWidget(self.b_back)
@@ -373,17 +377,15 @@ class Window(QMainWindow):
         head.addStretch()
         head.addWidget(self.order)
         head.addWidget(self.kind)
-        head.addWidget(self.b_colour)
+        head.addWidget(self.colours)
         head.addWidget(self.b_all)
         head.addWidget(self.b_newest)
         head.addSpacing(6)
         head.addWidget(self.zoom)
         head.addSpacing(6)
         head.addWidget(self.b_show)
-        wall = QHBoxLayout()
-        wall.setSpacing(0)
-        wall.addWidget(self.box, 1)
-        wall.addWidget(self.timeline)
+        self.beside = QVBoxLayout()             # the timeline, down to the tray
+        self.beside.addWidget(self.timeline)
 
         self.strip = TrayStrip(self.thumbs)
         self.count, self.sizes = Chosen(), Sizes(self)
@@ -398,7 +400,7 @@ class Window(QMainWindow):
         self.b_upload.hide()
         self.b_trash = Button("trash", "&Papirkurv", "Flytt til papirkurven i Immich (Delete)", self.trash)
         self.b_clear = Button("close", tip="Tøm bildeskuffen", slot=self.clear_tray)
-        self.tray_bar = QWidget()
+        self.tray_bar = Glass(None, lambda area: self._page().behind(area))
         self.tray_bar.hide()
         # The bar slides in under the mouse, so it waits until a double-click is over and then
         # ignores the mouse for a moment. Otherwise a click meant for a picture hits "Stjerne".
@@ -408,7 +410,7 @@ class Window(QMainWindow):
         self._tray_live.timeout.connect(
             lambda: self.tray_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False))
         bottom = QHBoxLayout(self.tray_bar)
-        bottom.setContentsMargins(16, 6, 12, 6)
+        bottom.setContentsMargins(*(SHADOW + n for n in (16, 6, 12, 6)))
         bottom.setSpacing(4)
         bottom.addWidget(self.strip)
         bottom.addSpacing(8)
@@ -423,17 +425,25 @@ class Window(QMainWindow):
         library = QWidget()
         library.setProperty("canvas", True)
         library.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        ll = QVBoxLayout(library)
+        ll = QHBoxLayout(library)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.setSpacing(0)
-        ll.addLayout(head)
-        ll.addWidget(self.colours)
-        ll.addLayout(wall, 1)
+        ll.addWidget(self.box, 1)
+        ll.addLayout(self.beside)
+        self.bar = bar = Glass(library, self.box.behind)
+        self._tight, self._needs, self._holds = 0, {}, None        # see _fit_head
+        bar.installEventFilter(self)
+        bl = QVBoxLayout(bar)
+        bl.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
+        bl.setSpacing(0)
+        bl.addLayout(head)
+        self.over = Over(library, self.box, bar)
         self.people = PeoplePage(self.thumbs, self.conf["people_by"])
         self.people.counts_wanted.connect(self._count_people)
         self.people.sorted_by.connect(self._sort_people)
         self.people.chosen.connect(self._open_person)
         self.middle = QStackedWidget()
+        self.middle.setMinimumWidth(MIDDLE_LEAST)
         self.library = library
         self.middle.addWidget(library)
         self.middle.addWidget(self.people)
@@ -442,21 +452,34 @@ class Window(QMainWindow):
         self.duplicates.trashed.connect(self._duplicates_gone)
         self.duplicates.settled.connect(lambda: self.reload(tree_only=True))
         self.middle.addWidget(self.duplicates)
+        self.side_glass = Glass(None, lambda _area: self._glow)
+        self._glow = None                       # the colours of the pictures that are showing
+        inside = QVBoxLayout(self.side_glass)
+        inside.setContentsMargins(SHADOW + 4, SHADOW + 8, SHADOW + 4, SHADOW + 6)
+        inside.addWidget(self.side)
+        left = QWidget()
+        self.left = QVBoxLayout(left)
+        self.left.setContentsMargins(0, 0, 0, 0)
+        self.left.addWidget(self.side_glass)
         split = QSplitter()
         split.setHandleWidth(1)
-        split.addWidget(self.side)
+        split.addWidget(left)
         split.addWidget(self.middle)
-        split.setSizes([252, 1108])
+        split.setSizes([272, 1088])
         split.setStretchFactor(1, 1)
         split.setCollapsible(0, False)
         split.setCollapsible(1, False)
         root = QWidget()
+        root.setProperty("canvas", True)
+        self.root = root
         lay = QVBoxLayout(root)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addLayout(top)
         lay.addWidget(split, 1)
-        lay.addWidget(self.tray_bar)
+        self.tray_bar.setParent(root)
+        self.tray_bar.float_over(self._page)
+        root.installEventFilter(self)
         self.viewer = Viewer(self.box, self.thumbs, self.tasks)
         self.viewer.closed.connect(self._close_viewer)
         self.viewer.named.connect(self._name_window)
@@ -479,6 +502,7 @@ class Window(QMainWindow):
         self.pages.addWidget(root)
         self.pages.addWidget(self.viewer)
         self.setCentralWidget(self.pages)
+        self.box.rested.connect(self._take_colours)
         self.setMinimumSize(940, 600)
 
         self.uploads = Uploads(self)
@@ -497,6 +521,7 @@ class Window(QMainWindow):
         self._toast.setTextFormat(Qt.TextFormat.PlainText)
         self._toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._toast.hide()
+        self._floats = [Under(w, self._behind, r) for w, r in ((self._toast, 10), (self.uploads, 12), (self._drop, 16))]
         self._toast_off = QTimer(self, singleShot=True, interval=TOAST_MS)
         self._b_regret = QPushButton("Angre", self, objectName="regret")
         self._b_regret.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # a click leaves the keyboard where it is
@@ -552,6 +577,7 @@ class Window(QMainWindow):
             undo()
 
     def restyle(self) -> None:
+        glass.choose(self.conf["glass"])
         self.setStyleSheet(stylesheet())
         for b in self.findChildren(Button):
             b.restyle()
@@ -560,7 +586,9 @@ class Window(QMainWindow):
         for a in self.findChildren(QAction):
             if a.property("glyph"):
                 mark(a, a.property("glyph"))
-        paint_title_bar(self)
+        paint_title_bar(self, theme().canvas)
+        if hasattr(self, "side_glass"):
+            self._take_colours()
 
     def _set_theme(self, mode: str) -> None:
         self.conf["theme"] = mode
@@ -702,11 +730,14 @@ class Window(QMainWindow):
 
     def open_settings(self) -> None:
         dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
+        before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         if dialog.exec():
             self.conf.update(dialog.values())
             settings.save(self.conf)
             prefs.use(self.conf)
+            if (self.conf["glass"], glass.on()) != before_glass:
+                self.restyle()
             if self.pages.currentWidget() is self.viewer:
                 self.viewer.canvas.zoom(0)
         else:
@@ -863,29 +894,25 @@ class Window(QMainWindow):
 
     # ---- colours
     def filter_colours(self) -> None:
-        """Opens the row of colours, or closes it and shows every picture again."""
+        """Opens the list of colours."""
         if self.middle.currentWidget() is not self.library:
             return
-        looking = self.pages.currentWidget() is self.viewer
-        if looking:
+        if self.pages.currentWidget() is self.viewer:
             if not self.viewer.may_close(self.filter_colours):
                 return
             self.viewer.stop()
             self._close_viewer()
-        show = looking or self.colours.isHidden()
-        if show:
-            return self._show_colours()
-        self.colours.hide()
-        self.b_colour.setChecked(False)
-        self.colours.choose("")
-        self.box.setFocus()
+        self.colours.setFocus()
+        self.colours.showPopup()
 
-    def _show_colours(self) -> None:
-        self.colours.show()
-        self.b_colour.setChecked(True)
+    def _colours_opened(self) -> None:
         self._want_colours()
-        self._count_colours()
-        self.colours.dots["red"].setFocus()
+        QTimer.singleShot(0, self, self._count_colours)         # once the list is there
+
+    def _colour_chosen(self, colour: str) -> None:
+        if colour and not self.conf["colours"]:     # it can be chosen with the wheel too, without the list
+            self._want_colours()
+        self._arrange()
 
     def _look_for_colours(self) -> None:
         if self.local and self.conf["colours"]:
@@ -910,7 +937,7 @@ class Window(QMainWindow):
         self._look_for_colours()
 
     def _by_colour(self) -> bool:
-        """Whether what is shown was chosen by colour, in the row or with a word in the search."""
+        """Whether what is shown was chosen by colour, in the list or with a word in the search."""
         return bool(self.colours.colour or self.local and self._on_hits() and any(map(colours.word, self._make.words.split())))
 
     def _colours_left(self, left: int) -> None:
@@ -919,8 +946,7 @@ class Window(QMainWindow):
         if not self.local:
             return
         self._edition += 1                      # what is chosen by colour elsewhere is not the same any more
-        if not self.colours.isHidden():
-            self._count_colours()
+        self._count_colours()
         if self._by_colour():
             view = self.box.view_data
             self._stale = True
@@ -949,7 +975,7 @@ class Window(QMainWindow):
         view, c, kind, began = self.box.view_data, self.client, self._as_shown["kind"], self._edition
         self._counts += 1
         turn = self._counts
-        if self.colours.isHidden() or not view or not c:
+        if not self.colours.in_use or not view or not c:
             return self.colours.set_counts(None)
 
         def work():
@@ -1094,6 +1120,9 @@ class Window(QMainWindow):
 
     def changeEvent(self, e) -> None:
         super().changeEvent(e)
+        if (e.type() == e.Type.ActivationChange and self.root and self.isActiveWindow() and self.conf["glass"] == "auto"
+                and glass.wanted() != glass.on()):
+            self.restyle()                      # the switch in Windows has been used
         if (e.type() == e.Type.ActivationChange and self.isActiveWindow() and self.local and not self.finder.running
                 and self._search_ended and time.monotonic() - self._search_ended > SCAN_REST_S):
             self.find_pictures()                # the user has been away, perhaps to fetch pictures from the camera
@@ -1139,6 +1168,7 @@ class Window(QMainWindow):
         if dlg.exec():
             server, key = normalize_server(dlg.server.text()), dlg.key.text().strip()
             self.connect_to(server, key, remember=True)
+        dlg.deleteLater()
 
     def connect_to(self, server: str, key: str, remember: bool = False) -> None:
         client = ImmichClient(server, key, self.conf["read_only"])
@@ -1210,6 +1240,7 @@ class Window(QMainWindow):
             self._end_toast()
         self._regret, self._due, self._gone, self._starred = None, False, {}, {}
         self.kind.setCurrentIndex(0)
+        self.colours.tell_left(0)
         self.search.clear()
         self.tree.blockSignals(True)
         self.tree.clear()                       # the new library opens on "Alle bilder"
@@ -1437,8 +1468,6 @@ class Window(QMainWindow):
         named = [w for w in words if colours.word(w)]
         if named:                               # Immich does not know the colours, so these words are for the app
             text = " ".join(w for w in words if w not in named)
-            if self.colours.isHidden():
-                self._show_colours()
             self.colours.choose(next(n for n, bit in colours.BITS.items() if bit == colours.word(named[0])))
             if len(set(map(colours.word, named))) > 1:
                 self.toast(f"I Immich kan du velge én farge om gangen. Viser {colours.NAMES[self.colours.colour]}.")
@@ -1453,8 +1482,7 @@ class Window(QMainWindow):
         self._typed()                           # the word was not meant as a search
         if self.middle.currentWidget() is not self.library:
             self._open_all()
-        if self.colours.isHidden():
-            self._show_colours()
+        self.filter_colours()
 
     def _typed(self) -> None:
         """Pictures on the PC are found while the user types. Immich gets the words with Enter, since each search costs it work."""
@@ -1586,8 +1614,7 @@ class Window(QMainWindow):
         self.b_back.setVisible(self._back is not None)
         self._headline()
         self._at_newest()
-        if not self.colours.isHidden():
-            self._count_colours()
+        self._count_colours()
 
     def _renew_held(self, assets) -> None:
         """The pictures held in the tray as they are now."""
@@ -1743,7 +1770,7 @@ class Window(QMainWindow):
         self.box.clear_selection()
 
     def _context_menu(self, pos) -> None:
-        menu = QMenu(self)
+        menu = Menu(self)
         for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
                         (self.b_export, self.export), (self.b_trash, self.trash)):
@@ -1754,6 +1781,7 @@ class Window(QMainWindow):
             menu.addAction(icon("letters"), "Gi &nytt navn …\tF2", self.rename_files)
             menu.addAction(self.b_folders.icon(), "&Vis i Utforsker", self.show_in_explorer)
         menu.exec(pos)
+        menu.deleteLater()
 
     # ---- changes on the server (all refused by the client in read-only mode)
     def _change(self, call, done, refused=None) -> None:
@@ -1840,8 +1868,7 @@ class Window(QMainWindow):
             while label in choices:             # albums may share a name
                 label, n = f"{name}  [{n}, {pictures(album['assetCount'])}]", n + 1
             choices[label] = album
-        name, ok = QInputDialog.getItem(self, "Legg i album", "Velg et album, eller skriv et nytt navn:",
-                                        list(choices), 0, True)
+        name, ok = pick(self, "Legg i album", "Velg et album, eller skriv et nytt navn.", list(choices))
         name = name.strip()
         if not ok or not name:
             return
@@ -2163,6 +2190,7 @@ class Window(QMainWindow):
     def _transfer(self, title: str, work, done) -> None:
         """work(progress, cancel) runs in the background behind a dialog that can stop it."""
         dlg = QProgressDialog(title, "Avbryt", 0, 0, self)
+        Backdrop(dlg, lambda: self)
         dlg.setWindowTitle("ImmiCasa")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumWidth(420)
@@ -2193,13 +2221,14 @@ class Window(QMainWindow):
 
     def _report(self, title: str, text: str, errors: list[str], notes: Sequence[str] = ()) -> None:
         """notes: about files that did not fail."""
-        box = QMessageBox(QMessageBox.Icon.Warning if errors or notes else QMessageBox.Icon.Information, title, text,
-                          QMessageBox.StandardButton.Ok, self)
+        box = Message(QMessageBox.Icon.Warning if errors or notes else QMessageBox.Icon.Information, title, text,
+                          QMessageBox.StandardButton.Ok, parent=self)
         if errors:
             box.setInformativeText("1 fil feilet." if len(errors) == 1 else f"{number(len(errors))} filer feilet.")
         if errors or notes:
             box.setDetailedText("\n".join([*errors, *notes]))
         box.exec()
+        box.deleteLater()
 
     def export(self) -> None:
         ids, c = [a.id for a in self.tray()], self.client
@@ -2304,23 +2333,88 @@ class Window(QMainWindow):
         if self._may_upload():
             QTimer.singleShot(0, lambda: self.send_files(paths, album))      # Utforsker waits until this returns
 
+    def eventFilter(self, w, e) -> bool:
+        if w is self.root and e.type() == QEvent.Type.Resize:
+            self._place_tray()
+        if w is self.bar and e.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            self._fit_head()
+        return super().eventFilter(w, e)
+
+    def _behind(self, area: QRect):
+        return self.viewer.canvas.behind(area) if self.pages.currentWidget() is self.viewer else self._page().behind(area)
+
+    def _page(self) -> QWidget:
+        """What the bars lie over."""
+        return self.middle.currentWidget().wall if self.middle.currentWidget() is not self.library else self.box
+
+    def _place_tray(self) -> int:
+        """The tray lies over the lowest pictures. Gives the room it takes."""
+        taken = 0
+        if not self.tray_bar.isHidden():
+            high = self.tray_bar.high(self.root.width())
+            taken = high + EDGE
+            self.tray_bar.place(QRect(EDGE, self.root.height() - taken, self.root.width() - 2 * EDGE, high))
+            self.tray_bar.raise_()
+        self.left.setContentsMargins(0, 0, 0, taken)
+        self.beside.setContentsMargins(0, 0, 0, taken)
+        for over in (self.over, self.people.over, self.duplicates.over):
+            if over.rest != taken:
+                over.rest = taken
+                over.arrange()
+        return taken
+
+    def _fit_head(self) -> None:
+        """What gives way above the pictures when it is narrow: the words on the buttons, then the number, half the slider and
+        the word for the colour, then the words in the boxes. The title comes first."""
+        room = self.bar.inside().width()
+        if room <= 0:
+            return
+        holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.order.isHidden(),
+                 self.kind.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden())
+        if holds != self._holds:                # what was needed before says nothing about this
+            self._holds = holds
+            self._needs.clear()
+        while self._tight < 3 and self._head_needs() > room:
+            self._needs[self._tight] = self._head_needs()
+            self._tighten(self._tight + 1)
+        while self._tight and self._needs.get(self._tight - 1, 0) <= room:
+            self._tighten(self._tight - 1)
+            if self._head_needs() > room:       # the title has become longer since then
+                self._needs[self._tight] = self._head_needs()
+                self._tighten(self._tight + 1)
+                break
+
+    def _head_needs(self) -> int:
+        title = self.view_title
+        return self.head.minimumSize().width() - title.minimumSizeHint().width() + min(TITLE_ROOM, title.sizeHint().width())
+
+    def _tighten(self, level: int) -> None:
+        self._tight = level
+        for b, text in ((self.b_show, "&Lysbilder"), (self.b_newest, "Til &nyeste"), (self.b_all, "&Velg alle")):
+            if bool(b.text()) != (level < 1):
+                b.shorten("" if level else text)
+        self.view_count.setVisible(level < 2)
+        self.zoom.setFixedWidth(120 if level < 2 else 60)
+        self.head.setSpacing(10 if level < 2 else 6)
+        self.colours.shorten(level >= 2)
+        for box in (self.order, self.kind):
+            box.shorten(level >= 3)
+        self.head.invalidate()
+        self._refresh_actions()
+
+    def _take_colours(self) -> None:
+        if glass.on():
+            self._glow = self.people.list.glow = self.box.glow()
+            self.side_glass.update()
+
     def _place_uploads(self) -> None:
-        under = (UPLOAD_VIEWER if self.pages.currentWidget() is self.viewer else
-                 self.tray_bar.sizeHint().height() if not self.tray_bar.isHidden() else 0)
+        under = UPLOAD_VIEWER if self.pages.currentWidget() is self.viewer else self._place_tray()
         box = self.uploads
         box.move(self.width() - box.width() - UPLOAD_EDGE, self.height() - box.height() - UPLOAD_EDGE - under)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._place_toast()
-        roomy = self.width() >= HEAD_ROOMY
-        if roomy != bool(self.b_show.text()):   # only the icons when it is narrow
-            for b, text in ((self.b_show, "&Lysbilder"), (self.b_newest, "Til &nyeste"), (self.b_all, "&Velg alle")):
-                b.shorten("" if not roomy else text)
-            self._refresh_actions()
-            self.view_count.setVisible(roomy)
-            self.zoom.setFixedWidth(120 if roomy else 60)
-            self.head.setSpacing(10 if roomy else 6)
         wide = self.width() >= TRAY_ROOMY
         if wide != bool(self.b_hold.text()):
             for b, text in self._tray_words.items():
@@ -2350,7 +2444,7 @@ class Window(QMainWindow):
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
-        paint_title_bar(self)
+        paint_title_bar(self, theme().canvas)
         self.box.setFocus()
 
     def _close_again(self) -> None:

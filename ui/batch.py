@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractSpinBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
                                QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 from core import config
@@ -20,12 +20,14 @@ from core.library import Asset, number, pictures
 from core.problems import explain
 from core.rename import Folders, Wish, plan, problem
 from core.tone import Tone
+from ui.glass import Dialog
 from ui import render
+from ui.dialogs import buttons
 from ui.effects import EFFECTS
 from ui.theme import Button, Check, Choice, font, theme
 
-AUTOS = (("Ingen endring", "", "close"), ("Forbedre", "lucky", "enhance"), ("Auto kontrast", "contrast", "contrast"),
-         ("Auto farge", "colour", "colour"))
+AUTOS = (("Ingen endring", "", "close"), ("Forbedre", "lucky", "enhance"), ("Autokontrast", "contrast", "contrast"),
+         ("Autofarge", "colour", "colour"))
 TURNS = {0: "Ingen", 90: "90° mot høyre", 180: "Opp ned", 270: "90° mot venstre"}
 
 
@@ -175,19 +177,6 @@ def spread(items: list, most: int) -> list:
     return [items[round(n * (len(items) - 1) / (most - 1))] for n in range(most)]
 
 
-def buttons(dialog: QDialog, ok: str) -> tuple[QPushButton, QHBoxLayout]:
-    yes, no, row = QPushButton(ok, autoDefault=False), QPushButton("&Avbryt"), QHBoxLayout()    # Enter on "Avbryt" cancels
-    yes.setProperty("kind", "primary")
-    yes.setDefault(True)
-    yes.clicked.connect(dialog.accept)
-    no.clicked.connect(dialog.reject)
-    row.setSpacing(8)
-    row.addStretch()
-    row.addWidget(no)
-    row.addWidget(yes)
-    return yes, row
-
-
 class Samples(QWidget):
     """Some of the pictures as they are, and below them as they will be."""
 
@@ -221,7 +210,7 @@ class Samples(QWidget):
                     p.drawPixmap(shown, pm, QRectF(pm.rect()))
 
 
-class BatchDialog(QDialog):
+class BatchDialog(Dialog):
     """The answer is in `recipe`."""
 
     def __init__(self, parent, client, tasks, assets: list[Asset], carried: tuple[str, Tone] | None = None):
@@ -400,7 +389,7 @@ class BatchDialog(QDialog):
         self.samples.update()
 
 
-class RenameDialog(QDialog):
+class RenameDialog(Dialog):
     """New names for files on this PC. files: (path, taken), in the order they get their numbers. folders: what there is
     beside them. The answer is in `wish`."""
 

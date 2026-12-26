@@ -10,13 +10,13 @@ Bytt mellom **Denne PC-en** og **Immich** øverst til venstre. Appen er ikke lag
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
-- **Farger:** trykk på paletten over bildene (Ctrl+Shift+F) og velg en farge. Tallet under hver viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
+- **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
 - **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet blir nye kopier, og animerte bilder blir stillbilder i kopien. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
 - **Bildevisning:** filmstripe, zoom og bildetekst. Til høyre står dato, sted, kamera, histogram og hvem som er i bildet. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram over «Om bildet», og **Ferdig** for å gå tilbake.
-- **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon. Esc går tilbake.
+- **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
 - **Video og animasjoner:** lydstyrken huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
 - **Redigering:** se under.
@@ -65,7 +65,7 @@ Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde behol
 
 ## Redigering
 
-- **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Auto kontrast, Auto farge og fyll-lys.
+- **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Autokontrast, Autofarge og fyll-lys.
 - **Lys:** høylys, skygger, lysstyrke, kontrast, gamma og fargetemperatur.
 - **Effekter:** 15 effekter med styrke, blant annet sepia, svart-hvitt, vignett og Lomo.
 
@@ -96,6 +96,8 @@ hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, og sta
 ## Utseende
 
 Appen følger lyst eller mørkt tema i Windows. Du kan velge fast tema i menyen øverst til høyre.
+
+Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I innstillingene står **Gjennomsiktig** på **Som Windows**, og følger da «Gjennomsiktighetseffekter» i Windows. Velg **På** eller **Av** for å bestemme det selv.
 
 ## Tastatur
 

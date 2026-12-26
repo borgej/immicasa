@@ -1,4 +1,4 @@
-"""The row of colours above the pictures, and the work behind it: which colours each picture on the PC has."""
+"""The list of colours above the pictures, and the work behind it: which colours each picture on the PC has."""
 
 from __future__ import annotations
 
@@ -9,15 +9,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen, QPixmap
 
 from core import colours
 from core.catalog import cut_off
-from core.config import COLOUR_BATCH, COLOUR_DOTS, COLOUR_POINTS, COLOUR_ROOMY, COLOUR_SOLID, COLOUR_TELL_S, COLOUR_WORKERS
+from core.config import COLOUR_BATCH, COLOUR_DOTS, COLOUR_LIST, COLOUR_POINTS, COLOUR_SOLID, COLOUR_TELL_S, COLOUR_WORKERS
 from core.library import Asset, number, pictures
 from core.scanner import IN_CLOUD
-from ui.theme import CAPTION, Button, ShortLabel, font, theme
+from ui.theme import CAPTION, Choice, Rows, font, icon, paint_icon, theme
+
+BESIDE = Qt.ItemDataRole.UserRole + 1             # what stands at the right in a row
 
 
 def points(image: QImage) -> bytes:
@@ -130,123 +131,125 @@ def _give_way() -> None:
     kernel.SetThreadPriority(ctypes.c_void_p(kernel.GetCurrentThread()), -1)       # below normal
 
 
-class Dot(QAbstractButton):
-    """One colour, and how many pictures have it."""
-    SIZE, WIDTH, LEAST = 22, 48, 42
-    LESS = 5                                    # taken off each side when no picture has the colour
-
-    def __init__(self, name: str):
-        super().__init__(checkable=True)
-        self.name, self.count = name, None
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        self._by_keys = False
-        self.set_count(None)
-
-    def sizeHint(self) -> QSize:
-        return QSize(self.WIDTH, self.SIZE + 28)
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(self.LEAST, self.SIZE + 28)
-
-    def set_count(self, count: int | None) -> None:
-        self.count = count
-        words = colours.NAMES[self.name].capitalize()
-        if count is not None:
-            words += f": {pictures(count)}"
-        self.setToolTip(words)
-        self.setAccessibleName(words)
-        self.update()
-
-    def enterEvent(self, e) -> None:
-        super().enterEvent(e)
-        self.update()
-
-    def leaveEvent(self, e) -> None:
-        super().leaveEvent(e)
-        self.update()
-
-    def focusInEvent(self, e) -> None:
-        if e.reason() != Qt.FocusReason.ActiveWindowFocusReason:
-            self._by_keys = e.reason() != Qt.FocusReason.MouseFocusReason
-        super().focusInEvent(e)
-
-    def paintEvent(self, _e) -> None:
-        t, p = theme(), QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        dot = around = QRectF((self.width() - self.SIZE) / 2, 5, self.SIZE, self.SIZE)
-        if self.count == 0 and not self.isChecked():        # smaller, not paler: a pale black would be grey
-            dot = dot.adjusted(*(self.LESS * side for side in (1, 1, -1, -1)))
-        p.setPen(QPen(t.edge, 1))
-        p.setBrush(QColor(COLOUR_DOTS[self.name]))
-        p.drawEllipse(dot)
-        if self.name == "mono":                 # half black, half white
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(COLOUR_DOTS["black"]))
-            p.drawPie(dot.adjusted(.5, .5, -.5, -.5), 90 * 16, 180 * 16)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        dot = around
-        if self.isChecked() or self.underMouse():
-            p.setPen(QPen(t.accent if self.isChecked() else t.muted, 2))
-            p.drawEllipse(dot.adjusted(-3.5, -3.5, 3.5, 3.5))
-        if self.hasFocus() and self._by_keys:   # a frame around it all, so that it is not taken for the chosen one
-            p.setPen(QPen(t.text, 1.5))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, .75, -1, -.75), 6, 6)
-        if self.count is not None:
-            p.setFont(font(CAPTION, strong=self.isChecked()))
-            p.setPen(t.text if self.isChecked() else t.muted)
-            p.drawText(QRectF(0, dot.bottom() + 5, self.width(), 16), Qt.AlignmentFlag.AlignCenter, number(self.count))
+def paint_dot(p: QPainter, name: str, place: QRectF) -> None:
+    dot = place.adjusted(1, 1, -1, -1)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(theme().edge, 1))
+    p.setBrush(QColor(COLOUR_DOTS[name]))
+    p.drawEllipse(dot)
+    if name == "mono":                          # half black, half white
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(COLOUR_DOTS["black"]))
+        p.drawPie(dot.adjusted(.5, .5, -.5, -.5), 90 * 16, 180 * 16)
 
 
-class ColourBar(QWidget):
+def dot_icon(name: str) -> QIcon:
+    pm = QPixmap(40, 32)                        # with air before the word, like the other icons in lists
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    paint_dot(p, name, QRectF(0, 0, 16, 16))
+    p.end()
+    return QIcon(pm)
+
+
+class Counted(Rows):
+    """Rows with a number at the right."""
+
+    def paint(self, p, option, index) -> None:
+        super().paint(p, option, index)
+        words = index.data(BESIDE)
+        if words:
+            p.save()
+            p.setFont(font(CAPTION))
+            p.setPen(theme().muted)
+            p.drawText(option.rect.adjusted(0, 0, -12, 0), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, words)
+            p.restore()
+
+
+class ColourChoice(Choice):
+    """Which colour the pictures must have. The list tells how many pictures there are of each."""
     chosen = Signal(str)                        # a name in colours.NAMES, or "" for all
+    opened = Signal()
+    left = Signal()                             # done with it: back to the pictures
 
     def __init__(self):
         super().__init__()
-        self.colour = ""
-        self.dots = {name: Dot(name) for name in colours.NAMES}
-        self._group = QButtonGroup(self, exclusive=False)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(20 - (Dot.WIDTH - Dot.SIZE) // 2, 0, 16, 4)       # the first one below the title
-        row.setSpacing(0)
-        for dot in self.dots.values():
-            self._group.addButton(dot)
-            row.addWidget(dot)
-        self._group.buttonClicked.connect(self._clicked)
-        self.b_all = Button("close", "Alle &farger", "Vis bilder med alle farger igjen", lambda: self.choose(""))
-        self.b_all.hide()
-        self.note = ShortLabel()
-        row.addSpacing(8)
-        row.addWidget(self.b_all)
-        row.addStretch(1)
-        row.addWidget(self.note)
-        self.hide()
+        self.counts: dict[str, int | None] = dict.fromkeys(colours.NAMES)
+        self._last = ""
+        self.setItemDelegate(Counted(self))
+        self.addItem("Alle farger", "")
+        for name, word in colours.NAMES.items():
+            self.addItem(word.capitalize(), name)
+        self.setIconSize(QSize(20, 16))
+        self.restyle()
+        self.setAccessibleName("Farge")
+        self.setToolTip("Vis bare bilder med en farge (Ctrl+Shift+F)")
+        self.activated.connect(self._activated)
+        self._from_list = False
 
-    def resizeEvent(self, e) -> None:
-        super().resizeEvent(e)
-        roomy = self.width() >= COLOUR_ROOMY
-        if roomy != bool(self.b_all.text()):
-            self.b_all.shorten("Alle &farger" if roomy else "")
+    @property
+    def colour(self) -> str:
+        return self.currentData() or ""
 
-    def _clicked(self, dot: Dot) -> None:
-        self.choose(dot.name if dot.isChecked() else "")
+    @property
+    def in_use(self) -> bool:
+        """Whether someone sees the numbers, or what is shown depends on the colours."""
+        return bool(self.colour) or self.view().isVisible()
+
+    def restyle(self) -> None:
+        self.setItemIcon(0, icon("colour", gap=4))
+        for i in range(1, self.count()):
+            self.setItemIcon(i, dot_icon(self.itemData(i)))
+
+    def paint_sign(self, p: QPainter, place: QRectF) -> None:
+        if self.colour:
+            paint_dot(p, self.colour, place)
+        else:
+            paint_icon(p, "colour", place, theme().text)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def showPopup(self) -> None:
+        self.opened.emit()                      # before the list is there, so that it opens with what is known
+        super().showPopup()
+        self.view().setMinimumWidth(COLOUR_LIST)
+        box = self.view().window()
+        box.resize(max(box.width(), COLOUR_LIST), box.height())
+
+    def hidePopup(self) -> None:
+        self._from_list = self.view().isVisible()               # Qt closes the list before it tells what was chosen
+        super().hidePopup()
+
+    def _activated(self, _i: int) -> None:
+        self._tell()
+        if self._from_list:
+            self._from_list = False
+            self.left.emit()
+
+    def keyPressEvent(self, e) -> None:
+        self._from_list = False
+        if e.key() == Qt.Key.Key_Escape:
+            self.left.emit()
+        else:
+            super().keyPressEvent(e)
 
     def choose(self, colour: str) -> None:
-        changed, self.colour = colour != self.colour, colour
-        for name, dot in self.dots.items():
-            dot.setChecked(name == colour)
-        if self.b_all.hasFocus() and not colour:
-            self.dots["red"].setFocus()
-        self.b_all.setVisible(bool(colour))
-        if changed:
-            self.chosen.emit(colour)
+        self.setCurrentIndex(self.findData(colour))
+        self._tell()
+
+    def _tell(self) -> None:
+        if self.colour != self._last:
+            self._last = self.colour
+            self.chosen.emit(self.colour)
 
     def set_counts(self, counts: dict[str, int] | None) -> None:
-        for name, dot in self.dots.items():
-            dot.set_count(counts[name] if counts else None)
+        for i, name in enumerate(self.counts, 1):
+            n = self.counts[name] = counts[name] if counts else None
+            self.setItemData(i, "" if n is None else number(n), BESIDE)
+            self.setItemData(i, self.itemText(i) + ("" if n is None else f": {pictures(n)}"), Qt.ItemDataRole.AccessibleTextRole)
 
     def tell_left(self, left: int) -> None:
-        self.note.setText(f"{number(left)} igjen" if left else "")
-        self.note.setMinimumWidth(self.note.sizeHint().width() if left else 0)          # the dots give way first
-        self.note.setToolTip("Ser etter farger i bildene. Dette gjøres bare én gang." if left else "")
+        self.setItemData(0, f"{number(left)} igjen" if left else "", BESIDE)
+        self.setItemData(0, "Ser etter farger i bildene. Dette gjøres bare én gang." if left else None, Qt.ItemDataRole.ToolTipRole)

@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QMessageBox, QPushButton, QStyledItemDelegate, QVBoxLayout)
 
 from core.config import FACE, LABELS_SHOWN
 from core.labels import rank, settle
 from core.people import key, tidy
+from ui.glass import Dialog, Message
 from ui.glide import Glide
-from ui.theme import icon, paint_icon, round_pixmap, theme
+from ui.theme import Choice, icon, paint_icon, round_pixmap, theme
 
 PERSON = Qt.ItemDataRole.UserRole
 GAP = 6                         # between a picture and the words after it in a list
@@ -30,17 +31,88 @@ def _beside_faces(glyph: str) -> QIcon:
 
 def ask(parent, title: str, text: str, action: str) -> bool:
     """A question whose buttons say what they do. The letter of the first one is never that of «Avbryt»."""
-    box = QMessageBox(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
+    box = Message(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
     box.setInformativeText(text)
     letter = next(i for i, x in enumerate(action) if x.isalpha() and x not in "Aa")
     yes = box.addButton(f"{action[:letter]}&{action[letter:]}", QMessageBox.ButtonRole.AcceptRole)
     yes.setProperty("kind", "primary")
+    yes.style().polish(yes)                     # it already has the look of an ordinary button
     box.setDefaultButton(box.addButton("&Avbryt", QMessageBox.ButtonRole.RejectRole))
     box.exec()
+    box.deleteLater()
     return box.clickedButton() is yes
 
 
-class PersonDialog(QDialog):
+def buttons(dialog: Dialog, ok: str) -> tuple[QPushButton, QHBoxLayout]:
+    yes, no, row = QPushButton(ok, autoDefault=False), QPushButton("&Avbryt"), QHBoxLayout()    # Enter on "Avbryt" cancels
+    yes.setProperty("kind", "primary")
+    yes.setDefault(True)
+    yes.clicked.connect(dialog.accept)
+    no.clicked.connect(dialog.reject)
+    row.setSpacing(8)
+    row.addStretch()
+    row.addWidget(no)
+    row.addWidget(yes)
+    return yes, row
+
+
+class _Enter(QObject):
+    """Enter answers the question with what is written, also while names that begin the same way are shown below it."""
+
+    def __init__(self, box: QComboBox, ok: QPushButton):
+        super().__init__(box)
+        self._ok, self._names = ok, box.completer()
+        self._names.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)    # never fills in a name by itself
+        popup, look = self._names.popup(), theme()
+        popup.setItemDelegate(QStyledItemDelegate(popup))       # Qt's own does not follow the style sheet
+        popup.setStyleSheet(f"QListView {{ background: {look.panel.name()}; border: 1px solid {look.edge.name()}; outline: none; font-size: 14px; }}"
+                            f"QListView::item {{ color: {look.text.name()}; padding: 7px 10px; border-radius: 4px; }}"
+                            f"QListView::item:hover, QListView::item:selected {{ background: {look.hover.name()}; }}")
+        for w in (box.lineEdit(), self._names.popup()):
+            w.installEventFilter(self)
+
+    def eventFilter(self, w, e) -> bool:
+        if e.type() != QEvent.Type.KeyPress or e.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return False
+        names = self._names.popup()
+        if w is names and names.currentIndex().isValid():
+            return False                        # Qt puts that name in the field
+        names.hide()
+        self._ok.click()
+        return True
+
+
+def pick(parent, title: str, note: str, items: list[str]) -> tuple[str, bool]:
+    """One from a list, or something new. The title is also what the button does."""
+    dialog, box, head, text = Dialog(parent), Choice(), QLabel(title), QLabel(note, wordWrap=True)
+    dialog.setWindowTitle(title)
+    dialog.setMinimumWidth(400)
+    head.setProperty("title", True)
+    text.setProperty("muted", True)
+    box.setEditable(True)
+    box.setInsertPolicy(Choice.InsertPolicy.NoInsert)
+    box.addItems(items)
+    box.setAccessibleName(title)
+    box.setAccessibleDescription(note)
+    box.lineEdit().selectAll()
+    ok, row = buttons(dialog, title)
+    _Enter(box, ok)
+    box.editTextChanged.connect(lambda t: ok.setEnabled(bool(t.strip())))
+    ok.setEnabled(bool(box.currentText().strip()))
+    lay = QVBoxLayout(dialog)
+    lay.setContentsMargins(28, 24, 28, 22)
+    lay.setSpacing(12)
+    for w in (head, text, box):
+        lay.addWidget(w)
+    lay.addSpacing(8)
+    lay.addLayout(row)
+    box.setFocus()
+    chosen = dialog.exec()
+    dialog.deleteLater()
+    return box.currentText(), bool(chosen)
+
+
+class PersonDialog(Dialog):
     """Pick someone, or type a new name. The answer is in `choice`: (person id or None, name)."""
 
     def __init__(self, parent, people: list[dict], thumbs):
@@ -171,7 +243,7 @@ def tick(state: Qt.CheckState) -> QIcon:
 ON = {Qt.CheckState.Checked: "på", Qt.CheckState.PartiallyChecked: "på noen av bildene", Qt.CheckState.Unchecked: "ikke på"}
 
 
-class LabelDialog(QDialog):
+class LabelDialog(Dialog):
     """Labels for one or many pictures. A few letters and Enter puts one on, and Enter once more saves.
     The answer is in `add` and `remove`."""
 

@@ -240,7 +240,7 @@ def test_colours_are_for_the_wall_only(immich):
     w = immich
     source(w, "Personer")
     w.filter_colours()
-    assert w.colours.isHidden() and w.middle.currentWidget() is w.people
+    assert not w.colours.in_use and w.middle.currentWidget() is w.people
 
 
 # ---- a library that takes its time
@@ -414,7 +414,7 @@ def test_a_colour_typed_among_the_people_shows_the_row(immich, words):
     w.search.setText(words)
     w._search()
     quiet(w)
-    assert w.middle.currentWidget() is w.library and not w.colours.isHidden() and w.b_colour.isChecked()
+    assert w.middle.currentWidget() is w.library and w.colours.in_use
 
 
 def test_files_stay_chosen_when_new_names_move_them_to_another_letter(pc):

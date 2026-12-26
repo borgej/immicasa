@@ -6,12 +6,13 @@ from collections import Counter
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QPainter, QPixmap, QPolygonF
-from PySide6.QtWidgets import QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from core.config import FACE, FACT_WIDTH
 from core.library import day_title, file_size
 from ui import prefs
-from ui.theme import Button, ShortLabel, font, mark, paint_icon, round_pixmap, theme
+from ui.glass import Menu
+from ui.theme import Button, ShortLabel, field, font, mark, paint_icon, round_pixmap, theme
 
 LOCKED = "Klikk hengelåsen i biblioteket for å tillate endringer"
 
@@ -67,7 +68,7 @@ class Histogram(QWidget):
         t, p = theme(), QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(t.canvas)
+        p.setBrush(field())
         p.drawRoundedRect(self.rect(), 6, 6)
         if not self.bars:
             return
@@ -125,7 +126,7 @@ class Facts(QWidget):
             self._lay.addWidget(row)
 
     def _maps(self, at: tuple[float, float]) -> None:
-        menu = QMenu(self)
+        menu = Menu(self)
         for name, address in map_pages(*at):
             mark(menu.addAction(name, lambda to=address: QDesktopServices.openUrl(QUrl(to))), "globe")
         menu.addSeparator()
@@ -133,6 +134,7 @@ class Facts(QWidget):
                             lambda: QGuiApplication.clipboard().setText("{:.6f}, {:.6f}".format(*at))), "duplicates")
         button = self.findChild(QPushButton, "maps")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
 
     @staticmethod
     def _words(text: str) -> QLabel:
@@ -174,11 +176,12 @@ class _FaceRow(QWidget):
         self.setFixedHeight(FACE + 8)
 
     def _menu(self, button) -> None:
-        menu = QMenu(self)
+        menu = Menu(self)
         mark(menu.addAction("&Dette er en annen …" if self.name else "&Hvem er dette? …",
                             lambda: self.panel.named.emit(self.face)), "people" if self.name else "add_person")
         mark(menu.addAction("&Fjern fra bildet …", lambda: self.panel.removed.emit(self.face)), "close")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)

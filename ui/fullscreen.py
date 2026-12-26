@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QBoxLayout, QLineEdit, QWidget
 from core.config import FULL_EDGE, FULL_LOOK_MS, FULL_REST_S, FULL_SLIDE_MS
 from ui import prefs
 from ui.activity import still
+from ui.glass import EDGE
 
 
 class FullScreen(QObject):
@@ -109,6 +110,11 @@ class FullScreen(QObject):
             self._slide(bar, (inside and close) or (bar is self._about and self.pinned) or self._typing(bar)
                         or (bar in self._out and self._room(bar).contains(pos)))
 
+    def by_keys(self) -> None:
+        """The buttons come for the one who has no mouse, and stay as long as one of them has the focus."""
+        self._moved = time.monotonic()
+        self._slide(self._bottom, True)
+
     def _typing(self, bar: QWidget) -> bool:
         focus = self._viewer.window().focusWidget()
         return isinstance(focus, QLineEdit) and not focus.isReadOnly() and bar.isAncestorOf(focus)
@@ -126,21 +132,22 @@ class FullScreen(QObject):
 
     # ---- the edges
     def _room(self, bar: QWidget) -> QRect:
-        w, h = self._viewer.width(), self._viewer.height()
+        gap = 0 if self._viewer.showing_video else EDGE         # over a video there is nothing to see around them
+        w, h = self._viewer.width() - 2 * gap, self._viewer.height() - 2 * gap
         top, bottom = self._top.sizeHint().height(), self._bottom.sizeHint().height()
         if bar is self._top:
-            return QRect(0, 0, w, top)
+            return QRect(gap, gap, w, top)
         if bar is self._bottom:
-            return QRect(0, h - bottom, w, bottom)
+            return QRect(gap, gap + h - bottom, w, bottom)
         wide = max(self._about.minimumWidth(), self._about.sizeHint().width())
-        return QRect(w - wide, top, wide, h - top - bottom)
+        return QRect(gap + w - wide, 2 * gap + top, wide, h - top - bottom - 2 * gap)
 
     def _slide(self, bar: QWidget, out: bool) -> None:
         if out == (bar in self._out):
             return
         room = self._room(bar)
-        away = room.topLeft() + (QPoint(0, -room.height()) if bar is self._top else QPoint(0, room.height())
-                                 if bar is self._bottom else QPoint(room.width(), 0))
+        away = room.topLeft() + (QPoint(0, -room.height() - 2 * EDGE) if bar is self._top else QPoint(0, room.height() + 2 * EDGE)
+                                 if bar is self._bottom else QPoint(room.width() + 2 * EDGE, 0))
         if out:
             self._out.add(bar)
             if bar.isHidden():

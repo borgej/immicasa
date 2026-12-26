@@ -10,6 +10,8 @@ from PySide6.QtTest import QTest
 import ui.fullscreen as fullscreen
 from test_ui import app  # noqa: F401
 from test_ui_local import open_local, win  # noqa: F401
+from core.config import BLOCK_GAP
+from ui.glass import EDGE
 from ui import prefs, render
 from version import __version__
 
@@ -90,7 +92,7 @@ def test_full_screen_and_what_slides_in(win, slow, monkeypatch):  # noqa: F811
     full.look(QPoint(middle.x(), v.height() - 5))
     assert v.top_bar.isHidden() and not v.bottom_bar.isHidden()
     full.look(QPoint(v.width() - 5, middle.y()))
-    assert not v.about.isHidden() and v.about.geometry().right() == v.width() - 1
+    assert not v.about.isHidden() and v.about.geometry().right() == v.width() - 1 - EDGE
     full.look(middle)
     assert v.about.isHidden()
     QTest.keyClick(v, Qt.Key.Key_I)
@@ -106,7 +108,7 @@ def test_full_screen_and_what_slides_in(win, slow, monkeypatch):  # noqa: F811
     assert not v.top_bar.isHidden() and not v.bottom_bar.isHidden() and not v.about.isHidden()
     assert v.canvas.cursor().shape() != Qt.CursorShape.BlankCursor
     win.until(lambda: win.size() == was.size())
-    assert v.top_bar.geometry().bottom() < v.stack.geometry().top() < v.bottom_bar.geometry().top()
+    assert v.top_bar.geometry().bottom() < v.room.geometry().top() < v.bottom_bar.geometry().top()
 
 
 def test_ways_out_of_full_screen(win, slow):  # noqa: F811
@@ -261,7 +263,7 @@ def test_the_strip_stands_over_the_picture(win, slow):  # noqa: F811
     v = viewing(win)
 
     def fits():
-        film, picture = v.film, v.stack
+        film, picture = v.film, v.room
         middle = film.mapTo(v, film.rect().center()).x() - picture.mapTo(v, picture.rect().center()).x()
         return (abs(middle) <= 1 and (film.width() - 4 + film.GAP) % (film.SIZE + film.GAP) == 0
                 and v.b_edit.geometry().right() == v.top_bar.width() - 13 and v.b_edit.x() >= film.geometry().right())
@@ -391,15 +393,16 @@ def test_sizes_come_in_pages_when_many_are_chosen(app, monkeypatch):  # noqa: F8
 
 def test_the_picture_stands_still_when_the_tools_come(win):  # noqa: F811
     v = viewing(win)
-    before = v.stack.mapTo(v, QPoint(0, 0)), v.stack.size()
-    assert v.side.isHidden() and v.between.isHidden() and v.stack.x() == 0
+    before = v.canvas.target()
+    assert v.side.isHidden() and v.between.isHidden() and v.stack.geometry() == v.rect()
     v.toggle_editing()
     win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() > 200)
-    assert (v.stack.mapTo(v, QPoint(0, 0)), v.stack.size()) == before
+    assert v.canvas.target() == before
     assert v.side.x() == v.between.x() == v.about.x() and v.side.geometry().bottom() < v.between.y() < v.about.y()
-    assert v.about.geometry().bottom() >= v.height() - 2        # and the facts have all the rest
+    assert v.about.geometry().bottom() >= v.height() - 2 - EDGE        # and the facts have all the rest
+    win.resize(1200, 860)
     v._open_tab(2)                                              # a taller tab pushes the facts down
-    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() and v.about.y() == v.side.geometry().bottom() + 9)
+    win.until(lambda: v.side.height() == v.side.widget().sizeHint().height() and v.about.y() == v.side.geometry().bottom() + 1 + BLOCK_GAP)
     win.resize(1200, 560)
     win.until(lambda: v.about.height() >= 160 and v.about.geometry().bottom() < v.height() and v.side.height() >= 200)
     v.b_about.click()
@@ -412,17 +415,17 @@ def test_the_picture_stands_still_when_the_tools_come(win):  # noqa: F811
 def test_the_tools_stay_at_the_top_without_the_facts(win):  # noqa: F811
     v = viewing(win)
     v.toggle_editing()
-    top = v.top_bar.height()
+    top = v.top_bar.geometry().bottom() + 1 + EDGE
     win.until(lambda: v.side.y() == top)
     v.b_about.click()
     win.until(lambda: v.about.isHidden() and v.side.y() == top)
     v.b_about.click()
-    win.until(lambda: v.about.geometry().bottom() >= v.height() - 2 and v.side.y() == top)
+    win.until(lambda: v.about.geometry().bottom() >= v.height() - 2 - EDGE and v.side.y() == top)
     v.toggle_editing()
     v.toggle_full()
     v.leave_full()
     v.toggle_editing()
-    win.until(lambda: v.side.y() == top and v.about.geometry().bottom() >= v.height() - 2 and v.about.y() > v.side.geometry().bottom())
+    win.until(lambda: v.side.y() == top and v.about.geometry().bottom() >= v.height() - 2 - EDGE and v.about.y() > v.side.geometry().bottom())
 
 
 def test_the_sizes_are_not_asked_for_while_a_picture_is_shown(win, monkeypatch):  # noqa: F811
@@ -469,3 +472,14 @@ def test_an_edited_picture_is_measured_again(win, monkeypatch):  # noqa: F811
     old = win.sizes.facts()
     win._picture_changed(asset)
     win.until(lambda: win.sizes.facts() and win.sizes.facts() is not old)
+
+
+def test_the_buttons_in_full_screen_can_be_reached_with_the_keyboard(win, slow):  # noqa: F811
+    v = viewing(win)
+    v.toggle_full()
+    v.full._look.stop()                             # the test holds the mouse
+    win.until(lambda: v.bottom_bar.isHidden())
+    v.setFocus()
+    v.focusNextPrevChild(True)
+    assert not v.bottom_bar.isHidden() and v.bottom_bar.isAncestorOf(win.focusWidget())
+    v.leave_full()

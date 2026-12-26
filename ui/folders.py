@@ -8,12 +8,13 @@ import string
 import threading
 
 from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QRadioButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from core import scanner
 from core.catalog import ALWAYS, NEVER, ONCE, Catalog
 from core.library import pictures
+from ui.glass import Dialog
 from ui.activity import ActivityLine
 from ui.glide import Glide
 from ui.theme import Button, ShortLabel, font, icon, theme
@@ -23,6 +24,13 @@ MODES = ((ALWAYS, "Søk alltid", "Nye bilder dukker opp av seg selv"),
          (ONCE, "Søk én gang", "Bildene hentes inn nå, og mappen sjekkes ikke igjen"),
          (NEVER, "Ikke ta med", "Mappen og alt under den holdes utenfor"))
 WORDS = {m: words for m, words, _ in MODES}
+
+
+class Whole(Button):
+    """What it stands on does not get so narrow that the words are cut."""
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
 
 
 class Switch(QWidget):
@@ -38,7 +46,7 @@ class Switch(QWidget):
         lay.setSpacing(4)
         for source, glyph, text, tip in (("local", "pc", "&Denne PC-en", "Bilder i mapper på denne PC-en"),
                                          ("immich", "server", "Immi&ch", "Bilder på Immich-serveren")):
-            b = Button(glyph, text, tip)
+            b = Whole(glyph, text, tip)
             b.setCheckable(True)
             b.clicked.connect(lambda _c=False, s=source: self.wanted.emit(s))
             group.addButton(b)
@@ -141,7 +149,7 @@ class SearchStrip(QWidget):
         self.show()
 
 
-class Welcome(QDialog):
+class Welcome(Dialog):
     """The first question the app asks. The answer is in `choice`."""
 
     def __init__(self, parent):
@@ -224,7 +232,7 @@ def subfolders(path: str) -> list[str]:
     return sorted(out, key=str.casefold)
 
 
-class FolderDialog(QDialog):
+class FolderDialog(Dialog):
     """Like the folder manager in Picasa: each folder is searched always, once or not at all, and those below
     do the same until they are told otherwise."""
 

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, 
 
 from core.config import HEAD
 from core.library import number, pictures
+from ui.glass import SHADOW, Glass, Over
 from ui.glide import Glide
 from ui.theme import CAPTION, Choice, font, paint_icon, theme
 
@@ -94,7 +95,7 @@ class Sidebar(QTreeWidget):
             p.drawRoundedRect(QRectF(r.left(), r.top() + 9, 3, r.height() - 18), 1.5, 1.5)
             if self.hasFocus():
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(t.accent, 1.5))
+                p.setPen(QPen(t.text, 1.5))
                 p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 6, 6)
         x = r.left() + 12 + max(0, depth - 1) * INDENT
         glyph = item.data(0, GLYPH)
@@ -109,7 +110,7 @@ class Sidebar(QTreeWidget):
         count = item.data(0, COUNT)
         if count is not None:
             p.setFont(font(CAPTION))
-            p.setPen(t.muted)
+            p.setPen(t.text if current else t.muted)
             text = number(count)
             p.drawText(QRect(x, r.top(), right - x, r.height()),
                        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, text)
@@ -173,6 +174,17 @@ class _FaceDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class Faces(QListWidget):
+    """Qt cannot leave room before the first one, so these stop below the bar instead of passing under it."""
+    glow = None                                     # what the bar shows then: the colours of the pictures last seen
+
+    def set_pads(self, top: int, bottom: int) -> None:
+        self.setViewportMargins(0, top + 8, 0, bottom)
+
+    def behind(self, _area: QRect):
+        return self.glow
+
+
 class PeoplePage(QWidget):
     chosen = Signal(str, str)                       # person id, name
     counts_wanted = Signal(list)                    # person ids
@@ -202,7 +214,7 @@ class PeoplePage(QWidget):
         self.order.setAccessibleName("Sorter etter")
         self.order.setCurrentIndex(int(by == "name"))
         self.order.currentIndexChanged.connect(self._reorder)
-        self.list = QListWidget()
+        self.list = Faces()
         self.list.setViewMode(QListWidget.ViewMode.IconMode)
         self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list.setMovement(QListWidget.Movement.Static)
@@ -215,7 +227,7 @@ class PeoplePage(QWidget):
         self.list.itemActivated.connect(self._choose)
         thumbs.ready.connect(lambda key: key.startswith("person-") and self.list.viewport().update())
         head = QHBoxLayout()
-        head.setContentsMargins(20, 10, 20, 2)
+        head.setContentsMargins(20, 5, 12, 5)
         head.addStrut(HEAD)
         head.setSpacing(10)
         head.addWidget(title)
@@ -226,8 +238,11 @@ class PeoplePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addLayout(head)
         lay.addWidget(self.list, 1)
+        bar = Glass(self, self.list.behind)
+        head.setContentsMargins(*(SHADOW + n for n in (20, 5, 12, 5)))
+        bar.setLayout(head)
+        self.wall, self.over = self.list, Over(self, self.list, bar)
 
     def fill(self, people: list[dict]) -> None:
         self.people, self._counts_old = people, True

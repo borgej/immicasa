@@ -41,7 +41,8 @@ def win(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(window_module.credentials, "load_key", lambda s: "k" if s else None)
     monkeypatch.setattr(shell, "recycle", lambda p: binned.append(p) or os.remove(p) or True)
     w = window_module.Window(QIcon())
-    w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    for unseen in (w, w.colours.view().window()):
+        unseen.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     w.show()
     w.fake, w.binned, w.pictures = fake, binned, tmp_path / "Bilder"
     w.paths = [picture(w.pictures / "Ferie" / f"IMG_2024051{i}_120000.jpg") for i in range(3)]
@@ -409,10 +410,10 @@ def test_the_size_pictures_are_shown_in(win, monkeypatch):
     v, c = win.viewer, win.viewer.canvas
     win.until(lambda: v._plain is not None and v.info)
     width, height = c.target().width(), c.target().height()
-    assert abs(width - c.width()) < 1 or abs(height - c.height()) < 1       # small pictures are enlarged
+    assert abs(width - c.free().width()) < 1 or abs(height - c.free().height()) < 1       # small pictures are enlarged
     for fit, check in (("own", lambda t: abs(t.width() * v.devicePixelRatioF() - 400) < 1),
-                       ("width", lambda t: abs(t.width() - c.width()) < 1), ("height", lambda t: abs(t.height() - c.height()) < 1),
-                       ("fill", lambda t: t.width() > c.width() - 1 and t.height() > c.height() - 1)):
+                       ("width", lambda t: abs(t.width() - c.free().width()) < 1), ("height", lambda t: abs(t.height() - c.free().height()) < 1),
+                       ("fill", lambda t: t.width() > c.free().width() - 1 and t.height() > c.free().height() - 1)):
         monkeypatch.setattr(prefs, "fit", fit)
         assert check(c.target()), fit
         c.zoom(1.5)
@@ -436,8 +437,9 @@ def test_a_narrow_window_keeps_everything_in_reach(win):
     for w in (win.order, win.kind, win.b_newest, win.zoom, win.b_show):
         assert w.mapTo(win, w.rect().topRight()).x() < win.width() and w.width() >= w.minimumSizeHint().width()
     assert win.b_show.accessibleName() == "Lysbilder"
-    win.resize(1400, 700)
-    win.until(lambda: win.b_show.text() == "&Lysbilder")
+    win.until(lambda: win.view_title.width() == win.view_title.sizeHint().width())      # the title is not cut
+    win.resize(1600, 700)
+    win.until(lambda: win.b_show.text() == "&Lysbilder" and not win.order.short and not win.view_count.isHidden())
 
 
 def test_everything_or_nothing_is_selected(win):
@@ -469,10 +471,10 @@ def test_the_place_opens_in_a_map(win, monkeypatch):
     opened, menus = [], []
     monkeypatch.setattr(info.QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
 
-    class Menu(info.QMenu):
+    class Menu(info.Menu):
         def exec(self, _p):
             menus.append(self)
-    monkeypatch.setattr(info, "QMenu", Menu)
+    monkeypatch.setattr(info, "Menu", Menu)
     dto = {"localDateTime": "2024-05-10T12:00:00", "originalFileName": "hemmelig.jpg",
            "exifInfo": {"latitude": 69.6492, "longitude": -18.9553}}
     facts = info.describe(dto)

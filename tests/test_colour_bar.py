@@ -14,7 +14,7 @@ from core import colours
 from core.library import Asset, Section, View, count_colours, only_colour, whole
 from tests.test_ui import app  # noqa: F401
 from tests.test_ui_local import names, open_local, picture, win  # noqa: F401
-from ui.colour_bar import points
+from ui.colour_bar import BESIDE, points
 
 
 def code(r: int, g: int, b: int) -> str:
@@ -94,7 +94,7 @@ def test_immich_view_with_one_colour():
 
 
 def ready(win):
-    return lambda: not win.counting.running and win.colours.dots["blue"].count is not None
+    return lambda: not win.counting.running and win.colours.counts["blue"] is not None
 
 
 def test_on_the_pc(win):  # noqa: F811
@@ -103,20 +103,26 @@ def test_on_the_pc(win):  # noqa: F811
     win.open_source("local")
     win.until(lambda: len(win.box.loaded_assets()) == 5 and not win.finder.running)
     assert win._library().without_colours(9)[1] == 5            # nothing is counted before the user wants it
-    win.b_colour.click()
-    dots = win.colours.dots
-    win.until(lambda: dots["blue"].count == 4 and dots["red"].count == 1)
-    assert "1 bilde" in dots["red"].accessibleName() and win.b_colour.isChecked()
-    dots["red"].click()
+    win.filter_colours()
+    many = win.colours.counts
+    win.until(lambda: many["blue"] == 4 and many["red"] == 1)
+    row = win.colours.findData("red")
+    assert win.colours.itemData(row, Qt.ItemDataRole.AccessibleTextRole) == "Rød: 1 bilde"
+    QTest.keyClick(win.colours.view(), Qt.Key.Key_Down)         # as the user does it
+    QTest.keyClick(win.colours.view(), Qt.Key.Key_Return)
     win.until(lambda: len(win.box.loaded_assets()) == 1)
+    assert win.colours.colour == "red" and not win.colours.view().isVisible() and win.focusWidget() is win.box
+    win.colours.tell_left(1234)
+    win.colours.tell_left(0)
+    assert not win.colours.itemData(0, BESIDE)
     assert win._library().path(win.box.loaded_assets()[0].id) == red
-    win.until(lambda: dots["blue"].count == 4)                  # still what is there to choose from
-    dots["green"].click()
+    win.until(lambda: many["blue"] == 4)                        # still what is there to choose from
+    win.colours.choose("green")
     win.until(lambda: win.box.view_data is not None and not win.box.loaded_assets())
-    assert "fargen" in win.box.message and not dots["red"].isChecked()
-    win.b_colour.click()
+    assert "fargen" in win.box.message
+    win.colours.choose("")
     win.until(lambda: len(win.box.loaded_assets()) == 5)
-    assert win.colours.isHidden() and win.conf["colours"]
+    assert not win.colours.in_use and win.conf["colours"]
 
 
 def test_colour_and_folder_and_words(win):  # noqa: F811
@@ -126,12 +132,12 @@ def test_colour_and_folder_and_words(win):  # noqa: F811
     win.open_source("local")
     win.until(lambda: len(win.box.loaded_assets()) == 6 and not win.finder.running)
     win.filter_colours()
-    win.until(lambda: win.colours.dots["red"].count == 2)
+    win.until(lambda: win.colours.counts["red"] == 2)
     win.colours.choose("red")
     win.until(lambda: len(win.box.loaded_assets()) == 2)
     QTest.keyClicks(win.search, "ferie")
     win.until(lambda: len(win.box.loaded_assets()) == 1)
-    win.filter_colours()                                        # closed: every hit
+    win.colours.choose("")                                      # every hit
     win.until(lambda: len(win.box.loaded_assets()) == 4)
     win.search.clear()
     QTest.keyClicks(win.search, "farge:rød ferie")
@@ -142,16 +148,16 @@ def test_the_word_opens_the_row(win):  # noqa: F811
     open_local(win)
     win.search.setText("Farge")
     QTest.keyClick(win.search, Qt.Key.Key_Return)
-    assert not win.colours.isHidden() and not win.search.text()
+    assert win.colours.view().isVisible() and not win.search.text()
 
 
 def test_a_changed_file_is_looked_at_again(win):  # noqa: F811
     open_local(win)
     win.filter_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4)
+    win.until(lambda: win.colours.counts["blue"] == 4)
     picture(win.pictures / "Ferie" / "IMG_20240510_120000.jpg", "#dc1919", w=500)
     win.find_pictures()
-    win.until(lambda: win.colours.dots["red"].count == 1 and win.colours.dots["blue"].count == 3)
+    win.until(lambda: win.colours.counts["red"] == 1 and win.colours.counts["blue"] == 3)
 
 
 def test_in_immich(win):  # noqa: F811
@@ -164,7 +170,7 @@ def test_in_immich(win):  # noqa: F811
             a.thumbhash = BLUE if i % 2 else RED
     win.filter_colours()
     win.until(ready(win))
-    n = win.colours.dots["blue"].count
+    n = win.colours.counts["blue"]
     assert 0 < n < everyone and not win._library().without_colours(1)[1]
     win.colours.choose("blue")
     win.until(lambda: win.box.view_data and win.box.view_data.total == n)
@@ -192,17 +198,17 @@ def select(win, asset):
 
 def test_a_deleted_picture_does_not_return_with_another_colour(win):  # noqa: F811
     in_immich(win)
-    all_, blue = win.box.view_data.total, win.colours.dots["blue"].count
+    all_, blue = win.box.view_data.total, win.colours.counts["blue"]
     first = next(a for a in win.box.loaded_assets() if a.thumbhash == BLUE)
     select(win, first)
     win.trash()
-    win.until(lambda: win.colours.dots["blue"].count == blue - 1)
+    win.until(lambda: win.colours.counts["blue"] == blue - 1)
     win.colours.choose("blue")
     win.until(lambda: win.box.view_data.base and win.box.view_data.total == blue - 1)
     second = win.box.loaded_assets()[0]
     select(win, second)
     win.trash()
-    win.until(lambda: win.colours.dots["blue"].count == blue - 2)
+    win.until(lambda: win.colours.counts["blue"] == blue - 2)
     win.colours.choose("")
     win.until(lambda: win.box.view_data and not win.box.view_data.base)
     assert win.box.view_data.total == all_ - 2 and not {first.id, second.id} & {a.id for a in win.box.loaded_assets()}
@@ -221,7 +227,7 @@ def test_a_disk_that_is_away_is_looked_at_when_it_is_back(win):  # noqa: F811
     assert seen[red] and all(bits is None for path, bits in seen.items() if "Ferie" in path) and sum("Ferie" in p for p in seen) == 3
     away.rename(back)
     win._look_for_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4)
+    win.until(lambda: win.colours.counts["blue"] == 4)
 
 
 def test_the_word_farge_leaves_nothing_behind(win):  # noqa: F811
@@ -230,7 +236,7 @@ def test_the_word_farge_leaves_nothing_behind(win):  # noqa: F811
     win.until(lambda: win._on_hits() and win.box.view_data is not None)
     QTest.keyClick(win.search, Qt.Key.Key_Return)
     win.until(lambda: win.view_title.text() == "Alle bilder" and len(win.box.loaded_assets()) == 4)
-    assert not win.colours.isHidden() and not win.search.text()
+    assert win.colours.view().isVisible() and not win.search.text()
 
 
 def counted(win):
@@ -243,7 +249,7 @@ def test_a_full_disk_does_not_take_the_colours_away(win, monkeypatch):  # noqa: 
     monkeypatch.setattr(Path, "write_bytes", lambda p, d: real(p, d) if p.suffix != ".tmp" else (_ for _ in ()).throw(OSError(28, "full")))
     open_local(win)
     win.filter_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4)
+    win.until(lambda: win.colours.counts["blue"] == 4)
 
 
 def test_what_fails_now_is_tried_the_next_time(win, monkeypatch):  # noqa: F811
@@ -255,7 +261,7 @@ def test_what_fails_now_is_tried_the_next_time(win, monkeypatch):  # noqa: F811
     assert set(counted(win).values()) == {None}
     monkeypatch.undo()
     win._look_for_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4)
+    win.until(lambda: win.colours.counts["blue"] == 4)
 
 
 def test_a_file_that_changed_while_it_was_looked_at_waits(win):  # noqa: F811
@@ -280,7 +286,7 @@ def test_a_file_in_the_cloud_is_not_fetched(win, monkeypatch):  # noqa: F811
     monkeypatch.setattr("ui.colour_bar.os.stat", stat)
     monkeypatch.setattr(win.thumbs, "_dir", win.pictures.parent / "tomt")      # no small picture from before
     win.filter_colours()
-    win.until(lambda: not win.counting.running and win.colours.dots["blue"].count == 3)
+    win.until(lambda: not win.counting.running and win.colours.counts["blue"] == 3)
     assert counted(win)[Path(away).name] is None
 
 
@@ -288,7 +294,7 @@ def test_the_word_alone_starts_the_search_for_colours(win):  # noqa: F811
     open_local(win)
     QTest.keyClicks(win.search, "farge:blå")
     win.until(lambda: win._on_hits() and len(win.box.loaded_assets()) == 4)
-    assert win.colours.isHidden() and win.conf["colours"]
+    assert not win.colours.in_use and win.conf["colours"]
     win.search.setText("farge:rød")
     win._look_up()
     win.until(lambda: win.box.message.startswith("Fant ingen"))
@@ -332,7 +338,7 @@ def test_what_is_chosen_is_not_disturbed_and_the_rest_comes_after(win, monkeypat
     a = win.box.loaded_assets()[0]
     win.box.selected |= {a.id: a, "another": a}             # the user is choosing
     gate += [1, 1, 1]
-    win.until(lambda: not win._seeking and win.colours.dots["blue"].count == 4)
+    win.until(lambda: not win._seeking and win.colours.counts["blue"] == 4)
     assert len(win.box.loaded_assets()) == 1
     select(win, a)                                          # one is only where the user is, and stays chosen
     win.until(lambda: len(win.box.loaded_assets()) == 4)
@@ -344,7 +350,7 @@ def test_what_is_chosen_is_not_disturbed_and_the_rest_comes_after(win, monkeypat
 def test_an_old_count_does_not_replace_a_newer(win, monkeypatch):  # noqa: F811
     open_local(win)
     win.filter_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4 and not win.counting.running)
+    win.until(lambda: win.colours.counts["blue"] == 4 and not win.counting.running)
     answers = []
     monkeypatch.setattr(win.tasks, "run", lambda work, done, *a, **k: answers.append((done, work())))
     win._count_colours()
@@ -354,7 +360,7 @@ def test_an_old_count_does_not_replace_a_newer(win, monkeypatch):  # noqa: F811
     new = answers.pop()
     new[0](new[1])
     old[0](old[1])
-    assert win.colours.dots["blue"].count == 0
+    assert win.colours.counts["blue"] == 0
     monkeypatch.undo()
 
 
@@ -371,23 +377,20 @@ def test_a_month_without_the_colour_says_so(win):  # noqa: F811
     win.open_source("local")
     win.until(lambda: len(win.box.loaded_assets()) == 5 and not win.finder.running)
     win.filter_colours()
-    win.until(lambda: win.colours.dots["blue"].count == 4)
+    win.until(lambda: win.colours.counts["blue"] == 4)
     win.colours.choose("blue")
     win.until(lambda: len(win.box.loaded_assets()) == 4)
     win._go_to_month("2022")
     assert "denne fargen" in win._toast.text()
 
 
-def test_the_keyboard_is_not_taken_for_the_chosen_colour(win):  # noqa: F811
-    def looks(dot):
-        return dot.grab().toImage()
-    dot = win.colours.dots["blue"]
-    win.colours.show()
+def test_the_chosen_colour_is_seen_when_there_is_no_room_for_the_word(win):  # noqa: F811
     seen = []
-    for chosen in (False, True):
-        for keys in (False, True):
-            dot.setChecked(chosen)
-            dot._by_keys = keys
-            dot.hasFocus = lambda keys=keys: keys
-            seen.append(looks(dot))
+    for name in ("", "blue", "red", "mono"):
+        win.colours.choose(name)
+        for short in (False, True):
+            win.colours.shorten(short)
+            win.colours.resize(win.colours.sizeHint())
+            seen.append(win.colours.grab().toImage())
     assert all(a != b for n, a in enumerate(seen) for b in seen[:n])
+    win.colours.choose("")

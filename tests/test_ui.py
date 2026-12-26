@@ -8,12 +8,13 @@ import httpx
 import pytest
 from PySide6.QtCore import QBuffer, QEventLoop, QIODevice, QPoint, QTimer, QUrl, Qt
 from PySide6.QtGui import QIcon, QImage
-from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QMessageBox
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 
 import core.api
 from core.config import ROW_FIT
 from core.tone import Tone
 from ui import window as window_module
+from ui.glass import Message
 
 
 def jpeg():
@@ -130,7 +131,8 @@ def win(app, tmp_path, monkeypatch):
                         lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
     monkeypatch.setattr(window_module, "ask", lambda *a: True)
     w = window_module.Window(QIcon())
-    w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    for unseen in (w, w.colours.view().window()):
+        unseen.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     w.show()
     w.fake = fake
 
@@ -248,7 +250,7 @@ def test_closing_asks_about_unsaved_edits(win, monkeypatch, answer, closes, writ
 
 
 def test_caption_is_sent_only_when_typed_and_can_be_retried(win, monkeypatch):
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    monkeypatch.setattr(Message, "warning", lambda *a: None)
     win._toggle_read_only(False)
     v = open_viewer(win, (0, 0))
     v._save_caption()
@@ -351,7 +353,7 @@ def test_albums_with_the_same_name(win, monkeypatch):
     win._toggle_read_only(False)
     win.albums = [{"id": i, "albumName": "Ferie", "assetCount": n} for i, n in (("A1", 3), ("A2", 9))]
     pick(win, "12-0")
-    monkeypatch.setattr(QInputDialog, "getItem", lambda _s, _t, _l, items, *_a: (items[1], True))
+    monkeypatch.setattr(window_module, "pick", lambda _s, _t, _l, items: (items[1], True))
     win.add_to_album()
     win.until(lambda: win.fake.writes)
     assert win.fake.writes == [("PUT", "/albums/A2/assets", {"ids": ["12-0"]})]
@@ -694,7 +696,7 @@ def test_light_is_saved_as_a_copy_and_the_original_is_left_alone(win):
 
 
 def test_a_failed_copy_keeps_the_changes(win, monkeypatch):
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    monkeypatch.setattr(Message, "warning", lambda *a: None)
     v = viewing(win, writable=True)
     v.sliders["gamma"].setValue(30)
     win.fake.fail = True
@@ -778,7 +780,7 @@ def test_no_access_to_faces_still_allows_editing(win):
 
 def test_a_failed_face_makes_the_person_only_once(win, monkeypatch):
     told = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: told.append(a))
+    monkeypatch.setattr(Message, "warning", lambda *a: told.append(a))
     v = viewing(win, writable=True)
     win.fake.refuse = ("/faces",)
     for n in (1, 2):
@@ -978,8 +980,8 @@ def test_a_dragged_frame_fills_the_window(win, plain_prefs, choice, button):
         mouse(c, "Move", x + w, y + h, button)
         mouse(c, "Release", x + w, y + h, button)
         after = c.target()
-        assert abs(after.x() + middle[0] * after.width() - c.width() / 2) < 1
-        assert abs(after.y() + middle[1] * after.height() - c.height() / 2) < 1
+        assert abs(after.x() + middle[0] * after.width() - c.free().center().x()) < 1       # between the bars
+        assert abs(after.y() + middle[1] * after.height() - c.free().center().y()) < 1
         assert after.width() > 2 * before.width() or c.scale == 12
     mouse(c, "Press", 50, 50, button)
     mouse(c, "Release", 51, 50, button)
@@ -1093,7 +1095,7 @@ def test_done_twice_while_saving_sends_one_edit(win, monkeypatch):
 def test_a_failed_save_opens_the_tools_again(win, monkeypatch):
     v = viewing(win, writable=True)
     monkeypatch.setattr(v, "_ask_save", lambda: QMessageBox.StandardButton.Save)
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    monkeypatch.setattr(Message, "warning", lambda *a: None)
     win.fake.fail = True
     v.toggle_editing()
     v._apply(v.edits.turned(90))
@@ -1413,7 +1415,7 @@ def test_staying_after_the_upload_question_keeps_the_edits(win, tmp_path, monkey
 def test_the_window_waits_for_an_edit_and_stays_if_it_fails(win, monkeypatch):
     v = viewing(win, writable=True)
     told = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a: told.append(a))
+    monkeypatch.setattr(Message, "warning", lambda *a: told.append(a))
     v._set_editing(True)
     v._apply(v.edits.turned(90))
     win.until(lambda: v._raw is not None)

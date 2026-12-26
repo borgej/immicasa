@@ -6,14 +6,14 @@ import os
 import threading
 from dataclasses import replace
 
-from PySide6.QtCore import QBuffer, QByteArray, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QSlider, QSpacerItem, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST,
+from core.config import (AREA_LEAST, BAR_ROOM, BLOCK_GAP, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import Edits, original_size
@@ -21,9 +21,10 @@ from core.library import Asset
 from core.people import find, key
 from core.problems import explain
 from core.tone import Tone
-from ui import prefs, render
+from ui import glass, prefs, render
 from ui.ahead import Ahead
 from ui.fullscreen import FullScreen
+from ui.glass import EDGE, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
 from ui.dialogs import PersonDialog, ask
@@ -31,7 +32,7 @@ from ui.effects import EFFECTS, with_effect
 from ui.glide import Glide
 from ui.info import LOCKED, Facts, Histogram, People, describe
 from ui.tasks import Tasks
-from ui.theme import CAPTION, Button, Choice, font, theme
+from ui.theme import CAPTION, Button, Choice, dark, font, theme
 
 
 class Block(QScrollArea):
@@ -105,6 +106,7 @@ class Canvas(QWidget):
     zoomed = Signal()
     full_wanted = Signal()
     marked = Signal(QRectF)                     # a frame drawn around a face, in fractions
+    coloured = Signal()                         # what the glass around it shows has changed
 
     def __init__(self):
         super().__init__()
@@ -122,14 +124,52 @@ class Canvas(QWidget):
         self._drag = None
         self.detail: QImage | None = None       # the same picture in full size, drawn when zoomed in
         self._area: QRectF | None = None        # the frame being dragged to zoom to, on the screen
+        self._inset = QMargins()                # covered by the bars; the picture may pass under them when it is large
+        self._spread = False                    # it did, the last time it was drawn
+        self._tiny: tuple[int, QPixmap] | None = None
+        self._calm = QTimer(self, singleShot=True, interval=GLASS_REST_MS)      # not for every step of a slider
+        self._calm.timeout.connect(self.coloured)
         self.setMouseTracking(True)
+
+    def set_inset(self, inset: QMargins) -> None:
+        if inset != self._inset:
+            self._inset = inset
+            self._held()
+            self.update()
+            self.zoomed.emit()
+
+    def free(self) -> QRectF:
+        """What no bar lies over."""
+        return QRectF(self.rect().marginsRemoved(self._inset))
+
+    def _draw(self) -> None:
+        """Only where the picture is: everything that lies over the rest would have to be drawn again too."""
+        spread = self.image is not None and not self.free().contains(self.target())
+        self.update() if spread or self._spread else self.update(self.free().toAlignedRect())
+
+    def behind(self, area: QRect) -> QPixmap:
+        """What lies under a bar, out of focus, in the light from the picture. area: on the screen."""
+        r = QRectF(QPointF(self.mapFromGlobal(area.topLeft())), area.size().toSizeF())
+
+        def draw(p: QPainter) -> None:
+            if self.image is None or self.image.isNull():
+                return
+            key = self.image.cacheKey(), dark()
+            if self._tiny is None or self._tiny[0] != key:
+                small = self.image.scaled(glass.TINY, glass.TINY, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                self._tiny = key, QPixmap.fromImage(glass.calmed(small)), glass.glow(small)
+            p.translate(-r.topLeft())
+            _key, tiny, light = self._tiny
+            p.drawPixmap(QRectF(self.rect()), light, QRectF(light.rect()))
+            p.drawPixmap(self.target(), tiny, QRectF(tiny.rect()))
+        return glass.out_of_focus(area.size(), draw)
 
     @property
     def home(self) -> float:
         """The size a picture is opened in. 1 is all of it, as large as the window allows."""
         if self.image is None or self.crop is not None or prefs.fit == "whole" or self.image.isNull():
             return 1.0
-        area = QSizeF(self.size())
+        area = self.free().size()
         size = QSizeF(self.image.size()).scaled(area, Qt.AspectRatioMode.KeepAspectRatio)
         if size.isEmpty():
             return 1.0
@@ -148,11 +188,11 @@ class Canvas(QWidget):
     def set_marking(self, on: bool) -> None:
         self.marking, self.mark, self._drag = on, None, None
         self.setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
-        self.update()
+        self._draw()
 
     def set_focus_box(self, box: QRectF | None) -> None:
         self.focus_box = box
-        self.update()
+        self._draw()
 
     def _fraction(self, pos: QPointF) -> QPointF:
         t = self.target()
@@ -160,10 +200,11 @@ class Canvas(QWidget):
                        min(1.0, max(0.0, (pos.y() - t.y()) / t.height())))
 
     def _held(self) -> None:
-        """A picture as large as in the settings goes no further than to its edge."""
-        if self.zoomed_to is None and self.image is not None:
-            t = self.target()
-            x, y = max(0.0, (t.width() - self.width()) / 2), max(0.0, (t.height() - self.height()) / 2)
+        """A picture as large as in the settings goes no further than to its edge. Zoomed in, its edge goes to the middle."""
+        if self.image is not None:
+            t, room = self.target(), self.free()
+            wide, high = (0, 0) if self.zoomed_to else (room.width(), room.height())
+            x, y = max(0.0, (t.width() - wide) / 2), max(0.0, (t.height() - high) / 2)
             self.offset = QPointF(min(x, max(-x, self.offset.x())), min(y, max(-y, self.offset.y())))
 
     def resizeEvent(self, e) -> None:
@@ -173,15 +214,16 @@ class Canvas(QWidget):
 
     def set_image(self, image: QImage | None, keep_zoom: bool = False) -> None:
         self.image, self.detail = image, None
+        self._calm.start()
         if image is None:
             self._let_go()
         if not keep_zoom:
             self.zoomed_to, self.offset = None, QPointF()
-        self.update()
+        self._draw()
 
     def target(self) -> QRectF:
         pad = 14 if self.crop is not None else 0
-        area = QRectF(self.rect()).adjusted(pad, pad, -pad, -pad)
+        area = self.free().adjusted(pad, pad, -pad, -pad)
         size = self.image.size().toSizeF().scaled(area.size(), Qt.AspectRatioMode.KeepAspectRatio) * self.scale
         c = area.center() + self.offset
         return QRectF(c.x() - size.width() / 2, c.y() - size.height() / 2, size.width(), size.height())
@@ -196,10 +238,11 @@ class Canvas(QWidget):
         p.fillRect(self.rect(), Qt.GlobalColor.black if self.dark else t.canvas)
         if self.image is None:
             p.setPen(Qt.GlobalColor.lightGray if self.dark else t.muted)
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.message)
+            p.drawText(self.free(), Qt.AlignmentFlag.AlignCenter, self.message)
             return
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = self.target()
+        self._spread = not self.free().contains(r)
         p.drawImage(r, self.image if self.detail is None or self.scale <= 1.0 else self.detail)
         for part in (self.focus_box, self.mark):
             if part is not None:
@@ -220,7 +263,7 @@ class Canvas(QWidget):
             text = "Dra en ramme rundt ansiktet. Esc avbryter."
             p.setFont(font())
             box = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 32, 36)
-            box.moveCenter(QPointF(self.width() / 2, 34))
+            box.moveCenter(QPointF(self.free().center().x(), self.free().top() + 34))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 190))
             p.drawRoundedRect(box, 8, 8)
@@ -265,7 +308,7 @@ class Canvas(QWidget):
             h = w / wide
             c = self.crop.center()
             self.crop = QRectF(min(1 - w, max(0.0, c.x() - w / 2)), min(1 - h, max(0.0, c.y() - h / 2)), w, h)
-        self.update()
+        self._draw()
 
     def _grip(self, pos: QPointF) -> tuple[int, int] | None:
         """Which edges of the crop frame are under the mouse: (-1/0/1, -1/0/1); (0, 0) moves it."""
@@ -309,16 +352,16 @@ class Canvas(QWidget):
         button = prefs.AREA_BUTTONS[prefs.area]
         if self._area is not None and not (button and e.buttons() & button):
             self._area = None                   # the release went somewhere else
-            self.update()
+            self._draw()
         if self._drag is not None and not e.buttons() & Qt.MouseButton.LeftButton:
             self._drag = None
         if self._area is not None:
             self._area.setBottomRight(e.position())
-            return self.update()
+            return self._draw()
         if self.marking:
             if self._drag is not None:
                 self.mark = QRectF(self._drag, self._fraction(e.position())).normalized()
-                self.update()
+                self._draw()
             return
         if self._drag is None:
             grip = self._grip(e.position()) if self.crop is not None and self.image is not None else None
@@ -356,7 +399,7 @@ class Canvas(QWidget):
                 if self.shape:
                     self.crop = self._shaped(self.crop, grip)
             self.cropped.emit()
-        self.update()
+        self._draw()
 
     def mouseReleaseEvent(self, e) -> None:
         if self._area is not None:
@@ -370,7 +413,7 @@ class Canvas(QWidget):
                 self.marked.emit(self.mark)
             else:
                 self.mark = None
-                self.update()
+                self._draw()
 
     def zoom(self, factor: float, at: QPointF | None = None) -> None:
         """What is under `at` (the middle if not given) stays where it is. 0 goes back to the usual size."""
@@ -379,20 +422,20 @@ class Canvas(QWidget):
         if (old - home) * (new - home) < 0:     # do not pass the usual size without stopping there
             new = home
         self.zoomed_to = None if new == home else new
-        away = (at or QRectF(self.rect()).center()) - QRectF(self.rect()).center()
+        away = (at or self.free().center()) - self.free().center()
         self.offset = QPointF() if new <= 1 or new == home else away - (away - self.offset) * (self.scale / old)
-        self.update()
+        self._draw()
         self.zoomed.emit()
 
     def zoom_to(self, area: QRectF) -> None:
         """Fill the window with a part of the picture, given on the screen."""
         area = area.intersected(self.target()) if self.image is not None else QRectF()
         if area.width() < 1 or area.height() < 1:
-            return self.update()
+            return self._draw()
         old = self.scale
-        self.zoomed_to = max(min(1.0, self.home), min(MAX_ZOOM, old * min(self.width() / area.width(), self.height() / area.height())))
-        self.offset = (self.offset + QRectF(self.rect()).center() - area.center()) * (self.scale / old)
-        self.update()
+        self.zoomed_to = max(min(1.0, self.home), min(MAX_ZOOM, old * min(self.free().width() / area.width(), self.free().height() / area.height())))
+        self.offset = (self.offset + self.free().center() - area.center()) * (self.scale / old)
+        self._draw()
         self.zoomed.emit()
 
     def wheelEvent(self, e) -> None:
@@ -551,8 +594,8 @@ class Viewer(QWidget):
         self.autos = {}
         for kind, glyph, label, tip in (
                 ("lucky", "enhance", "F&orbedre", "Kontrast, farge og mellomtoner i ett, som «I'm Feeling Lucky» i Picasa"),
-                ("contrast", "contrast", "Auto &kontrast", "Bruker hele skalaen fra svart til hvitt"),
-                ("colour", "colour", "Auto far&ge", "Fjerner fargestikk, for eksempel gult lampelys")):
+                ("contrast", "contrast", "Auto&kontrast", "Bruker hele skalaen fra svart til hvitt"),
+                ("colour", "colour", "Autofar&ge", "Fjerner fargestikk, for eksempel gult lampelys")):
             self.autos[kind] = button(glyph, label, lambda k=kind: self._auto(k), tip)
         self.looks = {kind: EffectTile(label, lambda k=kind: self._look(k)) for kind, (label, _f) in EFFECTS.items()}
         for b in self.autos.values():
@@ -586,7 +629,7 @@ class Viewer(QWidget):
             self.sliders[name], self.values[name] = s, value
             return col
         straight = slider("straighten", "Rett opp", tip="Vipper bildet noen grader og beskjærer hjørnene")
-        fill = slider("fill", "Fyll-lys", 0, "Lysner skyggene uten å blekne resten")
+        fill = slider("fill", "Fyll-lys", 0, "Lysner skyggene uten å bleke resten")
         lights = [slider("highlights", "Høylys", 0, "Gjør de lyse partiene lysere"),
                   slider("shadows", "Skygger", 0, "Gjør de mørke partiene mørkere"),
                   slider("brightness", "Lysstyrke"), slider("contrast", "Kontrast"),
@@ -660,6 +703,8 @@ class Viewer(QWidget):
             Glide(area)
             area.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             area.setWidget(inner)
+            for w in (inner, area.viewport()):
+                w.setAutoFillBackground(False)      # the glass is behind it
             area.setFixedWidth(SIDE)
             return area
 
@@ -757,7 +802,9 @@ class Viewer(QWidget):
                   self.b_slides, self.b_full, self.b_before, self.b_star, self.b_trash, self.b_about):
             bar.addWidget(w)
         self.b_edit = button("edit", "&Rediger", self.toggle_editing, "Vis redigeringsverktøyene (E)", "primary")
-        self.top_bar = TopBar(back, self.film, self.b_edit, self.stack)
+        self.room = QWidget()                           # where nothing lies over the picture
+        self.room.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.top_bar = TopBar(back, self.film, self.b_edit, self.room)
         self.film.resized.connect(lambda: self.asset and self._fill_film())
         self.side.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
         self.side.setMinimumHeight(TOOLS_LEAST)
@@ -768,13 +815,16 @@ class Viewer(QWidget):
         self.about.wish = FACTS_LEAST
         self.between = QWidget()                        # so that the tools and the facts are two blocks
         self.between.setFixedHeight(BLOCK_GAP)
-        self.between.setProperty("canvas", True)
-        self.between.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         middle, blocks, under, lay = QVBoxLayout(), QVBoxLayout(), QHBoxLayout(), QVBoxLayout(self)
         for box in (middle, blocks, under, lay):
             box.setContentsMargins(0, 0, 0, 0)
             box.setSpacing(0)
-        middle.addWidget(self.stack, 1)
+        for box in (middle, under, lay):
+            box.setSpacing(EDGE)
+        self._outer = lay
+        lay.setContentsMargins(EDGE, EDGE, EDGE, EDGE)
+        self.stack.setParent(self)
+        middle.addWidget(self.room, 1)
         middle.addWidget(self.bottom_bar)
         under.addLayout(middle, 1)
         for w in (self.side, self.between, self.about):
@@ -786,6 +836,11 @@ class Viewer(QWidget):
         QWidget.setTabOrder(back, self.b_edit)
         self.full = FullScreen(self, (self.top_bar, lay, 0), (self.bottom_bar, middle, 1), (self.about, blocks, 2))
         self.full.came.connect(self._make_room)
+        self.glasses = [Under(bar, self.canvas.behind) for bar in (self.top_bar, self.bottom_bar, self.side, self.about)]
+        self.canvas.coloured.connect(self._recolour)
+        self.room.installEventFilter(self)
+        self.stack.currentChanged.connect(lambda _n: self._lay_picture())
+        self.stack.lower()
         self.video.installEventFilter(self)
         self.bottom_bar.installEventFilter(self)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -802,7 +857,20 @@ class Viewer(QWidget):
             return True
         if w is self.bottom_bar and e.type() == e.Type.Resize and e.size().width() != e.oldSize().width():
             self._make_room()
+        if w is self.room and e.type() in (e.Type.Resize, e.Type.Move):
+            self._lay_picture()
         return super().eventFilter(w, e)
+
+    def _lay_picture(self) -> None:
+        """A picture has the whole window and may pass under the glass. A video covers what is below it, so it keeps to its room."""
+        room = self.rect() if self.full.on else QRect(self.room.mapTo(self, QPoint(0, 0)), self.room.size())
+        self.stack.setGeometry(room if self.showing_video else self.rect())
+        self.canvas.set_inset(QMargins() if self.full.on else QMargins(room.left(), room.top(), self.width() - room.right() - 1,
+                                                                       self.height() - room.bottom() - 1))
+
+    def _recolour(self) -> None:
+        for g in self.glasses:
+            g.update()
 
     def toggle_full(self) -> None:
         if self.full.on:
@@ -816,14 +884,18 @@ class Viewer(QWidget):
         self.canvas.dark = True
         self.b_full.set_glyph("full_end")
         self.b_full.setToolTip("Avslutt fullskjerm (F11 eller Esc)")
+        self._outer.setContentsMargins(0, 0, 0, 0)
         self.full.enter()
+        self._lay_picture()
         self.setFocus()
 
     def leave_full(self) -> None:
         if not self.full.on:
             return
         self.canvas.dark = False
+        self._outer.setContentsMargins(EDGE, EDGE, EDGE, EDGE)
         self.full.leave()
+        self._lay_picture()
         self.b_full.set_glyph("full")
         self.b_full.setToolTip("Fullskjerm (F11)")
         self.b_about.setChecked(self._about_was)
@@ -838,6 +910,7 @@ class Viewer(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._make_room()
+        self._lay_picture()
         if self.full.on:
             self.full.place()
 
@@ -847,8 +920,9 @@ class Viewer(QWidget):
         roomy = not video or self.bottom_bar.width() >= BAR_ROOM
         self.b_slides.setVisible(roomy)
         words = "&Gjenopprett" if self.in_trash else "&Papirkurv"
-        if self.b_trash.text() != (words if roomy else ""):
-            self.b_trash.shorten(words if roomy else "")
+        said = words if self.bottom_bar.width() >= BAR_ROOM else ""
+        if self.b_trash.text() != said:
+            self.b_trash.shorten(said)
         self.b_trash.setAccessibleName(words.replace("&", ""))
 
     def hideEvent(self, e) -> None:
@@ -1306,7 +1380,7 @@ class Viewer(QWidget):
             self.notice.emit(text)
             self.stored.emit()
             self.people_changed.emit()
-        self.tasks.run(work, done, lambda exc: QMessageBox.warning(self, "Ikke lagret",
+        self.tasks.run(work, done, lambda exc: Message.warning(self, "Ikke lagret",
                                                                   f"Endringen ble ikke lagret: {explain(exc)}"))
 
     # ---- light and colour
@@ -1663,7 +1737,7 @@ class Viewer(QWidget):
 
     def _save_failed(self, exc) -> None:
         self._refresh()
-        QMessageBox.warning(self, "Ikke lagret", f"Endringene ble ikke lagret: {explain(exc)}")
+        Message.warning(self, "Ikke lagret", f"Endringene ble ikke lagret: {explain(exc)}")
 
     def _save_caption(self) -> None:
         if not (self.asset and self.info and self.writable and self.caption.isModified()):
@@ -1704,14 +1778,21 @@ class Viewer(QWidget):
 
     def _ask_save(self):
         B = QMessageBox.StandardButton
-        box = QMessageBox(QMessageBox.Icon.Question, "Lagre endringene?", "Bildet har endringer som ikke er lagret." +
+        box = Message(QMessageBox.Icon.Question, "Lagre endringene?", "Bildet har endringer som ikke er lagret." +
                           (" Du får en ny fil i samme mappe, og originalen blir ikke endret." if self.local else
                            " Lys, farge og oppretting lagres i en ny kopi, og originalen blir ikke endret." if self.tone != Tone() else ""),
-                          B.Save | B.Discard | B.Cancel, self)
+                          B.Save | B.Discard | B.Cancel, parent=self)
         box.button(B.Save).setText("&Lagre")
         box.button(B.Discard).setText("&Forkast")
         box.button(B.Cancel).setText("&Avbryt")
-        return box.exec()
+        answer = box.exec()
+        box.deleteLater()
+        return answer
+
+    def focusNextPrevChild(self, forward: bool) -> bool:
+        if self.full.on:
+            self.full.by_keys()
+        return super().focusNextPrevChild(forward)
 
     def keyPressEvent(self, e) -> None:
         K, ctrl = Qt.Key, bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)

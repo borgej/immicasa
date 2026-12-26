@@ -2,7 +2,7 @@
 <h1 align="center">ImmiCasa</h1>
 <p align="center">A Windows photo app in the spirit of Google Picasa, for the pictures on your PC and on your own <a href="https://immich.app">Immich</a> server.</p>
 
-![The library, with the row for finding pictures by colour](docs/bibliotek.png)
+![The library, with the list for finding pictures by colour](docs/bibliotek.png)
 
 > **The user interface is in Norwegian only, for now.** The full [user guide](docs/bruksanvisning.md) is in Norwegian too.
 
@@ -14,6 +14,7 @@
 - **Edit.** Crop, straighten, light, colour and 15 effects, for one picture or many at once.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces (Immich), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
+- **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
 - **Clean up duplicates** that Immich has found, with the best picture suggested.
 
 ![Editing a picture](docs/rediger.png)
@@ -60,7 +61,11 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Glass look, collage, printing with a check for pictures that are too small, a map, face movies, faces and duplicates on the PC, export to more formats, and scanning of old paper photos.
+English user interface, collage, printing with a check for pictures that are too small, a map, face movies, faces and duplicates on the PC, export to more formats, and scanning of old paper photos.
+
+## Photographs
+
+The pictures in the screenshots are from [Unsplash](https://unsplash.com), by way of [Lorem Picsum](https://picsum.photos).
 
 ## License
 

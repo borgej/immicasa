@@ -17,8 +17,9 @@ from core.api import ReadOnlyError
 from core.library import file_size, number
 from core.duplicates import CHECK, SERIES, SURE, VIDEO, Copy, Group, from_immich, make_group
 from core.problems import explain
-from ui import prefs, render
+from ui import glass, prefs, render
 from ui.dialogs import ask
+from ui.glass import SHADOW, Glass, Over
 from ui.glide import Glide
 from ui.theme import BODY, CAPTION, Button, Choice, font, paint_icon, theme
 from ui.tiles import Tiles
@@ -64,6 +65,7 @@ class Wall(QAbstractScrollArea):
         self.current = 0
         self._cards: list[QRect] = []
         self._tops: list[int] = []
+        self.pads = 0, 0                        # what lies over the list at the top and at the bottom
         self._tallest = 0
         self.drawn: set[str] = set()            # pictures that have been on the screen, all of them visible
         self._news = QTimer(self, singleShot=True, interval=0)
@@ -75,12 +77,19 @@ class Wall(QAbstractScrollArea):
         self.setAccessibleName("Duplikater")
         self.setFrameShape(QAbstractScrollArea.Shape.NoFrame)
         self.glide = Glide(self)
-        self._tiles = Tiles()
+        self._tiles, self._small = Tiles(), glass.Small()
         thumbs.ready.connect(self._ready)
         self._again = QTimer(self, interval=config.DUP_RETRY_MS)     # pictures the server could not give at once
         self._again.timeout.connect(self._fetch)
         self._soon = QTimer(self, singleShot=True, interval=config.DUP_SETTLE_MS)
         self._soon.timeout.connect(self._fetch)
+
+    def set_pads(self, top: int, bottom: int) -> None:
+        if self.pads != (top, bottom):
+            y = self.verticalScrollBar().value() - self.pads[0]
+            self.pads = top, bottom
+            self._layout()
+            self.verticalScrollBar().setValue(y + top if y + top > config.DUP_GAP else 0)
 
     def show_groups(self, groups: list[Group], message: str = "") -> None:
         self.groups, self.message = groups, message
@@ -90,7 +99,7 @@ class Wall(QAbstractScrollArea):
     # ---- where everything is
     def _layout(self) -> None:
         room, gap = self.viewport().width() - 2 * config.MARGIN, config.DUP_GAP
-        self._cards, x, y, tall = [], 0, config.DUP_GAP, 0
+        self._cards, x, y, tall = [], 0, self.pads[0] + config.DUP_GAP, 0
         for g in self.groups:
             across = max(1, min(len(g.copies), (room - PAD) // (CELL + PAD)))
             w = across * (CELL + PAD) + PAD
@@ -102,9 +111,9 @@ class Wall(QAbstractScrollArea):
         self._tops = [r.y() for r in self._cards]
         self._tallest = max((r.height() for r in self._cards), default=0)
         bar = self.verticalScrollBar()
-        bar.setPageStep(self.viewport().height())
+        bar.setPageStep(max(1, self.viewport().height() - sum(self.pads)))
         bar.setSingleStep(60)
-        bar.setRange(0, max(0, y + tall + gap - self.viewport().height()))
+        bar.setRange(0, max(0, y + tall + gap + self.pads[1] - self.viewport().height()))
         self._fetch()
         self.viewport().update()
 
@@ -129,12 +138,16 @@ class Wall(QAbstractScrollArea):
         r = self._card(i)
         return QRect(r.right() - 34, r.y() + 4, 26, 26)
 
+    def _free(self) -> QRect:
+        """What no bar lies over. A picture under one has not been seen."""
+        return self.viewport().rect().adjusted(0, self.pads[0], 0, -self.pads[1])
+
     def _visible(self) -> tuple[list[int], int]:
         """The groups that can be seen in full; or else (-1 if none) one that is taller than the window."""
-        h, y = self.viewport().height(), self.verticalScrollBar().value()
-        near = self._near(y, y + h)
-        whole = [i for i in near if self._card(i).top() >= 0 and self._card(i).bottom() <= h]
-        return whole, -1 if whole else next((i for i in near if self._card(i).height() > h), -1)
+        free, y = self._free(), self.verticalScrollBar().value()
+        near = self._near(y + free.top(), y + free.bottom() + 1)
+        whole = [i for i in near if self._card(i).top() >= free.top() and self._card(i).bottom() <= free.bottom() + 1]
+        return whole, -1 if whole else next((i for i in near if self._card(i).height() > free.height()), -1)
 
     def on_screen(self) -> list[Group]:
         """The groups that can be cleared: every picture in them has been seen."""
@@ -149,7 +162,7 @@ class Wall(QAbstractScrollArea):
             return None
         for c, box in self._cells(tall):
             if c.asset.id not in self.drawn:
-                return self.verticalScrollBar().value() + box.top() - TOP
+                return self.verticalScrollBar().value() + box.top() - TOP - self.pads[0]
         return None
 
     def _fetch(self) -> None:
@@ -165,13 +178,29 @@ class Wall(QAbstractScrollArea):
             self.changed.emit()
 
     # ---- drawing
+    def behind(self, area: QRect):
+        """What lies under a bar, out of focus. area: on the screen."""
+        r, t = QRect(self.viewport().mapFromGlobal(area.topLeft()), area.size()), theme()
+        y = self.verticalScrollBar().value()
+
+        def draw(p: QPainter) -> None:
+            p.translate(-r.topLeft())
+            for i in self._near(y + r.top(), y + r.bottom() + 1):
+                p.fillRect(self._card(i), glass.calm(t.panel))
+                for c, box in self._cells(i):
+                    pm = self.thumbs.get(c.asset.cache_key)
+                    if pm:
+                        tiny = self._small.get(pm)
+                        p.drawPixmap(QRectF(box), tiny, QRectF(tiny.rect()))
+        return glass.out_of_focus(r.size(), draw)
+
     def paintEvent(self, _e) -> None:
         t, p = theme(), QPainter(self.viewport())
         p.fillRect(self.viewport().rect(), t.canvas)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         if not self.groups:
             p.setPen(t.muted)
-            p.drawText(self.viewport().rect().adjusted(40, 0, -40, 0),
+            p.drawText(self._free().adjusted(40, 0, -40, 0),
                        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self.message)
             return
         y = self.verticalScrollBar().value()
@@ -218,7 +247,7 @@ class Wall(QAbstractScrollArea):
             p.setOpacity(1 if kept else .45)
             p.drawPixmap(at.topLeft(), self._tiles.get(pm, size, QRectF(pm.rect()), 0, self.devicePixelRatioF()))
             p.setOpacity(1)
-            if self.viewport().rect().contains(box) and not self.glide.moving:      # not what only rushes past
+            if self._free().contains(box) and not self.glide.moving:      # not what only rushes past
                 self.drawn.add(c.asset.id)
         if kept or self._over == ("copy", c):
             p.setPen(QPen(t.accent if kept else t.muted, 3 if kept else 2))
@@ -289,10 +318,11 @@ class Wall(QAbstractScrollArea):
             return
         self.current = max(0, min(i, len(self.groups) - 1))
         r, bar = self._cards[self.current], self.verticalScrollBar()
-        if r.top() < bar.value() or r.height() > self.viewport().height():
-            bar.setValue(r.top() - config.DUP_GAP)
-        elif r.bottom() > bar.value() + self.viewport().height():
-            bar.setValue(r.bottom() + config.DUP_GAP - self.viewport().height())
+        free = self._free()
+        if r.top() < bar.value() + free.top() or r.height() > free.height():
+            bar.setValue(r.top() - config.DUP_GAP - free.top())
+        elif r.bottom() > bar.value() + free.bottom() + 1:
+            bar.setValue(r.bottom() + config.DUP_GAP - free.bottom() - 1)
         self.viewport().update()
 
     def _row(self, step: int) -> int:
@@ -494,7 +524,7 @@ class DuplicatesPage(QWidget):
         self.b_all = Button("check", "R&ydd alle …", "Behold det beste i alle gruppene i listen", self.clear_all, "plain")
         self.b_fetch = Button("reset", tip="Hent listen på nytt", slot=self.fetch)
         head = QHBoxLayout()
-        head.setContentsMargins(20, 10, 10, 2)          # the last one is a bare icon with air of its own
+        head.setContentsMargins(*(SHADOW + n for n in (20, 5, 8, 5)))      # the last one is a bare icon with air of its own
         head.addStrut(config.HEAD)
         head.setSpacing(10)
         for w in (title, self.count):
@@ -517,7 +547,7 @@ class DuplicatesPage(QWidget):
         self.b_clear = Button("check", "&Rydd", "Behold de merkede og flytt resten til papirkurven (Enter)", self.clear_screen,
                               "primary")
         foot = QHBoxLayout()
-        foot.setContentsMargins(20, 8, 20, 8)
+        foot.setContentsMargins(*(SHADOW + n for n in (20, 8, 10, 8)))
         foot.setSpacing(10)
         foot.addWidget(self.status)
         foot.addWidget(self.bar)
@@ -525,14 +555,14 @@ class DuplicatesPage(QWidget):
         foot.addWidget(self.b_undo)
         foot.addStretch()
         foot.addWidget(self.b_clear)
-        self.foot = QWidget()
+        self.foot, bar = Glass(self, self.wall.behind), Glass(self, self.wall.behind)
         self.foot.setLayout(foot)
+        bar.setLayout(head)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addLayout(head)
         lay.addWidget(self.wall, 1)
-        lay.addWidget(self.foot)
+        self.over = Over(self, self.wall, bar, self.foot)
         self._regret = QTimer(self, singleShot=True, interval=config.DUP_REGRET_MS)
         self._regret.timeout.connect(self._commit)
         self._look = QTimer(self, singleShot=True, interval=config.DUP_LOOK_MS)     # nothing is cleared unseen

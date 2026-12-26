@@ -7,11 +7,13 @@ Five colours have one job: telling the kinds of sources apart.
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QPen, QColor, QFont, QGuiApplication, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
-from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QPushButton, QSizePolicy
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QLabel, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStylePainter
+
+from core import config
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,9 @@ class Theme:
     green: QColor
     blue: QColor
     pink: QColor
+    link: QColor        # words to click on
+    track: QColor       # what a slider or a scroll bar moves along
+    faint: QColor       # words on a button that cannot be used now
 
 
 def _t(*c: str) -> Theme:
@@ -40,16 +45,27 @@ def _t(*c: str) -> Theme:
 
 
 LIGHT = _t("#ffffff", "#f4f4f4", "#ffffff", "#dcdcdc", "#1f1f1f", "#616161", "#e8e8e8", "#e7e7e7", "#858585", "#1565d8",
-           "#ffffff", "#ffc83d", "#d3201a", "#9a6a00", "#128036", "#1565d8", "#c03080")
+           "#ffffff", "#ffc83d", "#d3201a", "#9a6a00", "#128036", "#1565d8", "#c03080", "#1565d8", "#8a8a8a", "#a0a0a0")
 DARK = _t("#1c1c1c", "#262626", "#333333", "#404040", "#f3f3f3", "#ababab", "#303030", "#363636", "#7c7c7c", "#5aa5ff",
-          "#0b1b2e", "#ffc83d", "#ff6a63", "#ffc13b", "#4fd173", "#5aa5ff", "#f394c6")
+          "#0b1b2e", "#ffc83d", "#ff6a63", "#ffc13b", "#4fd173", "#5aa5ff", "#f394c6", "#5aa5ff", "#747474", "#6e6e6e")
+# On glass the colours behind the words change, so weak words and links must be stronger, and marks let the glass through.
+LIGHT_GLASS = replace(LIGHT, edge=QColor("#6a6a6a"), track=QColor("#757575"), faint=QColor("#8c8c8c"), muted=QColor("#4c4c4c"), link=QColor("#0b4fae"), line=QColor(0, 0, 0, 38), hover=QColor(0, 0, 0, 20))
+DARK_GLASS = replace(DARK, edge=QColor("#a6a6a6"), track=QColor("#989898"), faint=QColor("#828282"), muted=QColor("#c6c6c6"), link=QColor("#8fc3ff"), line=QColor(255, 255, 255, 46), hover=QColor(255, 255, 255, 26))
+
 
 BODY, CAPTION, TITLE = 14, 12, 22           # pixels; Windows scales them with the display
 MODES = {"system": Qt.ColorScheme.Unknown, "light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark}
 
 
+glassy = False                              # set by ui/glass.py
+
+
+def dark() -> bool:
+    return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+
+
 def theme() -> Theme:
-    return DARK if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else LIGHT
+    return (DARK_GLASS if glassy else DARK) if dark() else LIGHT_GLASS if glassy else LIGHT
 
 
 def set_mode(mode: str) -> None:
@@ -95,6 +111,7 @@ def paint_icon(p: QPainter, name: str, rect: QRectF, color: QColor) -> None:
         f = QFont("Segoe Fluent Icons")
         f.setFamilies(["Segoe Fluent Icons", "Segoe MDL2 Assets"])
         f.setPixelSize(int(rect.height()))
+        f.setStyleStrategy(QFont.StyleStrategy.NoSubpixelAntialias)     # no coloured edges
         p.setFont(f)
         p.setPen(color)
         if name == "turn_left":
@@ -228,9 +245,54 @@ class Check(QCheckBox):
                    Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextShowMnemonic, self.text())
 
 
+class Rows(QStyledItemDelegate):
+    """The rows in a list under a combo box. Qt would have coloured the picture on the chosen one."""
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        if option.state & QStyle.StateFlag.State_Selected and not option.icon.isNull():
+            picture = option.icon.pixmap(option.decorationSize, option.widget.devicePixelRatioF())
+            option.icon = QIcon(picture)
+            option.icon.addPixmap(picture, QIcon.Mode.Selected)
+
+
 class Choice(QComboBox):
     """A combo box with the same arrow as everything else, and an icon for each choice if it has any."""
     glyphs: tuple[str, ...] = ()
+    SHORT = 60
+    short = False                               # only the icon, when there is no room for the words
+    _backdrop = None
+
+    def __init__(self, parent=None, **named):
+        super().__init__(parent, **named)
+        self.setItemDelegate(Rows(self))        # Qt's own for this list does not follow the style sheet
+        self.setMaxVisibleItems(config.LIST_ROWS)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)         # not from the wheel
+
+    def wheelEvent(self, e) -> None:
+        """Someone who scrolls past it has not asked for another choice."""
+        if self.hasFocus():
+            super().wheelEvent(e)
+        else:
+            e.ignore()
+
+    def shorten(self, short: bool) -> None:
+        if short != self.short:
+            self.short = short
+            self.updateGeometry()
+            self.update()
+
+    def showPopup(self) -> None:
+        from ui.glass import Backdrop           # which needs the colours here
+        if not self._backdrop:
+            box = self.view().window()
+            box.setFrameShape(QFrame.Shape.NoFrame)
+            box.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+            for w in (box, self.view(), self.view().viewport()):
+                w.setAutoFillBackground(False)  # the glass is behind it
+            self._backdrop = Backdrop(box, lambda: self.window())
+        self.view().setMinimumWidth(super().sizeHint().width() + 8 if self.short else 0)
+        super().showPopup()
 
     def set_glyphs(self, *glyphs: str) -> None:
         self.glyphs = glyphs
@@ -241,14 +303,26 @@ class Choice(QComboBox):
         for i, glyph in enumerate(self.glyphs):
             self.setItemIcon(i, icon(glyph, gap=4))
 
+    def paint_sign(self, p: QPainter, place: QRectF) -> None:
+        """What is chosen, when there is only room for its icon."""
+        if self.glyphs:
+            paint_icon(p, self.glyphs[max(0, self.currentIndex())], place, theme().text)
+
     def sizeHint(self) -> QSize:
-        return super().sizeHint() + QSize(8, 0)         # Qt forgets the arrow, and cuts the last letter
+        size = super().sizeHint() + QSize(8, 0)         # Qt forgets the arrow, and cuts the last letter
+        return QSize(self.SHORT, size.height()) if self.short else size
 
     def minimumSizeHint(self) -> QSize:
         return self.sizeHint() if self.glyphs else super().minimumSizeHint()
 
     def paintEvent(self, e) -> None:
-        super().paintEvent(e)
+        if self.short:
+            p, option = QStylePainter(self), QStyleOptionComboBox()
+            self.initStyleOption(option)
+            p.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+            self.paint_sign(p, QRectF(12, self.height() / 2 - 8, 16, 16))
+        else:
+            super().paintEvent(e)
         paint_icon(QPainter(self), "down", QRectF(self.width() - 22, self.height() / 2 - 5, 10, 10), theme().muted)
 
 
@@ -259,11 +333,11 @@ def mark(action, glyph: str):
     return action
 
 
-def paint_title_bar(window) -> None:
-    """Let the Windows title bar continue the top bar instead of using the accent colour."""
+def paint_title_bar(window, surface: QColor | None = None) -> None:
+    """Let the Windows title bar continue what is below it instead of using the accent colour."""
     try:
         t, dwm, hwnd = theme(), ctypes.windll.dwmapi, ctypes.c_void_p(int(window.winId()))
-        for attribute, value in ((20, int(t is DARK)), (35, _ref(t.panel)), (36, _ref(t.text))):
+        for attribute, value in ((20, int(dark())), (35, _ref(surface or t.panel)), (36, _ref(t.text))):
             v = ctypes.c_int(value)
             dwm.DwmSetWindowAttribute(hwnd, attribute, ctypes.byref(v), 4)
     except (AttributeError, OSError):
@@ -274,12 +348,29 @@ def _ref(c: QColor) -> int:
     return c.red() | c.green() << 8 | c.blue() << 16
 
 
+def field() -> QColor:
+    """Behind what can be filled in. On glass it is a darker or lighter piece of it."""
+    c = QColor(theme().canvas)
+    c.setAlpha(110 if glassy else 255)
+    return c
+
+
+def _css(c: QColor, alpha: int = 255) -> str:
+    a = min(alpha, c.alpha())
+    return c.name() if a == 255 else f"rgba({c.red()}, {c.green()}, {c.blue()}, {a})"
+
+
 def stylesheet() -> str:
-    t = {f.name: getattr(theme(), f.name).name() for f in fields(Theme)}
+    now = theme()
+    t = {f.name: _css(getattr(now, f.name)) for f in fields(Theme)}
+    t["field"] = _css(field())
+    t["window"] = "transparent" if glassy else t["panel"]           # Backdrop has painted it already
     return f"""
-    QWidget {{ background: {t['panel']}; color: {t['text']}; font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: {BODY}px; }}
+    QWidget {{ color: {t['text']}; font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: {BODY}px; }}
     QToolTip {{ background: {t['raised']}; color: {t['text']}; border: 1px solid {t['line']}; padding: 5px 8px; font-size: {CAPTION}px; }}
-    QLabel, QCheckBox {{ background: transparent; }}
+    QLabel, QCheckBox, QStackedWidget, QScrollArea, QTreeWidget {{ background: transparent; }}
+    QMainWindow {{ background: {t['canvas']}; }}
+    QDialog {{ background: {t['panel']}; }}
     QLabel[muted="true"] {{ color: {t['muted']}; }}
     QLabel[heading="true"] {{ font-weight: 600; }}
     QLabel[problem="true"] {{ color: {t['red']}; }}
@@ -287,29 +378,33 @@ def stylesheet() -> str:
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}
 
     QKeySequenceEdit {{ background: transparent; border: none; }}
-    QLineEdit, QComboBox, QSpinBox {{ background: {t['canvas']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
+    QLineEdit, QComboBox, QSpinBox {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
     QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 2px solid {t['accent']}; padding: 0 9px; min-height: 32px; }}
     QLineEdit {{ placeholder-text-color: {t['muted']}; }}
     QLineEdit:read-only {{ background: transparent; border-color: transparent; }}
+    QComboBox {{ combobox-popup: 0; }}
     QComboBox::drop-down {{ border: none; width: 24px; }}
-    QComboBox QAbstractItemView {{ background: {t['raised']}; border: 1px solid {t['line']}; selection-background-color: {t['hover']}; selection-color: {t['text']}; outline: none; }}
+    QComboBox QAbstractItemView {{ background: transparent; border: none; padding: 4px; outline: none; }}
+    QComboBox QAbstractItemView::item {{ color: {t['text']}; padding: 7px 10px; border-radius: 4px; }}
+    QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{ background: {t['hover']}; }}
 
     QPushButton {{ background: {t['raised']}; border: 1px solid {t['line']}; border-radius: 6px; padding: 0 14px; min-height: 34px; }}
     QPushButton:hover {{ background: {t['hover']}; }}
     QPushButton:focus {{ border: 2px solid {t['accent']}; }}
-    QPushButton:disabled {{ color: {t['muted']}; }}
+    QPushButton:disabled {{ color: {t['faint']}; }}
     QPushButton[kind="quiet"] {{ background: transparent; border: 2px solid transparent; padding: 0 10px; min-height: 32px; }}
     QPushButton[kind="quiet"]:hover {{ background: {t['hover']}; }}
     QPushButton[kind="quiet"]:pressed, QPushButton[kind="quiet"]:checked {{ background: {t['line']}; }}
     QPushButton[kind="quiet"]:focus {{ border-color: {t['accent']}; }}
+    QPushButton[kind="quiet"]:checked:focus {{ border-color: {t['text']}; }}
     QPushButton[flush="true"] {{ padding: 0 8px 0 0; }}
-    QPushButton[flush="true"]:hover {{ background: transparent; color: {t['accent']}; }}
+    QPushButton[flush="true"]:hover {{ background: transparent; color: {t['link']}; }}
     QPushButton[tab="true"] {{ padding: 0 6px; }}
     QPushButton[bare="true"] {{ padding: 0; min-width: 34px; max-width: 34px; }}
     QPushButton[kind="primary"] {{ background: {t['accent']}; color: {t['on_accent']}; border: 1px solid {t['accent']}; font-weight: 600; }}
     QPushButton[kind="primary"]:focus {{ border: 2px solid {t['text']}; }}
     QPushButton[kind="primary"]:disabled {{ background: {t['line']}; color: {t['muted']}; border-color: {t['line']}; }}
-    QPushButton[kind="link"] {{ background: transparent; color: {t['accent']}; border: 2px solid transparent; border-radius: 4px; padding: 0; margin-left: -2px; min-height: 20px; text-align: left; }}
+    QPushButton[kind="link"] {{ background: transparent; color: {t['link']}; border: 2px solid transparent; border-radius: 4px; padding: 0; margin-left: -2px; min-height: 20px; text-align: left; }}
     QPushButton[kind="link"]:hover {{ text-decoration: underline; }}
     QPushButton[kind="link"]:focus {{ border-color: {t['accent']}; }}
     QPushButton::menu-indicator {{ image: none; width: 0; }}
@@ -334,34 +429,36 @@ def stylesheet() -> str:
     QPushButton[kind="card"] {{ min-height: 76px; border-radius: 8px; }}
     QScrollBar:vertical {{ background: transparent; width: 12px; margin: 0; }}
     Lightbox QScrollBar:vertical, QListWidget QScrollBar:vertical {{ background: {t['canvas']}; }}
-    QScrollBar::handle:vertical {{ background: {t['line']}; border-radius: 4px; min-height: 36px; margin: 2px; }}
-    QScrollBar::handle:vertical:hover {{ background: {t['muted']}; }}
+    Block QScrollBar:vertical {{ margin: 12px 0; }}
+    QScrollBar::handle:vertical {{ background: {t['track']}; border-radius: 4px; min-height: 36px; margin: 2px; }}
+    QScrollBar::handle:vertical:hover {{ background: {t['text']}; }}
     QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; background: transparent; }}
 
     QSlider {{ background: transparent; min-height: 24px; }}
-    QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {t['line']}; }}
+    QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {t['track']}; }}
     QSlider::sub-page:horizontal {{ border-radius: 2px; background: {t['accent']}; }}
-    QSlider[both="true"]::sub-page:horizontal {{ background: {t['line']}; }}
+    QSlider[both="true"]::sub-page:horizontal {{ background: {t['track']}; }}
     QSlider::handle:horizontal {{ width: 16px; margin: -6px 0; border-radius: 8px; background: {t['accent']}; }}
     QSlider::handle:horizontal:focus {{ background: {t['text']}; }}
     QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {t['line']}; }}
 
-    QMenu {{ background: {t['raised']}; border: 1px solid {t['line']}; border-radius: 8px; padding: 6px; }}
+    QMenu {{ background: {t['raised']}; border: none; padding: 6px; }}
+    QDialog[glass="true"], QMenu[glass="true"] {{ background: {t['window']}; }}
     QMenu::item {{ background: transparent; padding: 8px 16px 8px 12px; border-radius: 4px; }}
     QMenu::icon {{ padding-left: 10px; }}
     QMenu::icon:checked {{ background: {t['line']}; border-radius: 4px; }}
     QMenu::item:selected {{ background: {t['hover']}; }}
-    QMenu::item:disabled {{ color: {t['muted']}; }}
+    QMenu::item:disabled {{ color: {t['faint']}; }}
     QMenu::separator {{ height: 1px; background: {t['line']}; margin: 6px 4px; }}
     QProgressBar {{ background: {t['line']}; border: none; border-radius: 3px; max-height: 6px; color: transparent; }}
     QProgressBar::chunk {{ background: {t['accent']}; border-radius: 3px; }}
-    QFrame#uploads {{ background: {t['panel']}; border: 1px solid {t['line']}; border-radius: 10px; }}
+    QFrame#uploads {{ background: transparent; border: none; }}
     QFrame#uploads QListWidget {{ background: transparent; }}
     QFrame#uploads QListWidget QScrollBar:vertical {{ background: transparent; }}
     QFrame#uploads QProgressBar {{ background: {t['line']}; border: none; }}
     QFrame#uploads QProgressBar::chunk {{ background: {t['accent']}; }}
-    QLabel#drop {{ background: {t['panel']}; color: {t['text']}; border: 3px dashed {t['accent']}; font-size: 20px; font-weight: 600; }}
-    QPushButton#regret {{ background: transparent; color: {t['panel']}; border: none; border-left: 1px solid {t['muted']}; border-radius: 0; padding: 0 14px; min-height: 0; font-weight: 600; }}
+    QLabel#drop {{ background: transparent; color: {t['text']}; border: 3px dashed {t['accent']}; border-radius: 16px; font-size: 20px; font-weight: 600; }}
+    QPushButton#regret {{ background: transparent; color: {t['link']}; border: none; border-left: 1px solid {t['muted']}; border-radius: 0; padding: 0 14px; min-height: 0; font-weight: 600; }}
     QPushButton#regret:hover, QPushButton#regret:focus {{ text-decoration: underline; }}
-    QLabel#toast {{ background: {t['text']}; color: {t['panel']}; border-radius: 8px; padding: 11px 18px; }}
+    QLabel#toast {{ background: transparent; color: {t['text']}; padding: 11px 18px; }}
     """

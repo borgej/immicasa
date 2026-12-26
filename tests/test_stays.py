@@ -208,7 +208,7 @@ def test_the_keys_for_colours_ask_about_unsaved_edits(immich, monkeypatch):
     assert v.unsaved
     monkeypatch.setattr(v, "may_close", lambda then: bool(asked.append(then)))
     w.filter_colours()
-    assert len(asked) == 1 and viewing(w) and v.unsaved and w.colours.isHidden()
+    assert len(asked) == 1 and viewing(w) and v.unsaved and not w.colours.in_use
     monkeypatch.undo()
 
 
@@ -310,7 +310,7 @@ def test_an_album_has_what_was_put_in_it_meanwhile(immich, monkeypatch):
     w.viewer._follow(TROMSO)
     quiet(w)
     w.box.select_all()
-    monkeypatch.setattr(window_module.QInputDialog, "getItem", lambda *a: ("Tur", True))
+    monkeypatch.setattr(window_module, "pick", lambda *a: ("Tur", True))
     w.add_to_album()
     quiet(w)
     w.b_back.click()

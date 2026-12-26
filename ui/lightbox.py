@@ -12,12 +12,13 @@ from collections import OrderedDict
 from typing import NamedTuple
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from core.config import (ARRIVED_MS, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
                          SCREENS_AHEAD, SCREENS_BEHIND, SETTLE_MS, THUMBS_IN_MEMORY)
 from core.library import Asset, Section, View, is_month
+from ui import glass
 from ui.glide import Glide
 from ui.sidebar import number
 from ui.theme import CAPTION, font, paint_icon, theme
@@ -39,6 +40,7 @@ class Lightbox(QAbstractScrollArea):
     menu_wanted = Signal(QPoint)
     notice = Signal(str)
     section_ready = Signal()
+    rested = Signal()                   # nobody scrolls, and the pictures here are the ones that stay
 
     def __init__(self, thumbs, parent=None):
         super().__init__(parent)
@@ -48,6 +50,7 @@ class Lightbox(QAbstractScrollArea):
         self._end: int | None = None            # where the bottom was when the newest were asked for and lay there
         self.message = ""
         self.cell = CELL_DEFAULT
+        self.pads = 0, 0                        # what lies above the pictures at the top and at the bottom
         self._tops: list[int] = []
         self._rows: dict[int, list[tuple[int, int, int, int, float]]] = {}      # see _rows_of
         self._ratios: dict[int, list[float]] = {}           # of each loaded section, as they are laid out
@@ -64,7 +67,7 @@ class Lightbox(QAbstractScrollArea):
         self.moved: set[str] = set()            # got new names, so they may come in another month than they were in
         self.setFrameShape(QAbstractScrollArea.Shape.NoFrame)
         self.glide = Glide(self)
-        self._tiles = Tiles()
+        self._tiles, self._small = Tiles(), glass.Small()
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName("Bilder")
         self.setMouseTracking(True)
@@ -214,21 +217,38 @@ class Lightbox(QAbstractScrollArea):
         self._keep_place(self._relayout)
         self._settle.start()
 
+    def set_pads(self, top: int, bottom: int) -> None:
+        """Bars that lie over the wall. The pictures pass under them, and nothing ends up behind them for good."""
+        if self.pads == (top, bottom):
+            return
+        at_top = self.verticalScrollBar().value() == 0
+
+        def change():
+            self.pads = top, bottom
+            self._relayout()
+        self._keep_place(change)
+        if at_top:
+            self.verticalScrollBar().setValue(0)
+
+    def _y(self) -> int:
+        """The first line that no bar covers."""
+        return self.verticalScrollBar().value() + self.pads[0]
+
     def _keep_place(self, change) -> None:
         """Run a layout change without the pictures jumping away."""
-        y, old = self.verticalScrollBar().value(), self._tops
+        y, was, old = self._y(), self.verticalScrollBar().value(), self._tops
         if len(old) < 2:
             return change()
         i = min(len(old) - 2, max(0, bisect_right(old, y) - 1))
         part = (y - old[i]) / max(1, old[i + 1] - old[i])
         change()
         if i + 1 < len(self._tops):
-            self.verticalScrollBar().setValue(round(self._tops[i] + part * (self._tops[i + 1] - self._tops[i])))
-            self.glide.shifted(self.verticalScrollBar().value() - y)
-            self._asked_at += self.verticalScrollBar().value() - y      # nobody scrolled
+            self.verticalScrollBar().setValue(round(self._tops[i] + part * (self._tops[i + 1] - self._tops[i])) - self.pads[0])
+            self.glide.shifted(self.verticalScrollBar().value() - was)
+            self._asked_at += self.verticalScrollBar().value() - was    # nobody scrolled
 
     def place(self) -> Place:
-        y, sections, points = self.verticalScrollBar().value(), self._sections(), dict(self._sought)
+        y, sections, points = self._y(), self._sections(), dict(self._sought)
         if not sections:
             return Place()
         i = min(len(sections) - 1, max(0, bisect_right(self._tops, y) - 1))
@@ -246,7 +266,7 @@ class Lightbox(QAbstractScrollArea):
             if s.bucket in months:
                 self._want(s)
             if s.bucket == place.bucket:
-                self.verticalScrollBar().setValue(round(self._tops[i] + place.part * (self._tops[i + 1] - self._tops[i])))
+                self.verticalScrollBar().setValue(round(self._tops[i] + place.part * (self._tops[i + 1] - self._tops[i])) - self.pads[0])
 
     def top_section(self) -> Section | None:
         return self._top_section
@@ -255,7 +275,7 @@ class Lightbox(QAbstractScrollArea):
         """False if there is nothing from then."""
         for i, s in enumerate(self._sections()):
             if s.bucket[:len(bucket)] == bucket:
-                self.verticalScrollBar().setValue(self._tops[i])
+                self.verticalScrollBar().setValue(self._tops[i] - self.pads[0])
                 return True
         return False
 
@@ -346,7 +366,7 @@ class Lightbox(QAbstractScrollArea):
 
     def _relayout(self) -> None:
         self._rows.clear()
-        self._tops = [0]
+        self._tops = [self.pads[0]]
         for i, s in enumerate(self._sections()):
             if s.assets is None:
                 body = -(-s.count // self._guess_columns()) * (self.cell + GAP)
@@ -354,11 +374,14 @@ class Lightbox(QAbstractScrollArea):
                 rows = self._rows_of(i)
                 body = rows[-1][0] + rows[-1][1] + GAP if rows else 0
             self._tops.append(self._tops[-1] + HEADER + body + SECTION_SPACE)
-        bar = self.verticalScrollBar()
-        bar.setRange(0, max(0, self._tops[-1] - self.viewport().height()))
-        bar.setPageStep(self.viewport().height())
-        bar.setSingleStep(max(20, self.cell // 3))
+        self._set_range()
+        self.verticalScrollBar().setSingleStep(max(20, self.cell // 3))
         self.viewport().update()
+
+    def _set_range(self) -> None:
+        bar, h = self.verticalScrollBar(), self.viewport().height()
+        bar.setRange(0, max(0, (self._tops or [0])[-1] + self.pads[1] - h))
+        bar.setPageStep(max(1, h - sum(self.pads)))
 
     def _width(self) -> int:
         # Always leave room for the scroll bar. If the rows widened when it hides, a view that almost
@@ -485,7 +508,7 @@ class Lightbox(QAbstractScrollArea):
             self._settle.start()
         sections = self._sections()
         if sections:
-            si = min(len(sections) - 1, max(0, bisect_right(self._tops, self.verticalScrollBar().value() + 4) - 1))
+            si = min(len(sections) - 1, max(0, bisect_right(self._tops, self._y() + 4) - 1))
             if sections[si] is not self._top_section:
                 self._top_section = sections[si]
                 self.section_shown.emit(sections[si])
@@ -503,7 +526,15 @@ class Lightbox(QAbstractScrollArea):
             self._request_visible()
         self.viewport().update()
 
+    def glow(self) -> QPixmap | None:
+        """Only the colours of what is seen."""
+        return glass.glow(self.behind(QRect(self.viewport().mapToGlobal(QPoint(0, 0)), self.viewport().size())).toImage(), calm=False)
+
     def _request_visible(self) -> None:
+        if self.glide.moving:
+            self._settle.start()                # the colours at the side wait until the pictures are at rest
+        else:
+            self.rested.emit()
         y, h = self.verticalScrollBar().value(), self.viewport().height()
         near: list[tuple[str, str, str]] = []
         if y != self._asked_at:
@@ -529,7 +560,7 @@ class Lightbox(QAbstractScrollArea):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         sections = self._sections()
         if not sections:
-            box = self.viewport().rect()
+            box = self.viewport().rect().adjusted(0, self.pads[0], 0, -self.pads[1])
             paint_icon(p, "photos", QRectF(box.center().x() - 20, box.center().y() - 56, 40, 40), t.muted)
             p.setFont(font())
             p.setPen(t.muted)
@@ -548,6 +579,23 @@ class Lightbox(QAbstractScrollArea):
             p.setPen(QPen(t.accent, 1))
             p.setBrush(fill)
             p.drawRoundedRect(band, 3, 3)
+
+    def behind(self, area: QRect) -> QPixmap:
+        """What lies under a bar, out of focus. area: on the screen."""
+        r, t = QRect(self.viewport().mapFromGlobal(area.topLeft()), area.size()), theme()
+        off = self.verticalScrollBar().value()
+
+        def draw(p: QPainter) -> None:
+            p.translate(-r.x(), -r.y() - off)
+            for si, i, cell in self._cells(max(0, off + r.top() - glass.BLUR), off + r.bottom() + glass.BLUR):
+                a = self._asset(si, i)
+                pm = self.thumbs.get(a.cache_key) if a else None
+                if pm:
+                    tiny = self._small.get(pm)
+                    p.drawPixmap(QRectF(cell), tiny, QRectF(tiny.rect()))
+                else:
+                    p.fillRect(cell, glass.calm(t.placeholder))
+        return glass.out_of_focus(r.size(), draw)
 
     def _paint_header(self, p: QPainter, si: int, y: int) -> None:
         t, s = theme(), self._sections()[si]
@@ -703,9 +751,9 @@ class Lightbox(QAbstractScrollArea):
                 self.viewport().update()
             return
         bar = self.verticalScrollBar()
-        if pos.y() < 20:
+        if pos.y() < self.pads[0] + 20:
             bar.setValue(bar.value() - 30)
-        elif pos.y() > self.viewport().height() - 20:
+        elif pos.y() > self.viewport().height() - self.pads[1] - 20:
             bar.setValue(bar.value() + 30)
         self._band = QRect(self._press, pos + QPoint(0, bar.value()))
         band = self._band.normalized()
@@ -751,8 +799,8 @@ class Lightbox(QAbstractScrollArea):
 
     def _move(self, step: int | str, extend: bool) -> None:
         if self._cursor is None:
-            y = self.verticalScrollBar().value()
-            seen = list(self._cells(y, y + self.viewport().height()))
+            y = self._y()
+            seen = list(self._cells(y, y + self.viewport().height() - sum(self.pads)))
             target = next(((si, i) for si, i, r in seen if r.top() >= y), seen[0][:2] if seen else (0, 0))
         elif isinstance(step, str):
             target = self._vertical(self._cursor, step == "down")
@@ -791,16 +839,15 @@ class Lightbox(QAbstractScrollArea):
 
     def _reveal(self, pos: tuple[int, int]) -> None:
         r, bar = self._cell_rect(*pos), self.verticalScrollBar()
-        if r.top() - HEADER < bar.value():
-            bar.setValue(r.top() - HEADER)
-        elif r.bottom() + GAP > bar.value() + self.viewport().height():
-            bar.setValue(r.bottom() + GAP - self.viewport().height())
+        free = self.viewport().height() - self.pads[1]
+        if r.top() - HEADER < self._y():
+            bar.setValue(r.top() - HEADER - self.pads[0])
+        elif r.bottom() + GAP > bar.value() + free:
+            bar.setValue(r.bottom() + GAP - free)
 
     def resizeEvent(self, e) -> None:
         if e.oldSize().width() != e.size().width():
             self._keep_place(self._relayout)
         else:
-            bar = self.verticalScrollBar()
-            bar.setRange(0, max(0, (self._tops or [0])[-1] - self.viewport().height()))
-            bar.setPageStep(self.viewport().height())
+            self._set_range()
         self._settle.start()

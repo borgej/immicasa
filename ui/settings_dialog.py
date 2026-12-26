@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, QSlider,
+from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, QSlider,
                                QVBoxLayout)
 
 from core.config import GAMMA_SHOWN
+from ui.glass import Dialog
 from ui.theme import Button, Check, Choice
 
 AREAS = (("middle", "Dra med musehjulet trykket inn"), ("right", "Dra med høyre museknapp"), ("off", "Av"))
@@ -32,7 +33,10 @@ class KeyField(QKeySequenceEdit):
             super().keyPressEvent(e)
 
 
-class SettingsDialog(QDialog):
+GLASSES = (("auto", "Som Windows"), ("on", "På"), ("off", "Av"))
+
+
+class SettingsDialog(Dialog):
     gamma_moved = Signal(float)
 
     def __init__(self, parent, conf: dict):
@@ -49,6 +53,9 @@ class SettingsDialog(QDialog):
         self.keep_zoom = Check("&Behold zoom og utsnitt når du blar", checked=conf["keep_zoom"])
         self.autoplay = Check("&Start videoer automatisk", checked=conf["autoplay"])
         self.loop = Check("Spill &om igjen til jeg blar videre", checked=conf["loop"])
+        self.glass = self._choice(GLASSES, conf["glass"])
+        self.glass.set_glyphs("pc", "album", "close")
+        self.glass.setAccessibleName("Glass")
         self.second_screen = Check("Bruk den andre s&kjermen", checked=conf["second_screen"])
         self.area.set_glyphs("zoom_in", "zoom_in", "close")
         self.wheel.set_glyphs("slides", "zoom_in")
@@ -94,12 +101,13 @@ class SettingsDialog(QDialog):
         for column, title, note, rows in (
                 (0, "Bla mellom bilder", "Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver.",
                  (("&Forrige bilde", self.previous_key), ("N&este bilde", self.next_key))),
-                (1, "Visning og zoom", "Et klikk med museknappen du zoomer med, gir vanlig størrelse igjen. Ctrl og hjulet "
+                (1, "Visning og zoom", "Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
                  "zoomer alltid.",
                  (("&Vis bildene", self.fit), ("", self.keep_zoom), ("&Zoom til område", self.area), ("&Rulling med hjulet", self.wheel))),
                 (0, "Lysstyrke på skjermen", "Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke.",
                  (("S&tandardgamma", light),)),
                 (1, "Video", "", (("", self.autoplay), ("", self.loop))),
+                (1, "Glass", "Knapper og paneler ligger oppå bildene, som skimtes gjennom dem.", (("&Gjennomsiktig", self.glass),)),
                 *([(0, "Fullskjerm", "F11 viser bare bildet. Flytt musen til kanten for å få fram knappene.",
                     (("", self.second_screen),))] if len(QGuiApplication.screens()) > 1 else [])):
             lay_in = sides[column]
@@ -168,6 +176,6 @@ class SettingsDialog(QDialog):
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "keep_zoom": self.keep_zoom.isChecked(),
-                "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
+                "glass": self.glass.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100}
