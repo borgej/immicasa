@@ -18,7 +18,8 @@ from core import alike, config, exif, tone
 from core.api import ImmichError
 from core.edits import FULL, Edits, original_size
 from core.problems import explain
-from ui.effects import mapped, pixel_format, pixels, with_effect
+from ui.effects import FRAMED, mapped, pixel_format, pixels, with_effect
+from ui.letters import laid, lettered
 from ui.mend import mended
 
 
@@ -151,6 +152,16 @@ def toned(image: QImage, t: tone.Tone, straighten: bool = True) -> QImage:
     return image
 
 
+def finished(image: QImage, e: Edits, t: tone.Tone) -> QImage:
+    """The light, and then the text. A frame goes around both. image: cropped and turned."""
+    if not e.texts:
+        return toned(image, t)
+    framed = t.look in FRAMED
+    out = toned(image, replace(t, look="") if framed else t)
+    out = lettered(out, laid(e, (image.width(), image.height()), t.straighten / 100 * config.STRAIGHTEN, (out.width(), out.height())))
+    return toned(out, tone.Tone(look=t.look, strength=t.strength, tint=t.tint)) if framed else out
+
+
 def small_pixels(image: QImage) -> bytes:
     """Enough of the picture to count its colours."""
     return pixels(image.scaled(config.SAMPLE, config.SAMPLE, Qt.AspectRatioMode.KeepAspectRatio,
@@ -240,7 +251,7 @@ def _drawn(client, info: dict, edits: Edits, t: tone.Tone, ending: str = "") -> 
     if ending and not data.startswith(exif.PNG if ending == ".png" else b"\xff\xd8"):     # what the camera wrote would not follow
         raise ValueError(only_copy())
     image = edited(source, edits)
-    image = toned(image, measured(t, image))
+    image = finished(image, edits, measured(t, image))
     see_through = ending == ".png" if ending else image.hasAlphaChannel()
     out = QByteArray()
     buffer = QBuffer(out)

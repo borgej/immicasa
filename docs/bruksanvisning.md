@@ -101,6 +101,7 @@ Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en
 - **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Autokontrast, Autofarge og fyll-lys. **Eget format …** i listen over formater tar din egen bredde og høyde, og husker de åtte siste.
 - **Lys:** høylys, skygger, lysstyrke, kontrast, gamma og fargetemperatur.
 - **Retusjer** (under Enkelt): klikk på flekker og riper for å dekke dem med det som er rundt, eller på røde øyne for å gjøre dem mørke. Glidebryteren bestemmer størrelsen på ringen. Esc avslutter.
+- **Tekst** (under Enkelt): skriv i feltet, og dra teksten på bildet dit den skal være. Velg skrift, størrelse, farge, fet skrift, og om den skal ha skygge, omriss eller bakgrunn. Klikk et annet sted i bildet for å skrive en til, eller på en tekst for å endre den. Teksten står alltid rett vei, også når bildet roteres eller beskjæres etterpå. Esc avslutter.
 - **Nøytral farge** (under Lys) tar bort fargestikk: klikk på noe i bildet som skal være grått eller hvitt.
 - **Før og etter** ved siden av hverandre: knappen ved siden av pilene i bunnlinjen. Pilene viser bildet slik det var så lenge du holder dem inne.
 - **Effekter:** 36 effekter med styrke, blant annet sepia, svart-hvitt, vignett, Lomo, HDR, blyant og rammer. Fargetone, Fargefilter, Himmel, Neon og rammene har en farge du velger. For Fargepunkt og Fokuszoom klikker du i bildet der effekten skal være. For rammene og Piksler er styrken størrelsen.
@@ -111,7 +112,7 @@ Du velger selv hvordan endringene lagres:
 
 - **Lagre som kopi** gir et nytt bilde, «navn (redigert).jpg», og det du redigerte blir ikke endret.
 - **Lagre på PC-en** erstatter filen. Originalen legges i den skjulte mappen `.immicasa-originals` ved siden av. **Hent tilbake originalen** står under verktøyene så lenge den finnes, og legger det redigerte bildet i papirkurven. Dette gjelder JPEG og PNG. Andre filtyper kan bare lagres som kopi. Endres filen siden av et annet program, kan originalen ikke hentes fra appen, men den ligger fortsatt i mappen.
-- **Lagre i Immich** legger beskjæring, rotering og speiling på bildet, og det kan angres der. Lys, farge, oppretting, retusjering og effekter kan ikke Immich lagre selv. Da lastes det opp et nytt bilde som overtar album, stjerne, etiketter, dato, bildetekst og delte lenker, og det gamle legges i papirkurven i Immich. Ansikter må Immich finne på nytt, så navn du har satt for hånd, kan mangle. Med slike endringer kan bare JPEG og PNG lagres på bildet. HEIC, WebP, RAW, GIF og bilder med bevegelse (Live Photo) kan bare lagres som kopi.
+- **Lagre i Immich** legger beskjæring, rotering og speiling på bildet, og det kan angres der. Lys, farge, oppretting, retusjering, tekst og effekter kan ikke Immich lagre selv. Da lastes det opp et nytt bilde som overtar album, stjerne, etiketter, dato, bildetekst og delte lenker, og det gamle legges i papirkurven i Immich. Ansikter må Immich finne på nytt, så navn du har satt for hånd, kan mangle. Med slike endringer kan bare JPEG og PNG lagres på bildet. HEIC, WebP, RAW, GIF og bilder med bevegelse (Live Photo) kan bare lagres som kopi.
 
 Sletter du et redigert bilde på PC-en, legges originalen også i papirkurven.
 

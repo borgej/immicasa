@@ -8,19 +8,19 @@ from contextlib import suppress
 from dataclasses import replace
 
 from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QFontDatabase, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget,
+from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
-from core.edits import Edits, Mend, original_size
+from core.edits import FULL, Edits, Mend, Text, original_size
 from core.library import Asset
 from core.people import find, key
 from core.problems import explain
@@ -32,12 +32,13 @@ from ui.glass import EDGE, Menu, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
 from ui.dialogs import PersonDialog, ShapeDialog, ask
-from ui.effects import EFFECTS, SPOTTED, TINTED, with_effect
+from ui.effects import EFFECTS, FRAMED, SPOTTED, TINTED, with_effect
 from ui.glide import Glide
+from ui.letters import laid, lettered
 from ui.screen import LIVE, Screen
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
-from ui.theme import CAPTION, Button, Choice, Slider, dark, font, icon, theme
+from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme
 
 
 class Block(QScrollArea):
@@ -54,6 +55,28 @@ class Block(QScrollArea):
         if e.type() == e.Type.LayoutRequest:            # another tab, or a button that came or went
             self.updateGeometry()
         return super().event(e)
+
+
+class Lines(QPlainTextEdit):
+    """What is to be written on the picture. The keys stay here, or an arrow would go on to the next picture."""
+
+    def __init__(self):
+        super().__init__(undoRedoEnabled=False, tabChangesFocus=True)      # the panel undoes it
+
+    def keyPressEvent(self, e) -> None:
+        S = QKeySequence.StandardKey
+        if e.key() == Qt.Key.Key_Escape or e.matches(S.Undo) or e.matches(S.Redo):
+            return e.ignore()
+        super().keyPressEvent(e)
+        e.accept()
+
+
+class Pen(QWidget):
+    """Around the tools for text. A letter typed after a choice of font must not become a command to the window."""
+
+    def keyPressEvent(self, e) -> None:
+        S = QKeySequence.StandardKey
+        e.setAccepted(e.key() != Qt.Key.Key_Escape and not e.matches(S.Undo) and not e.matches(S.Redo))
 
 
 class Filmstrip(QWidget):
@@ -110,6 +133,8 @@ class Canvas(QWidget):
     zoomed = Signal()
     full_wanted = Signal()
     pointed = Signal(QPointF)                   # a click where the effect is to be, in fractions
+    taken = Signal(int, QPointF)                # one of the texts was pressed, there in the picture in fractions
+    moved = Signal(QPointF)                     # and dragged to here
     marked = Signal(QRectF)                     # a frame drawn around a face, in fractions
     coloured = Signal()                         # what the glass around it shows has changed
 
@@ -129,6 +154,8 @@ class Canvas(QWidget):
         self.pointing = False                   # a click says where the effect is
         self.marking = False                    # drawing a frame around a face
         self.mark: QRectF | None = None
+        self.texts: list[QRectF] = []           # where they are, in fractions, while they can be dragged
+        self.text_on = -1                       # the one that is written in
         self.focus_box: QRectF | None = None    # the face pointed at in the panel
         self._drag = None
         self.detail: QImage | None = None       # the same picture in full size, drawn when zoomed in
@@ -234,6 +261,14 @@ class Canvas(QWidget):
         return QPointF(min(1.0, max(0.0, (pos.x() - t.x()) / t.width())),
                        min(1.0, max(0.0, (pos.y() - t.y()) / t.height())))
 
+    def _text_under(self, pos: QPointF) -> int:
+        """The uppermost one, or -1."""
+        at, t = self._here(pos), self.target()
+        if t.isEmpty():
+            return -1
+        at = QPointF((at.x() - t.x()) / t.width(), (at.y() - t.y()) / t.height())
+        return next((n for n in reversed(range(len(self.texts))) if self.texts[n].contains(at)), -1)
+
     def _held(self) -> None:
         """A picture as large as in the settings goes no further than to its edge. Zoomed in, its edge goes to the middle."""
         if self.image is not None:
@@ -295,6 +330,12 @@ class Canvas(QWidget):
                 p.drawRoundedRect(box, 4, 4)
                 p.setPen(QPen(QColor("white"), 2))
                 p.drawRoundedRect(box, 4, 4)
+        if 0 <= self.text_on < len(self.texts):
+            part = self.texts[self.text_on]
+            box = QRectF(r.x() + part.x() * r.width(), r.y() + part.y() * r.height(), part.width() * r.width(), part.height() * r.height())
+            for pen in (QPen(QColor(0, 0, 0, 150), 3), QPen(QColor("white"), 1.5, Qt.PenStyle.DashLine)):
+                p.setPen(pen)
+                p.drawRect(box)
         if self.brush and self.underMouse():
             far = self.brush * max(r.width(), r.height())
             for pen in (QPen(QColor(0, 0, 0, 150), 3), QPen(QColor("white"), 1.5)):
@@ -417,6 +458,9 @@ class Canvas(QWidget):
             if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
                 self._drag = self._fraction(self._here(e.position()))
             return
+        if e.button() == Qt.MouseButton.LeftButton and (n := self._text_under(e.position())) >= 0:
+            self._drag = e.position()
+            return self.taken.emit(n, self._fraction(self._here(e.position())))
         if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
             grip = self._grip(e.position()) if self.crop is not None else None
             self._drag = (e.position(), QPointF(self.offset), grip, QRectF(self.crop or QRectF()))
@@ -442,12 +486,17 @@ class Canvas(QWidget):
             return
         if self._drag is None:
             grip = self._grip(e.position()) if self.crop is not None and self.image is not None else None
-            shape = S.CrossCursor if self.pointing and self.image is not None and self.target().contains(self._here(e.position())) else S.ArrowCursor
+            shape = S.SizeAllCursor if self._text_under(e.position()) >= 0 else S.CrossCursor if self.pointing and self.image is not None and self.target().contains(self._here(e.position())) else S.ArrowCursor
             if grip is not None:
                 shape = (S.SizeAllCursor if grip == (0, 0) else S.SizeVerCursor if not grip[0] else
                          S.SizeHorCursor if not grip[1] else
                          S.SizeFDiagCursor if grip[0] == grip[1] else S.SizeBDiagCursor)
             self.setCursor(shape)
+            return
+        if isinstance(self._drag, QPointF):     # a text. A click with a shaky hand does not move it
+            if self._drag.isNull() or (e.position() - self._drag).manhattanLength() >= QApplication.startDragDistance():
+                self._drag = QPointF()
+                self.moved.emit(self._fraction(self._here(e.position())))
             return
         start, offset, grip, crop = self._drag
         move = e.position() - start
@@ -792,6 +841,7 @@ class Viewer(QWidget):
         self.tools = [self.b_crop, self.b_left, self.b_right, self.b_fliph, self.b_flipv]
         self.menders = {kind: button(glyph, "", lambda k=kind: self._mend("" if self.mending == k else k), tip) for kind, glyph, tip in (
             ("spot", "patch", tr("Fjern flekker og riper: klikk på dem")), ("eye", "eye", tr("Røde øyne: klikk på hvert øye")))}
+        self.menders["text"] = button("text", "", lambda: self._mend("" if self.mending == "text" else "text"), tr("Skriv på bildet"))
         for b in self.menders.values():
             b.setCheckable(True)
         self.menders["grey"] = b_grey
@@ -810,6 +860,7 @@ class Viewer(QWidget):
         for w in (self.mend_hint, QLabel(tr("Størrelse")), self.mend_size):
             inside.addWidget(w)
         mb.addLayout(inside)
+        self._build_text()
         self.crop_bar = QWidget()
         self.shape = Choice()
         self._fill_shapes()
@@ -883,10 +934,10 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(left(b_grey), self.grey_hint)
-        crop_row, straight_row, mend_row, grey_row = self.only_pictures
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(pair(tr("Tekst"), self.menders["text"])), page(left(b_grey), self.grey_hint)
+        crop_row, straight_row, mend_row, text_row, grey_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
-                          pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, straight_row, 8, *map(left, self.autos.values()), 8, fill),
+                          pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, text_row, self.text_box, straight_row, 8, *map(left, self.autos.values()), 8, fill),
                      page(4, *(x for light in lights for x in (light, 4)), 4, grey_row), page(4, effects)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
@@ -921,6 +972,8 @@ class Viewer(QWidget):
         self.canvas.stepped.connect(self.step)
         self.canvas.marked.connect(self._marked)
         self.canvas.pointed.connect(self._pointed)
+        self.canvas.taken.connect(self._take_text)
+        self.canvas.moved.connect(self._move_text)
         self.canvas.zoomed.connect(self._want_detail)
         self.canvas.full_wanted.connect(self.toggle_full)
         self.ahead, self._way = Ahead(self.tasks, self), 1
@@ -1674,13 +1727,34 @@ class Viewer(QWidget):
     # ---- light and colour
     def _present(self, image: QImage, keep_zoom: bool = False) -> None:
         self._base = image
-        tone = replace(self.tone, look="") if self.mending else self.tone      # a frame would move what is to be clicked on
-        shown = render.toned(image, tone, straighten=self.canvas.crop is None)     # crop frames the level picture
+        shown = self._shown(image)
         self._show_before()
         self.canvas.set_image(prefs.shown(shown), keep_zoom)
         self._want_detail()
         self.histogram.show_pixels(render.small_pixels(shown))
         self._tiles_due.start()
+
+    def _shown(self, image: QImage) -> QImage:
+        writing, level = self.mending == "text", self.canvas.crop is None      # crop frames the level picture
+        tone = self.tone                        # a frame would move what is to be clicked on
+        if self.mending and (not writing or tone.look in FRAMED):
+            tone = replace(tone, look="")
+        self.canvas.texts = []
+        if not self.edits.texts:
+            self._lit_up = None
+            return render.toned(image, tone, straighten=level)
+        if tone.look in FRAMED and level:
+            return render.finished(image, self.edits, tone)
+        state = image.cacheKey(), tone, level   # while a text is written or dragged, only that is drawn anew
+        if self._lit_up is None or self._lit_up[0] != state:
+            self._lit_up = state, render.toned(image, tone, straighten=level)
+        lit = self._lit_up[1]
+        w, h = lit.width(), lit.height()
+        texts = laid(self.edits if level else replace(self.edits, crop=FULL), (image.width(), image.height()),
+                     tone.straighten / 100 * STRAIGHTEN if level else 0.0, (w, h))
+        if writing:
+            self.canvas.texts = [QRectF(t.box.x() / w, t.box.y() / h, t.box.width() / w, t.box.height() / h) for t in texts]
+        return lettered(lit, texts)
 
     def _open_tab(self, n: int) -> None:
         if self.mending and n != (1 if self.mending == "grey" else 0):
@@ -1791,8 +1865,16 @@ class Viewer(QWidget):
 
     def _mend(self, kind: str) -> None:
         before, self.mending = self.mending, kind if self.editing and self.canvas.image is not None else ""
-        if bool(before) != bool(self.mending) and self.tone.look:
+        if before != self.mending and (self.tone.look or self.edits.texts):
             self._redraw.start()
+        if "text" in (before, self.mending) and before != self.mending:
+            self._text_at, self._text_new = len(self.edits.texts) - 1 if self.mending else -1, True
+            self._last_slider, self.canvas.texts = "", []       # they come when it is drawn
+            self._show_text()
+            if self.mending:
+                self.words.setFocus()
+            elif (keys := self.window().focusWidget()) and self.text_box.isAncestorOf(keys):
+                self.setFocus()
         self.mend_hint.setText(tr("Klikk på flekken eller ripa. Ringen må gå litt utenfor den. Esc avslutter.") if kind == "spot" else
                                tr("Klikk midt i hvert røde øye. Ringen må dekke pupillen. Esc avslutter."))
         self._show_brush()
@@ -1801,11 +1883,147 @@ class Viewer(QWidget):
         for kind, b in self.menders.items():
             b.setChecked(kind == self.mending)
         self.mend_box.setVisible(self.mending in ("spot", "eye"))
+        self.text_box.setVisible(self.mending == "text")
         self.grey_hint.setText(tr("Klikk på noe i bildet som skal være grått eller hvitt. Esc avslutter."))
         self.grey_hint.setVisible(self.mending == "grey")
         self.canvas.pointing = bool(self.mending) or self.tone.look in SPOTTED
         self.canvas.brush = self.mend_size.value() / 1000 if self.mending in ("spot", "eye") else 0.0
         self.canvas.update()
+
+    # ---- text on the picture
+    def _build_text(self) -> None:
+        self._pen = Text("", 0.5, 0.5, TEXT_SIZE / 1000, TEXT_FONTS[0])    # what is written now, or what the next one will look like
+        self._text_at = -1                      # which of the texts that is. -1: nothing is written yet
+        self._text_new = True                   # nobody has said where the next one goes
+        self._text_grip = QPointF()             # from where it is held to the middle of it
+        self._lit_up = None
+        self.text_box = Pen()
+        lay = QVBoxLayout(self.text_box)
+        lay.setContentsMargins(12, 0, 12, 8)
+        lay.setSpacing(6)
+        hint = QLabel(tr("Dra teksten dit den skal være. Klikk et annet sted for å skrive en til. Esc avslutter."), wordWrap=True)
+        hint.setProperty("muted", True)
+        self.words = Lines()
+        self.words.setPlaceholderText(tr("Skriv teksten her"))
+        self.words.setAccessibleName(tr("Tekst på bildet"))
+        self.words.setFixedHeight(72)
+        self.words.textChanged.connect(lambda: self._write(words=self.words.toPlainText()))
+        there = set(QFontDatabase.families())
+        self.text_font = Choice()
+        self.text_font.addItems([f for f in TEXT_FONTS if f in there] or [font().family()])
+        self.text_font.setAccessibleName(tr("Skrift"))
+        self.text_font.activated.connect(lambda _n: self._write(font=self.text_font.currentText()))
+        self.text_style = Choice()
+        self.text_styles = {"shadow": tr("Med skygge"), "outline": tr("Med omriss"), "box": tr("Med bakgrunn"), "plain": tr("Bare tekst")}
+        self.text_style.addItems(list(self.text_styles.values()))
+        self.text_style.setAccessibleName(tr("Utseende"))
+        self.text_style.activated.connect(lambda n: self._write(style=list(self.text_styles)[n]))
+        self.text_size = Slider(Qt.Orientation.Horizontal, minimum=TEXT_LEAST, maximum=TEXT_MOST, value=TEXT_SIZE)
+        self.text_size.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.text_size.setAccessibleName(tr("Størrelse"))
+        self.text_size.valueChanged.connect(lambda v: self._write(size=v / 1000))
+        colours = QHBoxLayout()
+        colours.setContentsMargins(0, 0, 0, 0)
+        colours.setSpacing(2)
+        self.text_colours = {colour: Swatch(colour, name, lambda c=colour: self._write(colour=c)) for colour, name in TINTS}
+        for swatch in self.text_colours.values():
+            colours.addWidget(swatch)
+        colours.addStretch()
+        self.text_bold = Check(tr("Fet skrift"))
+        self.text_bold.toggled.connect(lambda on: self._write(bold=on))
+        self.b_text_gone = Button("trash", "", tr("Fjern teksten"), self._drop_text)
+        for w in (self.text_font, self.text_style, self.text_bold):
+            w.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # after a click one goes on writing
+        for part in (hint, self.words, self.text_font, self.text_style, QLabel(tr("Størrelse")), self.text_size):
+            lay.addWidget(part)
+        lay.addLayout(colours)
+        last = QHBoxLayout()
+        last.addWidget(self.text_bold, 1)
+        last.addWidget(self.b_text_gone)
+        lay.addLayout(last)
+        self.text_box.hide()
+
+    def _show_text(self) -> None:
+        """The chosen one in the panel, and the frame around it."""
+        texts = self.edits.texts
+        if not 0 <= self._text_at < len(texts):
+            self._text_at = -1
+        self._pen = texts[self._text_at] if self._text_at >= 0 else replace(self._pen, words="")
+        parts = self.words, self.text_font, self.text_style, self.text_size, self.text_bold
+        for w in parts:
+            w.blockSignals(True)
+        if self.words.toPlainText() != self._pen.words:
+            self.words.setPlainText(self._pen.words)
+            self.words.moveCursor(QTextCursor.MoveOperation.End)
+        self.text_font.setCurrentText(self._pen.font)
+        self.text_style.setCurrentIndex(list(self.text_styles).index(self._pen.style))
+        self.text_size.setValue(round(self._pen.size * 1000))
+        self.text_bold.setChecked(self._pen.bold)
+        for w in parts:
+            w.blockSignals(False)
+        for colour, b in self.text_colours.items():
+            b.setChecked(colour == self._pen.colour)
+        self.b_text_gone.setEnabled(self._text_at >= 0)
+        self.canvas.text_on = self._text_at if self.mending == "text" else -1
+        self.canvas.update()
+
+    def _original_place(self, at: QPointF) -> tuple[float, float]:
+        """From a place in the picture as it is seen."""
+        degrees = self.tone.straighten / 100 * STRAIGHTEN
+        w, h = self._base.width(), self._base.height()
+        shrink = render.level_shrink(w, h, degrees)
+        return mend.place(at, (max(1, int(w * shrink)), max(1, int(h * shrink))), degrees, shrink, self.edits)
+
+    def _write(self, at_once: bool = False, **changes) -> None:
+        """at_once: a step of its own to undo."""
+        if self.mending != "text" or self._base is None or self.storing:
+            return self._show_text()
+        was, texts = self._pen, list(self.edits.texts)
+        place = self._text_at if self._text_at >= 0 else len(texts)
+        self._pen = replace(was, **changes)
+        if self._text_at < 0:
+            if not self._pen.words.strip():     # how the next one will look
+                return self._show_text() if "words" not in changes else None
+            if not was.words.strip() and self._text_new:
+                x, y = self._original_place(QPointF(*TEXT_PLACE))
+                self._pen = replace(self._pen, x=x, y=y)
+            self._text_at = len(texts)
+            texts.append(self._pen)
+        elif self._pen.words.strip():
+            texts[self._text_at] = self._pen
+        else:                                   # taken away, but one may go on writing in the same place
+            del texts[self._text_at]
+            self._text_at, self._text_new = -1, False
+        if tuple(texts) != self.edits.texts:
+            self._remember("" if at_once else f"text {place} {' '.join(changes)}")
+            self._apply(replace(self.edits, texts=tuple(texts)), remember=False)
+
+    def _drop_text(self) -> None:
+        if self._text_at >= 0:
+            self._write(at_once=True, words="")
+            self._show_text()
+            self.words.setFocus()
+
+    def _take_text(self, n: int, at: QPointF) -> None:
+        self._text_at = n
+        self._last_slider = ""
+        self._show_text()
+        box = self.canvas.texts[n]
+        self._text_grip = box.center() - at
+        self.words.setFocus()
+
+    def _move_text(self, at: QPointF) -> None:
+        at += self._text_grip
+        x, y = self._original_place(QPointF(min(1.0, max(0.0, at.x())), min(1.0, max(0.0, at.y()))))
+        self._write(x=x, y=y)
+
+    def _text_here(self, at: QPointF) -> None:
+        """A click where there is no text: the next one goes there."""
+        x, y = self._original_place(at)
+        self._text_at, self._text_new = -1, False
+        self._pen = replace(self._pen, words="", x=x, y=y)
+        self._show_text()
+        self.words.setFocus()
 
     def _make_grey(self, at: QPointF) -> None:
         if self._base is None or self.storing:
@@ -1844,6 +2062,8 @@ class Viewer(QWidget):
     def _pointed(self, at: QPointF) -> None:
         if self.mending == "grey":
             return self._make_grey(at)
+        if self.mending == "text":
+            return self._text_here(at) if self._base is not None and not self.storing else None
         if self.mending:
             return self._put_right(at)
         if self.editing and self.tone.look in SPOTTED and not self.storing:
@@ -1875,9 +2095,13 @@ class Viewer(QWidget):
         if source and self.canvas.crop is None and not self.storing:
             back.append((self.edits, self.tone))
             edits, tone = source.pop()
+            was, now = self.edits.texts, edits.texts
             self._last_slider = ""
             self._set_tone(tone)
             self._apply(edits, remember=False)
+            if self.mending == "text" and was != now:       # the one it was about
+                self._text_at = next((n for n, t in enumerate(now) if was[n:n + 1] != (t,)), -1)
+                self._show_text()
             self._refresh()
 
     def _undo_one(self) -> None:
@@ -1894,6 +2118,8 @@ class Viewer(QWidget):
 
     def _save_copy(self, then=None, over: bool = False) -> None:
         """over: in the place of the picture."""
+        if self.mending == "text":              # what is typed from now on would be lost
+            self._mend("")
         self._copying = self.edits, self.tone
         if then:
             self._when_copied.append(then)
@@ -1999,7 +2225,7 @@ class Viewer(QWidget):
     @property
     def _lit(self) -> bool:
         """Something Immich cannot keep as an edit, so the picture itself becomes another."""
-        return self.tone != Tone() or bool(self.edits.mends)
+        return self.tone != Tone() or bool(self.edits.mends or self.edits.texts)
 
     def _only_copy(self) -> str:
         """Why what has been done here cannot be saved on the picture itself."""
@@ -2156,8 +2382,14 @@ class Viewer(QWidget):
             if self.tone.look in SPOTTED:       # it stays on the same thing in the picture
                 x, y = edits.ahead(*self.edits.behind(*self.tone.spot))
                 self._set_tone(replace(self.tone, spot=(min(1.0, max(0.0, x)), min(1.0, max(0.0, y)))))
-        same_cut = replace(edits, mends=()) == replace(self.edits, mends=())
+        same_cut = replace(edits, mends=(), texts=()) == replace(self.edits, mends=(), texts=())
+        only_text = same_cut and edits.mends == self.edits.mends and self._base is not None and self.canvas.crop is None
         self.edits = edits
+        if self.mending == "text":
+            self._show_text()
+        if only_text:
+            self._redraw.start()
+            return self._refresh()
         if self.asset and not self.asset.is_image:
             if isinstance(self.video, Screen):
                 self.video.show_edits(edits)
@@ -2349,7 +2581,7 @@ class Viewer(QWidget):
         elif e.key() == K.Key_I and not ctrl:
             self.b_about.click()
         elif ctrl and e.key() == K.Key_Z:
-            self._undo_one()
+            (self._redo_one if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else self._undo_one)()
         elif ctrl and e.key() == K.Key_Y:
             self._redo_one()
         elif e.key() == K.Key_Space and self.b_star.isEnabled() and self.asset:

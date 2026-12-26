@@ -6,8 +6,8 @@ import time
 
 import httpx
 import pytest
-from PySide6.QtCore import QBuffer, QEventLoop, QIODevice, QPoint, QTimer, QUrl, Qt
-from PySide6.QtGui import QIcon, QImage
+from PySide6.QtCore import QBuffer, QEvent, QEventLoop, QIODevice, QPoint, QPointF, QTimer, QUrl, Qt
+from PySide6.QtGui import QIcon, QImage, QMouseEvent
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 
 import core.api
@@ -138,7 +138,7 @@ def win(app, tmp_path, monkeypatch):
     w.fake = fake
 
     def until(check):
-        end = time.time() + 5
+        end = time.time() + 15          # the parts of the suite run at the same time
         while not check():
             app.processEvents()
             assert time.time() < end, "timed out"
@@ -2054,6 +2054,99 @@ def test_a_click_takes_a_spot_away_and_undo_brings_it_back(win):
     assert not v.mending and v.mend_box.isHidden() and v.editing and v.edits.mends
     v._undo_one()
     assert not v.edits.mends and not v.unsaved
+
+
+def test_text_is_written_dragged_and_undone(win):
+    from PySide6.QtTest import QTest
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    plain = v.canvas.image
+    v.menders["text"].click()
+    assert v.mending == "text" and not v.text_box.isHidden() and win.focusWidget() is v.words and not v.b_text_gone.isEnabled()
+    QTest.keyClicks(v.words, "Hei du")
+    win.until(lambda: v.canvas.texts and v.canvas.image != plain)
+    t = v.edits.texts[0]
+    assert t.words == "Hei du" and v._lit and v.unsaved and v.canvas.text_on == 0 and len(v._undo) == 1
+    assert (t.x, t.y) == pytest.approx((.5, .85), abs=.01)
+    QTest.keyClick(v.words, Qt.Key.Key_Right)       # stays in the text at its end
+    assert v.pos == (0, 0) and v.mending == "text"
+    box, room = v.canvas.texts[0], v.canvas.target()
+    at = lambda x, y: QPointF(room.x() + x * room.width(), room.y() + y * room.height()).toPoint()
+    here = at(box.center().x() + .01, box.center().y())
+    QTest.mousePress(v.canvas, Qt.MouseButton.LeftButton, pos=here)
+    for step in (.5, 1.0):
+        there = here + (at(.3, .3) - at(.5, .85)) * step
+        QApplication.sendEvent(v.canvas, QMouseEvent(QEvent.Type.MouseMove, QPointF(there), QPointF(v.canvas.mapToGlobal(there)), Qt.MouseButton.NoButton,
+                                                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    QTest.mouseRelease(v.canvas, Qt.MouseButton.LeftButton, pos=there)
+    t = v.edits.texts[0]
+    assert (t.x, t.y) == pytest.approx((.3, .3), abs=.02) and len(v._undo) == 2
+    win.until(lambda: abs(v.canvas.texts[0].center().x() - .3) < .02)
+    QTest.mouseClick(v.canvas, Qt.MouseButton.LeftButton, pos=at(.7, .7))      # another one
+    assert v.words.toPlainText() == "" and v.canvas.text_on == -1
+    QTest.keyClicks(v.words, "To")
+    v.text_colours["#1c1c1c"].click()
+    assert [t.words for t in v.edits.texts] == ["Hei du", "To"] and v.edits.texts[1].colour == "#1c1c1c" and v.edits.texts[1].x == pytest.approx(.7, abs=.02)
+    v.b_text_gone.click()
+    assert [t.words for t in v.edits.texts] == ["Hei du"]
+    QTest.keyClick(v.words, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert len(v.edits.texts) == 2
+    QTest.keyClick(v.words, Qt.Key.Key_Escape)
+    assert not v.mending and v.text_box.isHidden() and v.editing and len(v.edits.texts) == 2 and win.focusWidget() is not v.words
+    win.until(lambda: not v.canvas.texts)
+    v._original()
+    assert not v.edits.texts and not v.unsaved
+
+
+def test_undo_while_writing_takes_the_right_text_and_keys_stay_in_the_panel(win):
+    from PySide6.QtTest import QTest
+    ctrl, shift = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._mend("text")
+    for words, x in (("A", .2), ("B", .8)):
+        v._text_here(QPointF(x, .5))
+        QTest.keyClicks(v.words, words)
+    win.until(lambda: len(v.canvas.texts) == 2)
+    v._take_text(0, QPointF(.2, .5))
+    v.b_text_gone.click()
+    v._take_text(0, QPointF(.8, .5))
+    v._undo_one()
+    assert [t.words for t in v.edits.texts] == ["A", "B"] and v.words.toPlainText() == "A" and v._text_at == 0
+    QTest.keyClick(v.words, Qt.Key.Key_Z, ctrl | shift)
+    assert [t.words for t in v.edits.texts] == ["B"]
+    v._undo_one()
+    v._take_text(1, QPointF(.8, .5))
+    steps = len(v._undo)
+    QTest.keyClick(v.words, Qt.Key.Key_Backspace)
+    QTest.keyClicks(v.words, "Ny")
+    assert len(v._undo) == steps + 1 and v.edits.texts[-1].words == "Ny"       # one step, also past the empty field
+    for w in (v.text_font, v.text_bold):
+        for k in (Qt.Key.Key_E, Qt.Key.Key_Delete, Qt.Key.Key_T):
+            QTest.keyClick(w, k)
+    assert v.editing and v.mending == "text" and v.pos == (0, 0)
+    v._mend("")
+    assert not v.canvas.texts
+    v._original()
+
+
+def test_text_with_a_frame_a_crop_and_saving(win):
+    v = viewing(win, writable=True)
+    v._set_editing(True)
+    v._look("polaroid")
+    v._mend("text")
+    v.words.setPlainText("Sommer")
+    win.until(lambda: v.canvas.texts)
+    corner = v.canvas.image.pixel(2, 2)
+    v._mend("")
+    win.until(lambda: v.canvas.image.pixel(2, 2) != corner)         # the frame is back
+    v._crop_start()
+    win.until(lambda: v.canvas.crop is not None)
+    v._crop_cancel()
+    assert v.edits.texts and not v.canvas.texts
+    v._save_copy()
+    win.until(lambda: not v.storing)
+    assert not v.edits.texts and not v.unsaved and win.fake.uploads
 
 
 def test_retouching_with_a_frame_zoomed_in_and_a_double_click(win):

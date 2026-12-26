@@ -25,11 +25,25 @@ class Mend:
 
 
 @dataclass(frozen=True)
+class Text:
+    """Written on the picture. The middle of it is a place on the original picture, and the size is a part of its longest side."""
+    words: str
+    x: float
+    y: float
+    size: float
+    font: str
+    colour: str = "#ffffff"
+    style: str = "shadow"                       # "plain", "shadow", "outline" or "box"
+    bold: bool = False
+
+
+@dataclass(frozen=True)
 class Edits:
     crop: Rect = FULL                           # of the original picture
     angle: int = 0
     mirrored: bool = False
     mends: tuple[Mend, ...] = ()                # Immich cannot keep these, so they are saved as a new picture
+    texts: tuple[Text, ...] = ()                # nor these. Drawn last, and always upright
 
     def turned(self, degrees: int) -> Edits:
         d = -degrees if self.mirrored else degrees
@@ -95,7 +109,7 @@ class Edits:
             if item["action"] == "crop":
                 crop = (p["x"] / width, p["y"] / height, (p["x"] + p["width"]) / width,
                         (p["y"] + p["height"]) / height)
-                e = Edits(crop, e.angle, e.mirrored)
+                e = replace(e, crop=crop)
             elif item["action"] == "rotate":
                 e = e.turned(p["angle"])
             else:
