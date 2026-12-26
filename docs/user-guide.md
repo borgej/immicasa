@@ -7,7 +7,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
-- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures. Albums and years are in the side list too.
+- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures. Albums and years are in the side list too. Choose several with the tick on the face, Ctrl or Shift and a click, or the space bar: **Show pictures with all of them** finds the pictures where they are together.
 - **On this day:** your memories: all pictures taken on today's date, year by year, with how many years ago it was. At the top there is a card for each year; click one for a slideshow from that year on. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
@@ -48,7 +48,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
 3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves.
 
-- Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back.
+- Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
 - If two faces are the same person, give them the same name and they become one.
 - Wrong person? Open the picture and choose **This is someone else …** beside the name.
 - When you drag a frame around a face or name one, those it looks like are at the top, also for pictures in Immich.
@@ -98,9 +98,11 @@ It searches what is open: the PC, or Immich. The first search on the PC takes a 
 
 ## Editing
 
-- **Basic:** cropping with fixed shapes, rotating, mirroring, straightening, Enhance, Auto contrast, Auto colour and fill light.
+- **Basic:** cropping with fixed shapes, rotating, mirroring, straightening, Enhance, Auto contrast, Auto colour and fill light. **Custom shape …** in the list of shapes takes your own width and height, and remembers the last eight.
 - **Light:** highlights, shadows, brightness, contrast, gamma and colour temperature.
 - **Retouch** (under Basic): click on spots and scratches to cover them with what is around them, or on red eyes to make them dark. The slider sets the size of the ring. Esc ends.
+- **Neutral colour** (under Light) takes away a colour cast: click on something in the picture that should be grey or white.
+- **Before and after** side by side: the button beside the arrows in the bottom bar. The arrows show the picture as it was for as long as you hold them.
 - **Effects:** 36 effects with a strength, among them sepia, black & white, vignette, Lomo, HDR, pencil and frames. Tint, Colour filter, Sky, Neon and the frames have a colour you choose. For Focal colour and Focal zoom, click in the picture where the effect is to be. For the frames and Pixels, the strength is the size.
 
 **Enhance** stretches the tones towards black and white, reduces colour casts and adjusts the midtones.

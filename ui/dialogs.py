@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
@@ -278,6 +278,51 @@ def tick(state: Qt.CheckState) -> QIcon:
 
 
 ON = {Qt.CheckState.Checked: tr("på"), Qt.CheckState.PartiallyChecked: tr("på noen av bildene"), Qt.CheckState.Unchecked: tr("ikke på")}
+
+
+class ShapeDialog(Dialog):
+    """An own shape for cropping. The answer is in `shape`: (width, height)."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Eget format"))
+        title = QLabel(tr("Eget format"))
+        title.setProperty("title", True)
+        note = QLabel(tr("Bare forholdet mellom tallene betyr noe, så du kan bruke centimeter, tommer eller piksler."), wordWrap=True)
+        note.setProperty("muted", True)
+        note.setFixedWidth(320)
+        self.wide, self.high = (QDoubleSpinBox(minimum=0.1, maximum=9999, decimals=1, value=v) for v in (18, 24))
+        row = QHBoxLayout()
+        for box, name in ((self.wide, tr("&Bredde")), (self.high, tr("&Høyde"))):
+            label = QLabel(name)
+            label.setBuddy(box)
+            box.setAccessibleName(name.replace("&", ""))
+            box.setGroupSeparatorShown(False)
+            col = QVBoxLayout()
+            col.addWidget(label)
+            col.addWidget(box)
+            row.addLayout(col, 1)
+        ok, cancel = QPushButton(tr("&Velg"), default=True), QPushButton(tr("&Avbryt"))
+        ok.setProperty("kind", "primary")
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(ok)
+        buttons.addWidget(cancel)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setSpacing(12)
+        lay.addWidget(title)
+        lay.addWidget(note)
+        lay.addLayout(row)
+        lay.addLayout(buttons)
+        self.wide.setFocus()
+        self.wide.selectAll()
+
+    @property
+    def shape(self) -> tuple[float, float]:
+        return round(self.wide.value(), 1), round(self.high.value(), 1)
 
 
 class LabelDialog(Dialog):

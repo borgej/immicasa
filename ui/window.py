@@ -23,12 +23,12 @@ from shiboken6 import isValid
 
 from core.language import many, tr, number
 from core import alike, colours, config, credentials, parts, settings, transfer
-from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
 from core.library import (MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
-from core.people import find, in_order
+from core.people import together, find, in_order
 from core.problems import explain
 from core.rename import Folders, Halfway, plain, plan
 from core.video import VideoRelay
@@ -300,6 +300,9 @@ class Window(QMainWindow):
         self._search_changed = 0
         self._news = QTimer(self, singleShot=True, interval=SCAN_SHOW_MS)
         self._news.timeout.connect(self._show_found)
+        self._faces_soon = QTimer(self, singleShot=True, interval=FACES_WAIT_MS)
+        # While only some are tried, the search waits until it is known how many there are
+        self._faces_soon.timeout.connect(lambda: self.conf["faces"] == "on" and self._look_for_faces())
         self.activity = ActivityLine(self)
         self.tasks.busy.connect(self.activity.set_busy)
         self._build()
@@ -504,7 +507,8 @@ class Window(QMainWindow):
         self.people.sorted_by.connect(self._sort_people)
         self.people.chosen.connect(self._open_person)
         self.people.naming.connect(self._name_person)
-        self.people.hiding.connect(self._hide_person)
+        self.people.hiding.connect(self._hide_persons)
+        self.people.together.connect(self._open_persons)
         self.people.pressed.connect(self._faces_pressed)
         self.middle = QStackedWidget()
         self.middle.setMinimumWidth(MIDDLE_LEAST)
@@ -551,6 +555,7 @@ class Window(QMainWindow):
         self._save_soon = QTimer(self, singleShot=True, interval=SAVE_SOON_MS)
         self._save_soon.timeout.connect(lambda: settings.save(self.conf))
         self.viewer.volume.changed.connect(self._volume_changed)
+        self.viewer.shapes_changed.connect(self._shapes_changed)
         self.viewer.star_wanted.connect(lambda a: self.star([a]))
         self.viewer.labels_wanted.connect(lambda a: self.label([a]))
         self.viewer.trash_wanted.connect(lambda a: self.trash([a]))
@@ -694,6 +699,14 @@ class Window(QMainWindow):
         c, self._spec = self.client, None
         self._pause.stop()
         self._fetch_view(lambda: timeline_view(c, name, personId=ident, **self._as_shown), name)
+        self._back = self._show_people
+        self.b_back.show()
+
+    def _open_persons(self, idents: list[str], names: list[str]) -> None:
+        """The pictures with all of them."""
+        c, self._spec, title = self.client, None, together(names)
+        self._pause.stop()
+        self._fetch_view(lambda: timeline_view(c, title, personIds=idents, **self._as_shown), title, tr("Ingen bilder har med alle disse personene."))
         self._back = self._show_people
         self.b_back.show()
 
@@ -945,9 +958,14 @@ class Window(QMainWindow):
             return
         self.tasks.run(lambda: c.join(ident, other) if other else c.name_person(ident, new), lambda _: self._persons_named(), self._failed)
 
-    def _hide_person(self, ident: str, hidden: bool) -> None:
+    def _hide_persons(self, idents: list[str], hidden: bool) -> None:
         c = self.client
-        self.tasks.run(lambda: c.hide_person(ident, hidden), lambda _: self._persons_changed(), self._failed)
+
+        def done(_) -> None:
+            self._persons_changed()
+            if hidden and c is self.client:
+                self.toast(many(len(idents), "1 person er skjult.", "{n} personer er skjult."), lambda: c is self.client and self._hide_persons(idents, False))
+        self.tasks.run(lambda: c.hide_persons(idents, hidden), done, self._failed)
 
     def _use_faces(self, on: bool) -> None:
         """The switch in the settings."""
@@ -1109,6 +1127,10 @@ class Window(QMainWindow):
             else:
                 self.ask_connection()
         self._show_source()
+
+    def _shapes_changed(self, shapes: list) -> None:
+        self.conf["shapes"] = [list(s) for s in shapes]
+        self._save_soon.start()
 
     def _volume_changed(self, level: int, muted: bool) -> None:
         self.conf["volume"], self.conf["muted"] = level, muted
@@ -1372,6 +1394,7 @@ class Window(QMainWindow):
     def find_pictures(self, everything: bool = False) -> None:
         self._search_began, self._search_changed = time.monotonic(), 0
         self.finder.start(self.catalog, everything)
+        self._faces_soon.start()                # looking through many folders takes a while, and most pictures are known already
 
     def refresh(self) -> None:
         if not self.client and self._retry:
@@ -2865,6 +2888,7 @@ class Window(QMainWindow):
             self._comparing.set()
         self.finder.stop(wait=2)
         self.counting.stop(wait=2)
+        self._faces_soon.stop()
         self.recognition.stop()
         if self.duplicates.busy(self._close_again):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))

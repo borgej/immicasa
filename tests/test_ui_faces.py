@@ -15,7 +15,7 @@ import ui.window as window_module
 from core.catalog import ALWAYS
 from core.engine import Stopped
 from test_faces import who
-from test_ui import app  # noqa: F401 (a fixture)
+from test_ui import app, wait  # noqa: F401 (a fixture)
 from test_ui_local import picture, win  # noqa: F401 (a fixture)
 from ui.faces import ASKING, DONE, OFF, PAUSED
 
@@ -129,12 +129,12 @@ def test_the_same_name_makes_them_one(lib, monkeypatch):
 def test_hidden_and_shown_again(lib):
     turn_on(lib)
     a = lib.people.people[0]["id"]
-    lib._hide_person(a, True)
+    lib._hide_persons([a], True)
     lib.until(lambda: lib.people.list.count() == 1)
     assert not lib.people.hidden.isHidden()
     lib.people.hidden.setChecked(True)
     assert lib.people.list.count() == 2
-    lib._hide_person(a, False)
+    lib._hide_persons([a], False)
     lib.until(lambda: lib.people.hidden.isHidden() and lib.people.list.count() == 2)
 
 
@@ -225,7 +225,6 @@ def test_one_bad_picture_does_not_stop_the_rest(lib, monkeypatch):
         return real(self, name, *given)
     monkeypatch.setattr(Eyes, "ask", ask)
     lib.recognition.turn_on()                   # two of three is too few for a person, so the number of them depends on which it was
-    lib._look_for_faces()
     lib.until(lambda: lib.recognition.state == DONE)
     assert lib.catalog.face_facts()["left"] == 1
 
@@ -235,9 +234,64 @@ def test_a_name_somebody_hidden_has_is_asked_about(lib, monkeypatch):
     a, b = (p["id"] for p in lib.people.people)
     lib.catalog.name_person(a, "Ane")
     lib.catalog.name_person(b, "Kari")
-    lib.catalog.hide_person(a)
+    lib.catalog.hide_persons([a])
     asked = []
     monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) or False)
     answer(monkeypatch, window_module, None, "ane")
     lib._name_person(b, "Kari")
     assert asked and {p["name"] for p in lib.catalog.everyone()} == {"Ane", "Kari"}
+
+
+def test_several_are_chosen_and_hidden_together(lib):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    turn_on(lib)
+    page = lib.people
+    lib._show_people()
+    lib.until(lambda: page.list.count() == 2 and page.list.visualItemRect(page.list.item(1)).isValid())
+    at = lambda n: page.list.visualItemRect(page.list.item(n)).center()
+    click = lambda n, keys=Qt.KeyboardModifier.NoModifier: QTest.mouseClick(page.list.viewport(), Qt.MouseButton.LeftButton, keys, at(n))
+    click(0, Qt.KeyboardModifier.ControlModifier)
+    assert len(page.chosen_ones) == 1 and not page.b_hide.isHidden() and page.order.isHidden()
+    click(1)                                            # a plain click chooses while someone is chosen
+    assert len(page.chosen_ones) == 2 and lib.middle.currentWidget() is page
+    QTest.keyClick(page.list, Qt.Key.Key_Escape)
+    assert not page.chosen_ones and page.b_hide.isHidden()
+    click(0, Qt.KeyboardModifier.ControlModifier)
+    click(1, Qt.KeyboardModifier.ShiftModifier)
+    assert len(page.chosen_ones) == 2
+    lib._persons_changed()
+    wait(100)
+    assert len(page.chosen_ones) == 2                   # more faces were found meanwhile
+    page.b_hide.click()
+    lib.until(lambda: page.list.count() == 0)
+    lib.regret()
+    lib.until(lambda: page.list.count() == 2)
+
+
+def test_pictures_with_all_of_them(lib):
+    turn_on(lib)
+    a, b = (p["id"] for p in lib.people.people)
+    c = lib.catalog
+    of = lambda who: {r[0] for r in c.db.execute("SELECT file FROM faces WHERE person = ? AND NOT gone", (who,))}
+    both = of(a) & of(b)
+    if not both:
+        one = next(iter(of(a)))
+        c.add_face(one, b, (1, 1, 20, 20), (100, 100))
+        both = {one}
+    lib.people.chosen_ones = {a: "", b: "Bo"}
+    lib.people._show_chosen()
+    lib.until(lambda: lib.box.view_data and lib.box.view_data.title.endswith("og Bo") and not lib._on_way)
+    assert lib.box.view_data.total == len(both)
+    lib.go_back() if hasattr(lib, "go_back") else lib.b_back.click()
+    assert lib.middle.currentWidget() is lib.people and len(lib.people.chosen_ones) == 2
+
+
+def test_the_search_goes_on_before_the_folders_are_done(lib, monkeypatch):
+    began = []
+    monkeypatch.setattr(lib.recognition, "start", lambda *a: began.append(a))
+    monkeypatch.setattr(lib.finder, "start", lambda *a: None)       # never says that it is done
+    lib.conf["faces"] = "on"
+    lib._faces_soon.setInterval(20)
+    lib.find_pictures()
+    lib.until(lambda: began)

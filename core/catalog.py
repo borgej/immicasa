@@ -456,6 +456,10 @@ class Catalog(Faces):
             elif name in ("make", "model"):
                 sql.append(f"{name} = ?")
                 values.append(value)
+            elif name == "personIds":           # all of them
+                for who in value:
+                    sql.append("id IN (SELECT file FROM faces WHERE person = ? AND NOT gone)")
+                    values.append(who)
             elif name == "personId":
                 sql.append("id IN (SELECT file FROM faces WHERE person = ? AND NOT gone)")
                 values.append(value)

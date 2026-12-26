@@ -101,9 +101,9 @@ class Faces:
             db.execute("UPDATE persons SET hidden = 0 WHERE id = ? AND NOT ?", (other, was["hidden"]))      # they were to be seen
             db.execute("DELETE FROM persons WHERE id = ?", (person_id,))
 
-    def hide_person(self, person_id: str, hidden: bool = True) -> None:
+    def hide_persons(self, person_ids: list[str], hidden: bool = True) -> None:
         with self.write() as db:
-            db.execute("UPDATE persons SET hidden = ? WHERE id = ?", (int(hidden), person_id))
+            db.executemany("UPDATE persons SET hidden = ? WHERE id = ?", [(int(hidden), i) for i in person_ids])
 
     def add_face(self, asset_id: str, person_id: str, box: tuple[int, int, int, int], size: tuple[int, int], print_: bytes | None = None) -> None:
         """box: x, y, width, height on a picture of this size."""

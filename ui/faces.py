@@ -68,7 +68,7 @@ class Recognition(QObject):
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
         self._again = False                     # someone got a name: strangers may be known now
-        self._met = False
+        self._late = self._met = False
         self._said.connect(self._pass_on)
 
     @property
@@ -128,7 +128,9 @@ class Recognition(QObject):
         """friends() gives the client for Immich, or None. Does nothing unless the user has turned it on."""
         self._catalog, self._friends = catalog, friends
         if catalog is None or self.running:
+            self._late = self.running           # it may be past looking for more pictures
             return
+        self._late = False
         if not self.conf["faces"]:
             return self._now(OFF)
         if self.conf["faces_paused"]:
@@ -185,7 +187,7 @@ class Recognition(QObject):
             if value == DONE and self.conf["faces"] == "try":
                 self._keep(faces="on")
             self._now(value)
-            if self._again:
+            if self._again or self._late and value == DONE:
                 self.start(self._catalog, self._friends)
         else:
             cancel.set()
@@ -216,6 +218,7 @@ class Recognition(QObject):
 
     def _look_through(self, cancel, catalog, friends) -> str:
         """How it ended: DONE, or ASKING when the user is to say whether to go on."""
+        self._say(cancel, "facts", catalog.face_facts())        # the next steps may take a while
         engine = self._running_engine()
         if friends and not self._met:
             self._meet(cancel, engine, catalog, friends)

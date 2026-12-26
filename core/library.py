@@ -178,6 +178,8 @@ def timeline_view(client, title: str, album_id: str | None = None, trash: bool =
         filters.setdefault("visibility", "timeline")
         filters["withStacked"] = True if set(filters) == {"visibility"} else None
     asked, filters = filters, dict(filters)
+    if "personIds" in filters and not client.is_local:
+        return _with_all(client, View(title, [], None, album_id, trash, asked), filters["personIds"], by, kind)
     if kind and not client.is_local:
         return _one_kind(client, View(title, [], None, album_id, trash, asked), filters, by, kind)
     if client.is_local:
@@ -188,6 +190,20 @@ def timeline_view(client, title: str, album_id: str | None = None, trash: bool =
                 for b in client.buckets(**filters)]
     return View(title, sections, lambda s: assets_from_bucket(client.bucket(s.bucket, **filters)),
                 album_id, trash, asked)
+
+
+def _with_all(client, view: View, persons: list[str], by: str, kind: str) -> View:
+    """The pictures in Immich with all of these. Its timeline takes one person at a time, but its search takes several."""
+    asked = {"personIds": persons, "visibility": "timeline"} | ({"type": kind.upper()} if kind else {}) | ({"order": "asc"} if by == OLDEST else {})
+    mine, months, page = client.me()["id"], {}, 1
+    while page:
+        result = client.search("", False, page, config.KIND_PAGE, **asked)
+        for a in map(asset_from_dto, result["items"]):
+            if a.owner == mine:                 # as in the timeline of one person
+                months.setdefault(a.taken[:7] + "-01", []).append(a)
+        page = int(result["nextPage"]) if result.get("nextPage") else None
+    view.sections = [Section(month_title(m), len(found), m, found) for m, found in months.items()]
+    return view
 
 
 def _one_kind(client, view: View, filters: dict, by: str, kind: str) -> View:

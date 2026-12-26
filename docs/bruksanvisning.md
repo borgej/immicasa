@@ -7,7 +7,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
-- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten.
+- **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen.
 - **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Etiketter:** et tre du kan utvide. «Ferie/Italia» ligger under «Ferie», og «Ferie» viser også bildene under.
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
@@ -48,7 +48,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
 3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv.
 
-- Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen.
+- Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
 - Er to ansikter samme person, gir du dem samme navn, så blir de én.
 - Feil person? Åpne bildet og velg **Dette er en annen …** ved navnet.
 - Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
@@ -98,9 +98,11 @@ Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en
 
 ## Redigering
 
-- **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Autokontrast, Autofarge og fyll-lys.
+- **Enkelt:** beskjæring med faste formater, rotering, speiling, oppretting, Forbedre, Autokontrast, Autofarge og fyll-lys. **Eget format …** i listen over formater tar din egen bredde og høyde, og husker de åtte siste.
 - **Lys:** høylys, skygger, lysstyrke, kontrast, gamma og fargetemperatur.
 - **Retusjer** (under Enkelt): klikk på flekker og riper for å dekke dem med det som er rundt, eller på røde øyne for å gjøre dem mørke. Glidebryteren bestemmer størrelsen på ringen. Esc avslutter.
+- **Nøytral farge** (under Lys) tar bort fargestikk: klikk på noe i bildet som skal være grått eller hvitt.
+- **Før og etter** ved siden av hverandre: knappen ved siden av pilene i bunnlinjen. Pilene viser bildet slik det var så lenge du holder dem inne.
 - **Effekter:** 36 effekter med styrke, blant annet sepia, svart-hvitt, vignett, Lomo, HDR, blyant og rammer. Fargetone, Fargefilter, Himmel, Neon og rammene har en farge du velger. For Fargepunkt og Fokuszoom klikker du i bildet der effekten skal være. For rammene og Piksler er styrken størrelsen.
 
 **Forbedre** strekker tonene mot svart og hvitt, demper fargestikk og justerer mellomtonene.

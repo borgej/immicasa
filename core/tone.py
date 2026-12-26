@@ -24,6 +24,7 @@ class Tone:
     highlights: int = 0                         # 0..100
     shadows: int = 0                            # 0..100
     warmth: int = 0
+    grey: tuple[float, float, float] | None = None      # how much of each channel, so that something grey becomes grey
     straighten: int = 0                         # drawn by ui.render, like `look`
     look: str = ""                              # one of ui.effects.EFFECTS
     strength: int = 100                         # of the look
@@ -41,18 +42,27 @@ class Tone:
         black, white = self.shadows / 100 * config.SHADOWS, 1 - self.highlights / 100 * config.HIGHLIGHTS
         warm = self.warmth / 100 * config.WARMTH
 
-        def value(v: int, level: Level, gain: float) -> int:
+        def value(v: int, level: Level, gain: float, cast: float) -> int:
             low, high, bend = level
-            x = min(1.0, max(0.0, (v / 255 - low) / (high - low))) ** bend
+            x = min(1.0, max(0.0, (v / 255 * cast - low) / (high - low))) ** bend
             x **= 1 - fill * (1 - x)            # strongest in the shadows, nothing at white
             x = min(1.0, max(0.0, (x - black) / (white - black)) * gain)
             x = (x ** power - 0.5) * slope + 0.5 + lift
             return round(255 * min(1.0, max(0.0, x)))
-        return tuple(bytes(value(v, level, gain) for v in range(256)) for level, gain in
-                     zip(self.levels or ((0.0, 1.0, 1.0),) * 3, (1 + warm, 1.0, 1 - warm)))
+        return tuple(bytes(value(v, level, gain, cast) for v in range(256)) for level, gain, cast in
+                     zip(self.levels or ((0.0, 1.0, 1.0),) * 3, (1 + warm, 1.0, 1 - warm), self.grey or (1.0, 1.0, 1.0)))
+
+    def with_grey(self, red: float, green: float, blue: float) -> Tone:
+        """What has this colour in the picture (0 to 255) is to be grey, and as light as it was. What was done to the colours before is dropped."""
+        light = 0.299 * red + 0.587 * green + 0.114 * blue
+        least, most = config.GREY_GAIN
+        gains = tuple(round(min(most, max(least, light / max(1.0, c))), 4) for c in (red, green, blue))
+        kept = self.auto if self.auto == "contrast" else ""
+        return replace(self, grey=None if gains == (1.0, 1.0, 1.0) else gains, warmth=0, auto=kept, levels=self.levels if kept else None)
 
     def with_auto(self, kind: str, rgbx: bytes) -> Tone:
-        return replace(self, auto=kind, levels=find_levels(kind, rgbx) if kind else None)
+        """Those that look at each colour by itself take away the cast too, so it is not done twice."""
+        return replace(self, auto=kind, levels=find_levels(kind, rgbx) if kind else None, grey=None if kind in ("lucky", "colour") else self.grey)
 
 
 def apply(rgbx: bytes, tables: tuple[bytes, bytes, bytes]) -> bytes:

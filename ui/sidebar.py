@@ -8,15 +8,15 @@ from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, 
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QHBoxLayout, QWidget)
 
 from core.language import many, tr, number
-from core.config import HEAD
+from core.config import CHECK, HEAD
 from core.library import pictures
 from core.people import in_order
 from ui.glass import SHADOW, Glass, Menu, Over
 from ui.glide import Glide
-from ui.theme import CAPTION, Check, Choice, font, icon, mark, paint_icon, theme
+from ui.theme import CAPTION, Button, Check, Choice, font, icon, mark, paint_icon, theme
 
 SPEC = Qt.ItemDataRole.UserRole
-COUNT, GLYPH, COLOR, HIDDEN = SPEC + 1, SPEC + 2, SPEC + 3, SPEC + 4
+COUNT, GLYPH, COLOR, HIDDEN, CHOSEN = SPEC + 1, SPEC + 2, SPEC + 3, SPEC + 4, SPEC + 5
 ROW, INDENT, EDGE = 36, 18, 8
 INVITE = 440
 TREE_ALPHA, TREE_DOTS = 110, (1, 2)              # the lines between what belongs together. A row is a whole number of dots
@@ -171,8 +171,9 @@ class _FaceDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         focus = option.state & QStyle.StateFlag.State_HasFocus
-        if option.state & QStyle.StateFlag.State_MouseOver or focus:
-            p.setPen(QPen(t.accent, 2) if focus else Qt.PenStyle.NoPen)
+        over, chosen = option.state & QStyle.StateFlag.State_MouseOver, index.data(CHOSEN)
+        if over or focus or chosen:
+            p.setPen(QPen(t.accent, 2) if focus or chosen else Qt.PenStyle.NoPen)
             p.setBrush(t.hover)
             p.drawRoundedRect(r.adjusted(3, 3, -3, -3), 8, 8)
         circle = QRectF(r.center().x() - self.FACE / 2, r.top() + 14, self.FACE, self.FACE)
@@ -199,17 +200,57 @@ class _FaceDelegate(QStyledItemDelegate):
             p.setPen(t.muted)
             p.drawText(box.translated(0, 20), Qt.AlignmentFlag.AlignCenter,
                        pictures(count))
+        if over or focus or chosen or self.parent().choosing:
+            tick = QRectF(self.tick(r))
+            p.setOpacity(1)
+            p.setPen(QPen(QColor("white"), 1.5))
+            p.setBrush(t.accent if chosen else QColor(0, 0, 0, 90))
+            p.drawEllipse(tick)
+            if chosen:
+                paint_icon(p, "check", tick.adjusted(5, 5, -5, -5), t.on_accent)
         p.restore()
+
+    @staticmethod
+    def tick(r: QRect) -> QRect:
+        return QRect(r.left() + 11, r.top() + 11, CHECK, CHECK)
 
 
 class Faces(QListWidget):
     """Qt cannot leave room before the first one, so these stop below the bar instead of passing under it."""
     glow = None                                     # what the bar shows then: the colours of the pictures last seen
-    pressed = QPoint()
+    pressed, held = QPoint(), Qt.KeyboardModifier.NoModifier
+    choosing = False                                # some are chosen: a click chooses one more, or lets it go
+    chosen = Signal(QListWidgetItem)                # with the keyboard
+    everyone, nobody = Signal(), Signal()
 
     def mousePressEvent(self, e) -> None:
-        self.pressed = e.position().toPoint()
+        self.pressed, self.held = e.position().toPoint(), e.modifiers()
         super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        self.mousePressEvent(e)                     # two quick clicks
+
+    def on_tick(self, item) -> bool:
+        return _FaceDelegate.tick(self.visualItemRect(item)).adjusted(-8, -8, 8, 8).contains(self.pressed)
+
+    def _own(self, e):
+        """What a key does here, before the window gets it."""
+        plain = not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if e.key() == Qt.Key.Key_Space and plain and self.currentItem():
+            return lambda: self.chosen.emit(self.currentItem())
+        if e.key() == Qt.Key.Key_Escape and plain and self.choosing:
+            return self.nobody.emit
+        return self.everyone.emit if e.key() == Qt.Key.Key_A and e.modifiers() == Qt.KeyboardModifier.ControlModifier else None
+
+    def event(self, e) -> bool:
+        if e.type() == e.Type.ShortcutOverride and self._own(e):
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:
+        slot = self._own(e)
+        slot() if slot else super().keyPressEvent(e)
 
     def on_name(self, item) -> bool:
         """Whether the mouse was last pressed on the words below the face."""
@@ -264,7 +305,8 @@ class PeoplePage(QWidget):
     counts_wanted = Signal(list)                    # person ids
     sorted_by = Signal(str)                         # "count" or "name"
     naming = Signal(str, str)                       # person id, and the name they have
-    hiding = Signal(str, bool)
+    hiding = Signal(list, bool)                     # person ids
+    together = Signal(list, list)                   # person ids, names
     pressed = Signal()                              # the button that goes with what is said about the search for faces
 
     def __init__(self, thumbs, by: str):
@@ -274,6 +316,10 @@ class PeoplePage(QWidget):
         self.thumbs = thumbs
         title = QLabel(tr("Personer"))
         title.setProperty("title", True)
+        self.title, self.chosen_ones, self._from = title, {}, ""       # id -> name, and where a row of them starts
+        self.b_show = Button("photos", tr("&Vis bildene"), slot=self._show_chosen, kind="primary")
+        self.b_hide = Button("hide", tr("&Skjul"), slot=self._hide_chosen)
+        self.b_none = Button("close", tip=tr("Fjern alle valg (Esc)"), slot=self._choose_nobody)
         self.count = QLabel("")
         self.count.setProperty("muted", True)
         self.count.setContentsMargins(0, 7, 0, 0)
@@ -312,7 +358,10 @@ class PeoplePage(QWidget):
         self.act.clicked.connect(self.pressed)
         self.invite = _Invite(self)
         self.invite.act.clicked.connect(self.pressed)
-        self.list.itemActivated.connect(self._choose)
+        self.list.itemActivated.connect(lambda item: self._show_chosen() if self.chosen_ones else self._choose(item))
+        self.list.chosen.connect(self._turn)
+        self.list.everyone.connect(self._choose_everyone)
+        self.list.nobody.connect(self._choose_nobody)
         thumbs.ready.connect(lambda key: key.startswith("person-") and self.list.viewport().update())
         head = QHBoxLayout()
         head.setContentsMargins(20, 5, 12, 5)
@@ -320,6 +369,8 @@ class PeoplePage(QWidget):
         head.setSpacing(10)
         head.addWidget(title)
         head.addWidget(self.count)
+        for b in (self.b_show, self.b_hide, self.b_none):
+            head.addWidget(b)
         head.addStretch()
         head.addWidget(self.hidden)
         head.addWidget(self.order)
@@ -346,11 +397,11 @@ class PeoplePage(QWidget):
     def fill(self, people: list[dict], local: bool = False) -> None:
         """local: they come with their numbers, and some have no name yet or are hidden."""
         self.people, self._counts_old, self.local = people, not local, local
+        self.chosen_ones = {p["id"]: p["name"] for p in people if p["id"] in self.chosen_ones}
         if local:
             self.counts = {p["id"]: p["count"] for p in people}
         away = sum(p["isHidden"] for p in people)
         self.hidden.setText(tr("Vis s&kjulte ({n})", n=number(away)))
-        self.hidden.setVisible(bool(away))
         if not away:
             self.hidden.setChecked(False)
         self.count.setText(tr("{n} med navn", n=number(sum(bool(p["name"]) and not p["isHidden"] for p in people))))
@@ -384,8 +435,7 @@ class PeoplePage(QWidget):
             item.setData(SPEC, ("person-" + person["id"], person["id"]))
             item.setData(COUNT, self.counts.get(person["id"]))
             item.setData(HIDDEN, person["isHidden"])
-            if not person["name"]:
-                item.setData(Qt.ItemDataRole.AccessibleTextRole, tr("Uten navn"))
+            self._mark(item)
             if item.data(SPEC) == current:
                 self.list.setCurrentItem(item)
         self._filter()
@@ -418,8 +468,7 @@ class PeoplePage(QWidget):
         self.act.setText(action)
         self.act.setVisible(bool(action))
         self.notice.setVisible(self.local and bool(note) and not empty)
-        for w in (self.count, self.order, self.filter):     # nothing to count, sort or find
-            w.setVisible(not (self.local and empty))
+        self._show_head()
         self.invite.tell(title, note, action)
         self.invite.setVisible(self.local and bool(title) and empty)
         self.invite.place()
@@ -431,7 +480,79 @@ class PeoplePage(QWidget):
     def restyle(self) -> None:
         self.invite.restyle()
 
+    # ---- choosing several
+    def _show_head(self) -> None:
+        """What can be done with the chosen ones takes the place of the rest while there are any. The search stays: it finds the next one."""
+        n, some = len(self.chosen_ones), not (self.local and not self.people)       # some: something to count, sort or find
+        self.title.setText(many(n, "1 valgt", "{n} valgt") if n else tr("Personer"))
+        self.b_show.setText(tr("&Vis bilder med alle") if n > 1 else tr("&Vis bildene"))
+        self.b_hide.setText(tr("Ikke &skjul lenger") if n and not self._to_hide() else tr("&Skjul"))
+        for w, on in ((self.count, some and not n), (self.order, some and not n), (self.filter, some), (self.hidden, not n and any(p["isHidden"] for p in self.people)),
+                      (self.b_show, n), (self.b_hide, n and self.local), (self.b_none, n)):
+            w.setVisible(bool(on))
+        if self.list.choosing != bool(n):
+            self.list.choosing = bool(n)
+            self.list.viewport().update()
+
+    def _mark(self, item: QListWidgetItem) -> None:
+        on, name = item.data(SPEC)[1] in self.chosen_ones, item.text() or tr("Uten navn")
+        item.setData(CHOSEN, on)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, tr("{name}, valgt", name=name) if on else name)
+
+    def _put(self, items, on: bool) -> None:
+        for item in items:
+            ident = item.data(SPEC)[1]
+            if on:
+                self.chosen_ones[ident] = item.text()
+            else:
+                self.chosen_ones.pop(ident, None)
+            self._mark(item)
+        self._show_head()
+
+    def _shown(self) -> list[QListWidgetItem]:
+        return [i for i in map(self.list.item, range(self.list.count())) if not i.isHidden()]
+
+    def _turn(self, item: QListWidgetItem, row: bool = False) -> None:
+        """row: everyone from the last one to this one."""
+        shown = self._shown()
+        start = next((n for n, i in enumerate(shown) if i.data(SPEC)[1] == self._from), None) if row and self.chosen_ones else None
+        if start is None:
+            self._from = item.data(SPEC)[1]
+            return self._put([item], self._from not in self.chosen_ones)
+        a, b = sorted((start, shown.index(item)))
+        self._put(shown[a:b + 1], True)
+
+    def _choose_everyone(self) -> None:
+        self._put(self._shown(), True)
+
+    def _choose_nobody(self) -> None:
+        self.chosen_ones = {}
+        for item in map(self.list.item, range(self.list.count())):
+            self._mark(item)
+        self._show_head()
+        self.list.setFocus()
+
+    def _show_chosen(self) -> None:
+        names = [name or tr("Uten navn") for name in self.chosen_ones.values()]
+        if names[1:]:
+            self.together.emit(list(self.chosen_ones), names)
+        elif names:
+            self.chosen.emit(next(iter(self.chosen_ones)), names[0])
+
+    def _to_hide(self) -> list[str]:
+        return [p["id"] for p in self.people if p["id"] in self.chosen_ones and not p["isHidden"]]
+
+    def _hide_chosen(self) -> None:
+        """Those that are hidden already stay as they are, also when it is undone."""
+        away = self._to_hide()
+        idents = away or list(self.chosen_ones)
+        self._choose_nobody()
+        self.hiding.emit(idents, bool(away))
+
     def _clicked(self, item: QListWidgetItem) -> None:
+        keys = self.list.held & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        if keys or self.chosen_ones or self.list.on_tick(item):
+            return self._turn(item, bool(keys & Qt.KeyboardModifier.ShiftModifier))
         if self.local and not item.text() and self.list.on_name(item):
             return self.naming.emit(item.data(SPEC)[1], "")
         self._choose(item)
@@ -444,14 +565,27 @@ class PeoplePage(QWidget):
 
     def _menu(self, at: QPoint) -> None:
         item = self.list.itemAt(at) or self.list.currentItem()
-        if not self.local or item is None:
+        if item is None:
             return
+        if item.data(SPEC)[1] in self.chosen_ones:
+            menu = Menu(self)
+            mark(menu.addAction(self.b_show.text(), self._show_chosen), "photos")
+            if self.local:
+                mark(menu.addAction(self.b_hide.text(), self._hide_chosen), "hide" if self._to_hide() else "people")
+            mark(menu.addAction(tr("&Fjern alle valg"), self._choose_nobody), "check")
+            menu.exec(self.list.viewport().mapToGlobal(at))
+            return menu.deleteLater()
         ident, name, away, menu = item.data(SPEC)[1], item.text(), item.data(HIDDEN), Menu(self)
         mark(menu.addAction(tr("&Vis bildene"), lambda: self._choose(item)), "photos")
-        mark(menu.addAction(tr("&Endre navn …") if name else tr("&Legg til navn …"), lambda: self.naming.emit(ident, name)), "edit" if name else "add_person")
-        mark(menu.addAction(tr("Ikke &skjul lenger") if away else tr("&Skjul"), lambda: self.hiding.emit(ident, not away)), "people" if away else "close")
+        mark(menu.addAction(tr("Ve&lg flere"), lambda: self._turn(item)), "check")
+        if self.local:
+            self._own_menu(menu, ident, name, away)
         menu.exec(self.list.viewport().mapToGlobal(at))
         menu.deleteLater()
+
+    def _own_menu(self, menu: Menu, ident: str, name: str, away: bool) -> None:
+        mark(menu.addAction(tr("&Endre navn …") if name else tr("&Legg til navn …"), lambda: self.naming.emit(ident, name)), "edit" if name else "add_person")
+        mark(menu.addAction(tr("Ikke &skjul lenger") if away else tr("&Skjul"), lambda: self.hiding.emit([ident], not away)), "people" if away else "hide")
 
     def _choose(self, item: QListWidgetItem) -> None:
         self.chosen.emit(item.data(SPEC)[1], item.text() or tr("Uten navn"))

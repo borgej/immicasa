@@ -2084,3 +2084,83 @@ def test_the_place_of_an_effect_follows_a_turn(win):
     assert v.tone.spot == pytest.approx((.7, .2))
     v._undo_one()
     assert v.tone.spot == pytest.approx((.2, .3))
+
+
+def test_neutral_colour_from_a_click(win):
+    from PySide6 import QtCore, QtGui
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._open_tab(1)
+    v.menders["grey"].click()
+    assert v.mending == "grey" and v.canvas.pointing and not v.canvas.brush and v.mend_box.isHidden() and not v.grey_hint.isHidden()
+    v._base = v._base.convertToFormat(QtGui.QImage.Format.Format_RGB32)
+    v._base.fill(QtGui.QColor(180, 150, 110))
+    v._pointed(QtCore.QPointF(.5, .5))
+    assert v.tone.grey and not v.mending and v.unsaved
+    v._draw_tone()
+    c = v.canvas.image.pixelColor(v.canvas.image.rect().center())
+    assert max(c.red(), c.green(), c.blue()) - min(c.red(), c.green(), c.blue()) <= 4
+    v._undo_one()
+    assert v.tone.grey is None
+
+
+def test_before_and_after_beside_each_other(win):
+    from PySide6 import QtCore
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    whole = v.canvas.target()
+    v.b_split.click()
+    c = v.canvas
+    assert c.before is not None and c.target().width() < whole.width()
+    middle = c.target().center()
+    assert c._here(middle) == middle and c._here(middle - c._away()) == middle
+    v._look("focal_bw")
+    c.pointed.emit(c._fraction(c._here(c.target().topLeft() - c._away() + QtCore.QPointF(3, 3))))
+    assert v.tone.spot[0] < .1
+    v._apply(v.edits.turned(90))
+    wait(50)
+    assert c.before.size() == v._plain.size() and not c.grab().isNull()
+    v._crop_start()
+    win.until(lambda: c.crop is not None)
+    assert c.before is None
+    v._crop_cancel()
+    assert c.before is not None
+    v._original()
+    v.toggle_editing()
+    assert c.before is None and v.b_split.isHidden()
+
+
+def test_an_own_shape_is_remembered(win, monkeypatch):
+    from ui import prefs
+    from ui.viewer import SHAPES
+    monkeypatch.setattr(prefs, "shapes", [])
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._crop_start()
+    win.until(lambda: v.canvas.crop is not None)
+    monkeypatch.setattr("ui.viewer.ShapeDialog.exec", lambda self: (self.wide.setValue(5), self.high.setValue(7)) and 1)
+    v._shape_chosen(v.shape.count() - 1)
+    b = v.canvas._crop_box()
+    assert v.shape.currentText() == "5 × 7" and b.width() / b.height() == pytest.approx(5 / 7, rel=.01)
+    assert win.conf["shapes"] == [[5.0, 7.0]]
+    monkeypatch.setattr("ui.viewer.ShapeDialog.exec", lambda self: 0)
+    v.shape.setCurrentIndex(v.shape.count() - 1)
+    v._shape_chosen(v.shape.count() - 1)
+    assert v.shape.currentIndex() == len(SHAPES)
+    v._crop_cancel()
+
+
+def test_a_dark_place_says_nothing_about_the_colour(win):
+    from PySide6 import QtCore, QtGui
+    from core.tone import Tone
+    v = open_viewer(win, (0, 0))
+    v.toggle_editing()
+    v._base = v._base.convertToFormat(QtGui.QImage.Format.Format_RGB32)
+    v._base.fill(QtGui.QColor(2, 3, 9))
+    v._mend("grey")
+    before = v.grey_hint.text()
+    v._pointed(QtCore.QPointF(.5, .5))
+    assert v.mending == "grey" and v.tone == Tone() and v.grey_hint.text() != before
+    v._mend("")
+    assert Tone().with_grey(90, 90, 90) == Tone()                                   # nothing to change
+    assert Tone().with_grey(180, 150, 110).with_auto("colour", b"\x40\x50\x60\xff" * 9).grey is None

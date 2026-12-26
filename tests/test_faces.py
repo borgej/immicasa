@@ -199,7 +199,7 @@ def test_joined_persons_stay_one(lib):
     ids, person = grouped(lib, "Kari")
     lib.meet([("i1", "Kari", who(1)), ("i2", "Kari Nordmann", who(1, .1))])
     other = next(p["id"] for p in lib.everyone() if p["name"] == "Kari Nordmann")
-    lib.hide_person(other)
+    lib.hide_persons([other])
     path = Path(lib.path(ids[0]))
     was = path.stat()
     path.rename(lib.folder / "away.tmp")

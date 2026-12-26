@@ -18,7 +18,7 @@ from shiboken6 import isValid
 
 from core.language import decimal, tr
 from core.config import (AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_ROOM, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
-                         MAX_ZOOM, MEND_LEAST, MEND_MOST, MEND_SIZE, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
+                         MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STRAIGHTEN, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM, WORDS_ROOM)
 from core.api import ImmichError
 from core.edits import Edits, Mend, original_size
 from core.library import Asset
@@ -31,7 +31,7 @@ from ui.fullscreen import FullScreen
 from ui.glass import EDGE, Menu, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
-from ui.dialogs import PersonDialog, ask
+from ui.dialogs import PersonDialog, ShapeDialog, ask
 from ui.effects import EFFECTS, SPOTTED, TINTED, with_effect
 from ui.glide import Glide
 from ui.screen import LIVE, Screen
@@ -123,6 +123,7 @@ class Canvas(QWidget):
         self.offset = QPointF()
         self.crop: QRectF | None = None         # fractions, while the crop tool is on
         self.shape: float | None = None         # width / height the crop frame must keep
+        self.before: QImage | None = None       # shown beside it, in the same place and size
         self.brush = 0.0                        # how large the ring around the mouse is, as a part of the longest side
         self._mouse = QPointF()
         self.pointing = False                   # a click says where the effect is
@@ -147,12 +148,38 @@ class Canvas(QWidget):
             self.zoomed.emit()
 
     def free(self) -> QRectF:
-        """What no bar lies over."""
-        return QRectF(self.rect().marginsRemoved(self._inset))
+        """What no bar lies over, and where the picture is. The one from before has as much room beside it, or above it."""
+        room = QRectF(self.rect().marginsRemoved(self._inset))
+        away = self._away()
+        return room.adjusted(away.x(), away.y(), 0, 0)
+
+    def _away(self) -> QPointF:
+        """From the picture as it was to the picture as it is."""
+        if self.before is None or self.image is None or self.image.isNull():
+            return QPointF()
+        room = QRectF(self.rect().marginsRemoved(self._inset))
+        beside, below = QPointF((room.width() + SPLIT_GAP) / 2, 0), QPointF(0, (room.height() + SPLIT_GAP) / 2)
+        size, keep = self.image.size().toSizeF(), Qt.AspectRatioMode.KeepAspectRatio
+        one, other = (size.scaled(QSizeF(room.width() - d.x(), room.height() - d.y()), keep).width() for d in (beside, below))
+        return beside if one >= other else below
+
+    def _here(self, pos: QPointF) -> QPointF:
+        """The same place in the picture as it is, when the mouse is over the one from before."""
+        away, edge = self._away(), self.free().topLeft()
+        over = away.x() and pos.x() < edge.x() - SPLIT_GAP / 2 or away.y() and pos.y() < edge.y() - SPLIT_GAP / 2
+        return pos + away if over else pos
+
+    def set_before(self, image: QImage | None) -> None:
+        if (image is None) != (self.before is None):
+            self.before = image
+            self._held()
+            self.zoomed.emit()
+        self.before = image
+        self.update()
 
     def _draw(self) -> None:
         """Only where the picture is: everything that lies over the rest would have to be drawn again too."""
-        spread = self.image is not None and not self.free().contains(self.target())
+        spread = self.before is not None or self.image is not None and not self.free().contains(self.target())
         self.update() if spread or self._spread else self.update(self.free().toAlignedRect())
 
     def behind(self, area: QRect) -> QPixmap:
@@ -251,7 +278,13 @@ class Canvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = self.target()
         self._spread = not self.free().contains(r)
+        if self.before is not None:
+            self._paint_before(p)
         p.drawImage(r, self.image if self.detail is None or self.scale <= 1.0 else self.detail)
+        if self.before is not None:
+            p.setClipping(False)
+            for text, room in ((tr("Før"), self.free().translated(-self._away())), (tr("Etter"), self.free())):
+                self._paint_word(p, text, room.intersected(r if room == self.free() else r.translated(-self._away())))
         for part in (self.focus_box, self.mark):
             if part is not None:
                 box = QRectF(r.x() + part.x() * r.width(), r.y() + part.y() * r.height(), part.width() * r.width(),
@@ -300,6 +333,31 @@ class Canvas(QWidget):
             p.drawRect(box)
             for c in (box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()):
                 p.fillRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), QColor("white"))
+
+    def _paint_before(self, p: QPainter) -> None:
+        """And leaves the painter with room only for what comes after."""
+        away, room, whole = self._away(), self.free(), QRectF(self.rect())
+        size = self.before.size().toSizeF().scaled(room.size(), Qt.AspectRatioMode.KeepAspectRatio) * self.scale
+        old = QRectF(QPointF(), size)
+        old.moveCenter(room.center() - away + self.offset)
+        split = room.topLeft() - QPointF(SPLIT_GAP, SPLIT_GAP)
+        p.setClipRect(QRectF(whole.topLeft(), QPointF(split.x(), whole.bottom() + 1)) if away.x() else
+                      QRectF(whole.topLeft(), QPointF(whole.right() + 1, split.y())))
+        p.drawImage(old, self.before)
+        p.setClipRect(whole.adjusted(room.x(), 0, 0, 0) if away.x() else whole.adjusted(0, room.y(), 0, 0))
+
+    @staticmethod
+    def _paint_word(p: QPainter, text: str, room: QRectF) -> None:
+        p.setFont(font(CAPTION))
+        box = QRectF(0, 0, p.fontMetrics().horizontalAdvance(text) + 20, 24)
+        box.moveTopLeft(room.topLeft() + QPointF(8, 8))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 170))
+        p.drawRoundedRect(box, 6, 6)
+        p.setPen(QColor("white"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _shaped(self, box: QRectF, grip: tuple[int, int]) -> QRectF:
         """The frame with the wanted shape, held in the corner or edge opposite the one being dragged."""
@@ -355,7 +413,7 @@ class Canvas(QWidget):
             return
         if self.marking:
             if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
-                self._drag = self._fraction(e.position())
+                self._drag = self._fraction(self._here(e.position()))
             return
         if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
             grip = self._grip(e.position()) if self.crop is not None else None
@@ -377,12 +435,12 @@ class Canvas(QWidget):
             return self._draw()
         if self.marking:
             if self._drag is not None:
-                self.mark = QRectF(self._drag, self._fraction(e.position())).normalized()
+                self.mark = QRectF(self._drag, self._fraction(self._here(e.position()))).normalized()
                 self._draw()
             return
         if self._drag is None:
             grip = self._grip(e.position()) if self.crop is not None and self.image is not None else None
-            shape = S.CrossCursor if self.pointing and self.image is not None and self.target().contains(e.position()) else S.ArrowCursor
+            shape = S.CrossCursor if self.pointing and self.image is not None and self.target().contains(self._here(e.position())) else S.ArrowCursor
             if grip is not None:
                 shape = (S.SizeAllCursor if grip == (0, 0) else S.SizeVerCursor if not grip[0] else
                          S.SizeHorCursor if not grip[1] else
@@ -425,9 +483,9 @@ class Canvas(QWidget):
                 self.zoom_to(area) if max(area.width(), area.height()) >= AREA_LEAST else self.zoom(0)
             return
         held, self._drag = self._drag, None
-        if self.pointing and isinstance(held, tuple) and self.crop is None and self.target().contains(e.position()) and (
+        if self.pointing and isinstance(held, tuple) and self.crop is None and self.target().contains(self._here(e.position())) and (
                 (e.position() - held[0]).manhattanLength() < QApplication.startDragDistance()):
-            self.pointed.emit(self._fraction(e.position()))
+            self.pointed.emit(self._fraction(self._here(e.position())))
         if self.marking and self.mark is not None:
             if min(self.mark.width(), self.mark.height()) >= FACE_LEAST:
                 self.marked.emit(self.mark)
@@ -442,14 +500,14 @@ class Canvas(QWidget):
         if (old - home) * (new - home) < 0:     # do not pass the usual size without stopping there
             new = home
         self.zoomed_to = None if new == home else new
-        away = (at or self.free().center()) - self.free().center()
+        away = (self._here(at) if at else self.free().center()) - self.free().center()
         self.offset = QPointF() if new <= 1 or new == home else away - (away - self.offset) * (self.scale / old)
         self._draw()
         self.zoomed.emit()
 
     def zoom_to(self, area: QRectF) -> None:
         """Fill the window with a part of the picture, given on the screen."""
-        area = area.intersected(self.target()) if self.image is not None else QRectF()
+        area = area.translated(self._here(area.topLeft()) - area.topLeft()).intersected(self.target()) if self.image is not None else QRectF()
         if area.width() < 1 or area.height() < 1:
             return self._draw()
         old = self.scale
@@ -570,6 +628,7 @@ class Viewer(QWidget):
     trash_wanted = Signal(object)
     labels_wanted = Signal(object)
     slideshow_wanted = Signal()
+    shapes_changed = Signal(list)               # own shapes for cropping, to be remembered
     file_wanted = Signal(object)                # to see it in Explorer
     changed = Signal(object)                    # Asset whose picture was edited
     stored = Signal()                           # something was saved from here
@@ -594,6 +653,7 @@ class Viewer(QWidget):
         self._redo: list[tuple[Edits, Tone]] = []
         self._last_slider = ""
         self._raw: QImage | None = None         # the picture without edits
+        self._before: tuple | None = None       # what the canvas has beside the picture, and what it was made from
         self._plain: QImage | None = None       # as the server shows it
         self._raw_waiting: list = []            # what to do once _raw arrives
         self._base: QImage | None = None        # what is on screen, before light and colour
@@ -691,6 +751,13 @@ class Viewer(QWidget):
                   slider("brightness", tr("Lysstyrke")), slider("contrast", tr("Kontrast")),
                   slider("gamma", tr("Gamma"), tip=tr("Lysner eller mørkner mellomtonene. Svart og hvitt står stille")),
                   slider("warmth", tr("Fargetemperatur"), tip=tr("Kaldere til venstre, varmere til høyre"))]
+        b_grey = button("dropper", tr("Nøy&tral farge"), lambda: self._mend("" if self.mending == "grey" else "grey"),
+                                               tr("Tar bort fargestikk: klikk på noe som skal være grått eller hvitt"))
+        b_grey.setCheckable(True)
+        self.grey_hint = QLabel(wordWrap=True)
+        self.grey_hint.setProperty("muted", True)
+        self.grey_hint.setContentsMargins(12, 0, 12, 4)
+        self.grey_hint.hide()
         effects = QGridLayout()
         effects.setContentsMargins(2, 0, 0, 0)
         effects.setSpacing(4)
@@ -725,6 +792,7 @@ class Viewer(QWidget):
             ("spot", "patch", tr("Fjern flekker og riper: klikk på dem")), ("eye", "eye", tr("Røde øyne: klikk på hvert øye")))}
         for b in self.menders.values():
             b.setCheckable(True)
+        self.menders["grey"] = b_grey
         self.mending = ""                       # which of them is in use
         self.mend_box = QWidget()
         mb = QVBoxLayout(self.mend_box)
@@ -742,7 +810,7 @@ class Viewer(QWidget):
         mb.addLayout(inside)
         self.crop_bar = QWidget()
         self.shape = Choice()
-        self.shape.addItems([label for label, _v in SHAPES])
+        self._fill_shapes()
         self.shape.setAccessibleName(tr("Format"))
         self.shape.activated.connect(self._shape_chosen)
         crop_lay = QVBoxLayout(self.crop_bar)
@@ -813,11 +881,11 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), *self.menders.values()))
-        crop_row, straight_row, mend_row = self.only_pictures
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(left(b_grey), self.grey_hint)
+        crop_row, straight_row, mend_row, grey_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
                           pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, straight_row, 8, *map(left, self.autos.values()), 8, fill),
-                     page(4, *(x for light in lights for x in (light, 4))), page(4, effects)]
+                     page(4, *(x for light in lights for x in (light, 4)), 4, grey_row), page(4, effects)]
         self.tab_buttons = []
         tab_row = QHBoxLayout()
         tab_row.setSpacing(2)
@@ -887,6 +955,8 @@ class Viewer(QWidget):
         self.b_trash = button("trash", tr("&Papirkurv"), lambda: self.trash_wanted.emit(self.asset),
                               tr("Flytt til papirkurven i Immich (Delete)"))
         self.b_before = button("compare", "", lambda: None, tr("Hold inne for å se bildet før endringene"))
+        self.b_split = button("split", "", self._split, tr("Før og etter ved siden av hverandre"))
+        self.b_split.setCheckable(True)
         self.b_before.pressed.connect(lambda: self._compare(True))
         self.b_before.released.connect(lambda: self._compare(False))
         self.b_slides = button("slides", "", self.slideshow_wanted.emit, tr("Lysbilder (Ctrl+4)"))
@@ -912,7 +982,7 @@ class Viewer(QWidget):
         self.b_out, self.b_in = (button("zoom_out", "", lambda: self._zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
                                  button("zoom_in", "", lambda: self._zoom(BUTTON_ZOOM), tr("Zoom inn")))
         for w in (self.b_out, self.b_in,
-                  self.b_slides, self.b_full, self.b_before, self.b_star, self.b_trash, self.b_about):
+                  self.b_slides, self.b_full, self.b_before, self.b_split, self.b_star, self.b_trash, self.b_about):
             bar.addWidget(w)
         self.b_edit = button("edit", tr("&Rediger"), self.toggle_editing, tr("Vis redigeringsverktøyene (E)"), "primary")
         self.room = QWidget()                           # where nothing lies over the picture
@@ -994,6 +1064,27 @@ class Viewer(QWidget):
 
     def _zoom(self, factor: float) -> None:
         (self.video if self.live else self.canvas).zoom(factor)
+
+    def _split(self) -> None:
+        self._show_before()
+        self._want_detail()
+
+    def _show_before(self) -> None:
+        """The picture as it was, beside it as it is, when that is wanted."""
+        picture = bool(self.asset and self.asset.is_image)
+        self.b_split.setVisible(self.editing and picture)
+        on = self.b_split.isChecked() and self.editing and picture and self.canvas.crop is None and self._plain is not None
+        self.b_split.setEnabled(self.canvas.crop is None)
+        if not on:
+            self._before = None
+            if self.canvas.before is not None:
+                self.canvas.set_before(None)
+            return
+        key = self._plain.cacheKey(), prefs.gamma
+        if self._before is None or self._before[0] != key:
+            self._before = key, prefs.shown(self._plain)
+        if self.canvas.before is not self._before[1]:
+            self.canvas.set_before(self._before[1])
 
     def _compare(self, on: bool) -> None:
         if self.live:
@@ -1109,6 +1200,7 @@ class Viewer(QWidget):
             self._gave_way = False
         self._make_room()
         self.b_before.setVisible(on)
+        self._show_before()
         self.b_edit.setText(tr("Fer&dig") if on else tr("&Rediger"))
         self.b_edit.setProperty("kind", "plain" if on else "primary")    # "Lagre" is the one that matters then
         self.b_edit.style().polish(self.b_edit)
@@ -1304,6 +1396,7 @@ class Viewer(QWidget):
         self.faces.show_faces([], False)
         self.canvas.message = tr("Laster …")
         self._detail_due.stop()
+        self._show_before()
         self.canvas.set_image(None, prefs.keep_zoom)
         self.canvas.whole = None
         self._fill_film()
@@ -1579,13 +1672,14 @@ class Viewer(QWidget):
         self._base = image
         tone = replace(self.tone, look="") if self.mending else self.tone      # a frame would move what is to be clicked on
         shown = render.toned(image, tone, straighten=self.canvas.crop is None)     # crop frames the level picture
+        self._show_before()
         self.canvas.set_image(prefs.shown(shown), keep_zoom)
         self._want_detail()
         self.histogram.show_pixels(render.small_pixels(shown))
         self._tiles_due.start()
 
     def _open_tab(self, n: int) -> None:
-        if n and self.mending:
+        if self.mending and n != (1 if self.mending == "grey" else 0):
             self._mend("")
         for i, (b, w) in enumerate(zip(self.tab_buttons, self.tabs)):
             b.setChecked(i == n)
@@ -1609,9 +1703,33 @@ class Viewer(QWidget):
             tile.preview = QPixmap.fromImage(prefs.shown(with_effect(small, kind, 100)))
             tile.update()
 
+    def _fill_shapes(self) -> None:
+        self.shape.clear()
+        self.shape.addItems([label for label, _v in SHAPES] + [decimal(f"{w:g} × {h:g}") for w, h in prefs.shapes] + [tr("Eget format …")])
+        self._shape_was = 0                     # to go back to when nothing is chosen
+
     def _shape_chosen(self, index: int) -> None:
+        image, own = self.canvas.image, index - len(SHAPES)
+        if own >= len(prefs.shapes):            # the last one: another
+            dialog = ShapeDialog(self)
+            chosen = dialog.exec() and dialog.shape
+            dialog.deleteLater()
+            if self.canvas.crop is None:        # the picture went away meanwhile
+                return
+            if not chosen:
+                self.shape.setCurrentIndex(self._shape_was)
+                return self.setFocus()
+            prefs.shapes = [chosen, *(s for s in prefs.shapes if s != chosen)][:SHAPES_KEPT]
+            self._fill_shapes()
+            self.shape.setCurrentIndex(index := len(SHAPES))
+            self.shapes_changed.emit(prefs.shapes)
+            own = 0
+        self._shape_was = index
+        if own >= 0:                            # exactly as it was given, also for a picture that lies
+            wide, high = prefs.shapes[own]
+            self.canvas.set_shape(wide / high)
+            return self.setFocus()
         shape = SHAPES[index][1]
-        image = self.canvas.image
         if shape == 0.0:
             shape = image.width() / image.height()
         elif shape and image.width() < image.height():
@@ -1678,10 +1796,28 @@ class Viewer(QWidget):
     def _show_brush(self) -> None:
         for kind, b in self.menders.items():
             b.setChecked(kind == self.mending)
-        self.mend_box.setVisible(bool(self.mending))
+        self.mend_box.setVisible(self.mending in ("spot", "eye"))
+        self.grey_hint.setText(tr("Klikk på noe i bildet som skal være grått eller hvitt. Esc avslutter."))
+        self.grey_hint.setVisible(self.mending == "grey")
         self.canvas.pointing = bool(self.mending) or self.tone.look in SPOTTED
-        self.canvas.brush = self.mend_size.value() / 1000 if self.mending else 0.0
+        self.canvas.brush = self.mend_size.value() / 1000 if self.mending in ("spot", "eye") else 0.0
         self.canvas.update()
+
+    def _make_grey(self, at: QPointF) -> None:
+        if self._base is None or self.storing:
+            return
+        seen = render.toned(self._base, Tone(straighten=self.tone.straighten))
+        w, h = seen.width(), seen.height()
+        far = max(1, round(GREY_REACH * max(w, h)))
+        spot = QRect(round(at.x() * w) - far, round(at.y() * h) - far, 2 * far + 1, 2 * far + 1).intersected(seen.rect())
+        if spot.isEmpty():
+            return
+        rgbx = render.small_pixels(seen.copy(spot))
+        colour = [sum(rgbx[c::4]) / len(rgbx[c::4]) for c in range(3)]
+        if max(colour) < GREY_DARK:
+            return self.grey_hint.setText(tr("Der er det for mørkt til å se fargen. Prøv et lysere sted."))
+        self._mend("")
+        self._change_tone(self.tone.with_grey(*colour))
 
     def _put_right(self, at: QPointF) -> None:
         kind, image = self.mending, self.canvas.image
@@ -1702,6 +1838,8 @@ class Viewer(QWidget):
         self._with_raw(draw)
 
     def _pointed(self, at: QPointF) -> None:
+        if self.mending == "grey":
+            return self._make_grey(at)
         if self.mending:
             return self._put_right(at)
         if self.editing and self.tone.look in SPOTTED and not self.storing:
@@ -2031,8 +2169,10 @@ class Viewer(QWidget):
                 return
             left, top, right, bottom = self.edits.shown_crop()
             self.canvas.crop = QRectF(left, top, right - left, bottom - top)
+            self._fill_shapes()
             self.shape.setCurrentIndex(0)
             self.canvas.shape = None
+            self._show_before()
             self._present(self._render(cropped=False))
             self._refresh()
         self._with_raw(begin)
@@ -2068,6 +2208,7 @@ class Viewer(QWidget):
                 if self._raw is not None:       # faces and "before" belong to the picture as it is now
                     self._plain = render.edited(self._raw, edits)
                     self.faces.set_picture(self._plain)
+                    self._show_before()
                 self._refresh()
                 self._fetch_faces()
             self.stored.emit()

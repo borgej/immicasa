@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.language import number, tr
+
 
 def tidy(name: str) -> str:
     return " ".join(name.split())
@@ -23,3 +25,10 @@ def in_order(people: list[dict], by: str, counts: dict[str, int]) -> list[dict]:
     if by == "name":
         return sorted(people, key=lambda p: (not p["name"], key(p["name"])))
     return sorted(people, key=lambda p: (not p["name"], -counts.get(p["id"], 0)))
+
+
+def together(names: list[str]) -> str:
+    """What the pictures with all of these are called."""
+    if len(names) > 3:
+        return tr("{some} og {n} til", some=", ".join(names[:2]), n=number(len(names) - 2))
+    return tr("{some} og {last}", some=", ".join(names[:-1]), last=names[-1]) if names[1:] else names[0]
