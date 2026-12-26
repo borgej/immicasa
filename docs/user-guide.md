@@ -7,8 +7,8 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
-- **People:** a page of its own with faces, sorted by most pictures or by name. Albums and years are in the side list.
-- **On this day:** all pictures taken on today's date, year by year. Right-click a picture and choose **Same day every year** to see the day it was taken.
+- **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there. Albums and years are in the side list too.
+- **On this day:** your memories: all pictures taken on today's date, year by year, with how many years ago it was. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **Labels:** a tree you can expand. “Holiday/Italy” is below “Holiday”, and “Holiday” also shows the pictures below it.
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
   At the bottom you see the name, time and size of one selected picture, or the number and total size of several.

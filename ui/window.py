@@ -1477,7 +1477,9 @@ class Window(QMainWindow):
         if folders:
             self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         if not self.local:
-            add(root, tr("Personer"), ("people",), len(named), "people", "pink")
+            node = add(root, tr("Personer"), ("people",), len(named), "people", "pink")
+            for p in sorted(named, key=lambda p: p["name"].casefold()):
+                add(node, p["name"], ("person", p["id"]))
         if self.albums:
             node = add(root, tr("Album"), glyph="album", color="yellow")
             for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
@@ -1525,12 +1527,16 @@ class Window(QMainWindow):
         self.search.clear()                     # the words are not about this
         if kind == "people":
             self._show_people()
+        elif kind == "person":
+            known, name = self.viewer, item.text(0)
+            now = lambda: next((p["name"] for p in known.people if p["id"] == spec[1]), name)       # it may be changed later
+            self._fetch_view(lambda: timeline_view(c, now(), personId=spec[1], **self._as_shown), name)
         elif kind == "duplicates":
             self._show_duplicates()
         elif kind == "jump":
             self._open_all(spec[1])
         elif kind == "today":                   # the date is looked up each time: the window may be open past midnight
-            self._fetch_view(lambda: yearly_view(c, date.today().isoformat(), **self._as_shown), tr("Denne dagen"), NONE_TODAY)
+            self._fetch_view(lambda: yearly_view(c, date.today().isoformat(), ago=True, **self._as_shown), tr("Denne dagen"), NONE_TODAY)
         elif kind == "timeline" and not spec[2]:
             self._open_all()
         elif kind == "timeline":

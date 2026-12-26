@@ -754,6 +754,9 @@ WORDS: dict[str, str] = {
     "Filen er skrivebeskyttet. Lagre som kopi i stedet.": "The file is read-only. Save as a copy instead.",
     "Bildet lagres. Du kan redigere videre når det er ferdig.": "The picture is being saved. You can go on editing when it is done.",
     "Denne dagen": "On this day",
+    "I dag, {when}": "Today, {when}",
+    "1 år siden, {when}": "1 year ago, {when}",
+    "{n} år siden, {when}": "{n} years ago, {when}",
     "Samme dag hvert år": "Same day every year",
     "Samme &dag hvert år": "Same &day every year",
     "Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde for å se en annen dag.":

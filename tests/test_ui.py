@@ -597,6 +597,25 @@ def face(ident="f1", who=None):
             "boundingBoxX1": 40, "boundingBoxY1": 30, "boundingBoxX2": 120, "boundingBoxY2": 120}
 
 
+def test_people_in_the_side_list(win):
+    win.fake.people = [person("a", "Åse"), person("b", "bo"), person("c", "Carl"), person("d", "")]
+    win.reload()
+    top = lambda: next(i for _p, i in win.tree._all(win.tree.invisibleRootItem()) if i.data(0, window_module.ROLE) == ("people",))
+    win.until(lambda: win.people.list.count() == 3)
+    names = lambda: [top().child(n).text(0) for n in range(top().childCount())]
+    assert names() == ["bo", "Carl", "Åse"] and not top().isExpanded()
+    top().setExpanded(True)
+    win.tree.setCurrentItem(top().child(1))
+    win.until(lambda: not win._on_way)
+    assert win.view_title.text() == "Carl" and win.middle.currentWidget() is win.library
+    assert any("c" == f.get("personId") for f in win.fake.filters)
+    win.fake.people[2]["name"] = "Anne"         # a new name: still chosen, and in its new place
+    win.reload()
+    win.until(lambda: names() == ["Anne", "bo", "Åse"])
+    assert win.tree.currentItem() is top().child(0) and top().isExpanded()
+    win.until(lambda: win.view_title.text() == "Anne")
+
+
 def test_people_are_sorted_by_pictures_and_by_name(win):
     win.fake.people = [person("a", "Åse"), person("b", "Bo"), person("c", "Carl")]
     win.fake.counts = {"a": 2, "b": 5, "c": 9}
@@ -775,6 +794,9 @@ def test_the_same_day_every_year_by_the_clock_where_it_was_taken():
     c = Client()
     found = window_module.yearly_view(c, "2026-12-26")
     assert [(s.title, [a.id for a in s.assets]) for s in found.sections] == [("26. desember 2026", ["2026b"]), ("26. desember 2020", ["2020a"])]
+    assert not any(s.count for s in window_module.yearly_view(c, "2026-12-26", colour="red").sections)      # they have no colours
+    c.asked.clear()
+    assert [s.title for s in window_module.yearly_view(c, "2026-12-26", ago=True).sections] == ["I dag, 26. desember 2026", "6 år siden, 26. desember 2020"]
     assert sorted(c.asked) == ["2018-12-01", "2020-12-01", "2026-12-01"]       # only the months it can be in
     assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", by="oldest").sections] == ["2020", "2026"]
     assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", kind="video").sections] == ["2026"]

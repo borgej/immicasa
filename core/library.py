@@ -248,22 +248,30 @@ def _from_day(bucket: dict, day: str, kind: str) -> list[Asset]:
             and (not kind or a.is_image == (kind == "image"))]
 
 
+def _ago(day: str, today: str) -> str:
+    """The heading of a day some years ago, as the memories in Immich."""
+    years, when = int(today[:4]) - int(day[:4]), day_title(day)
+    return (many(years, "1 år siden, {when}", "{n} år siden, {when}", when=when) if years > 0 else
+            tr("I dag, {when}", when=when) if not years else when)
+
+
 @_by_colour
-def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> View:
-    """Every picture from the same day of the year as `day`, with a heading for each year."""
+def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = False, **filters) -> View:
+    """Every picture from the same day of the year as `day`, with a heading for each year. ago: `day` is today, so say how long ago."""
+    heading = (lambda that: _ago(that, day)) if ago else day_title
     title = f"{int(day[8:10])}{'' if language.english else '.'} {MONTHS[int(day[5:7]) - 1]}"
     if client.is_local:
         found = filter_view(client, title, by, kind, yearly=day[5:10], **filters)
         for s in found.sections:
             if s.bucket:
-                s.title = day_title(s.bucket[:8] + day[8:10])
+                s.title = heading(s.bucket[:8] + day[8:10])
         return found
     months = [b["timeBucket"] for b in client.buckets(visibility="timeline", withStacked=True) if b["timeBucket"][5:7] == day[5:7]]
 
     def of(month: str) -> Section:
         that = month[:8] + day[8:10]
         assets = _from_day(client.bucket(month, visibility="timeline", withStacked=True), that, kind)
-        return Section(day_title(that), len(assets), that, assets[::-1] if by == OLDEST else assets)
+        return Section(heading(that), len(assets), that, assets[::-1] if by == OLDEST else assets)
     with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
         sections = [s for s in pool.map(of, sorted(months, reverse=by != OLDEST)) if s.count]
     return View(title, sections)

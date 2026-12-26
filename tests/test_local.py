@@ -1230,6 +1230,7 @@ def test_the_same_day_every_year(pc):
     found = yearly_view(pc, "2026-12-26")
     assert found.title == "26. desember" and [s.title for s in found.sections] == ["26. desember 2024", "26. desember 2019"]
     assert names(found) == [ids["a"], ids["b"], ids["c"]] and names(yearly_view(pc, "2026-12-26", by="oldest")) == [ids["c"], ids["b"], ids["a"]]
+    assert [s.title for s in yearly_view(pc, "2025-12-26", ago=True).sections] == ["1 år siden, 26. desember 2024", "6 år siden, 26. desember 2019"]
     assert not yearly_view(pc, "2026-01-01").sections and not yearly_view(pc, "2026-12-26", kind="video").sections
 
 

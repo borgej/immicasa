@@ -148,7 +148,7 @@ class Sidebar(QTreeWidget):
         item = self.itemAt(e.position().toPoint())
         self.pressed_current = item is not None and item is self.currentItem()
         if item and item.data(0, SPEC) and item.childCount() and e.position().x() > self.viewport().width() - 40:
-            item.setExpanded(not item.isExpanded())     # the arrow of a year
+            item.setExpanded(not item.isExpanded())     # the arrow of a year, or of the people
             return
         super().mousePressEvent(e)
 
