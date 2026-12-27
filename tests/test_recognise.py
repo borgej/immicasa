@@ -58,6 +58,7 @@ def test_a_question_that_fails_and_a_process_that_dies(engine):
     assert engine.ask("ready")                      # a new one
 
 
+@numpy
 def test_one_that_dies_while_it_starts_is_started_once_more(engine, monkeypatch):
     real, starts = engine._start, []
 

@@ -196,5 +196,6 @@ def test_the_window(win, monkeypatch):  # noqa: F811
         return 1
     monkeypatch.setattr(ExifDialog, "exec", use)
     v.b_exif.click()
-    win.until(lambda: said(path.read_bytes()).get("Artist") == "Åse" and not v.storing and v.info and v.b_exif.isEnabled())
+    win.until(lambda: not v._copies and v.info and v.b_exif.isEnabled())       # not read before: it is just then the file is replaced
+    assert said(path.read_bytes())["Artist"] == "Åse"
     assert "DateTimeOriginal" in told[0][0] and told[0][1:] == ("", False) and told[1] == (False, True, "&Lagre 1 endring")
