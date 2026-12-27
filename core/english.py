@@ -1448,5 +1448,8 @@ WORDS: dict[str, str] = {
     "Hentet {done} av {n} filer.": "Fetched {done} of {n} files.",
     "1 fil finnes ikke lenger og ble ikke med.": "1 file is not there any more and was left out.",
     "{n} filer finnes ikke lenger og ble ikke med.": "{n} files are not there any more and were left out.",
+    "Forslag": "Suggestions",
+    "Søkt etter før": "Searched for before",
+    "Fjern fra søkene dine": "Remove from your searches",
     "Datoen er som før.": "The date is as it was.",
 }

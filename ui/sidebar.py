@@ -54,6 +54,10 @@ class Sidebar(QTreeWidget):
             yield here, item
             yield from self._all(item, here)
 
+    def everything(self):
+        """(names from the top, item) for all there is."""
+        return self._all(self.invisibleRootItem())
+
     def open_paths(self) -> set[tuple]:
         """What is unfolded, by name, so that it can be again after the list is made anew."""
         return {path for path, item in self._all(self.invisibleRootItem()) if item.isExpanded()}

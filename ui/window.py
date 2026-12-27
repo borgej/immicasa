@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -64,6 +64,7 @@ from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY,
 from ui.seeing import ContentDialog, Seeing, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
 from ui.storage import Storage
+from ui.suggest import Known, Suggestions, legal, without
 from core.locked import Locked
 from ui.locked import Door, LockedWindow
 from ui.updates import READY, UpdateDialog, Updates
@@ -693,6 +694,12 @@ class Window(QMainWindow):
         self.pages.currentChanged.connect(lambda _n: (self._place_uploads(), self._name_window("")))
         self.setAcceptDrops(True)
         self.search.setAcceptDrops(False)       # a file dropped on it is a picture, not words
+        self.suggestions = Suggestions(self.search, self._searches, self._names_here, self._said_where)
+        self.suggestions.again.connect(self._search_again)
+        self.suggestions.opened.connect(self._open_named)
+        self.suggestions.dropped.connect(self._forget_search)
+        self.suggestions.passed.connect(self.box.setFocus)
+        self.search.installEventFilter(self)
         self.viewer.caption.setAcceptDrops(False)       # and what is inside it, see there
         self._drop = QLabel("", self, objectName="drop", alignment=Qt.AlignmentFlag.AlignCenter, wordWrap=True)
         self._drop.setTextFormat(Qt.TextFormat.PlainText)
@@ -1580,7 +1587,7 @@ class Window(QMainWindow):
         self.box.refresh_thumbs()
 
     def _shortcuts(self) -> None:
-        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
+        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
                            ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings)):
@@ -2305,6 +2312,7 @@ class Window(QMainWindow):
         self.b_back.hide()
         self.finder.stop()
         self.search_strip.hide()
+        self.suggestions.hide()                 # they are about the one before
         self.client = None
         self.box.clear_selection()
         self.held.clear()
@@ -2327,6 +2335,7 @@ class Window(QMainWindow):
 
     def _use(self, client) -> None:
         """Show this library."""
+        self.suggestions.hide()                 # they are about the one before
         self.client, self._online = client, not client.is_local
         client.hidden = self._hidden(client.is_local)       # it may have been turned on or off while this one was connecting
         self.map.set_client(client)
@@ -2689,6 +2698,7 @@ class Window(QMainWindow):
         text, c, wanted = self.search.text().strip(), self.client, self.wanted
         if not c or not text and not wanted:
             return
+        self._keep_search(text)
         written, described = (not self.local and self.mode.currentIndex() == n for n in (WRITTEN, DESCRIBED))
         if text.casefold() in COLOUR_WORDS and not written and not described and not (self.local and self.where.currentData()):
             return self._open_colours()
@@ -2711,6 +2721,86 @@ class Window(QMainWindow):
             self._remember()
         self._select_source(None)
         self._fetch_view(make, text or tr("Søk i Immich"), NO_HITS)
+
+    # ---- what was searched for lately, and what in the library has such a name
+    def _to_search(self) -> None:
+        if not self.search.isVisible():         # a picture is open
+            return
+        self.search.setFocus()
+        self.search.selectAll()
+        self.suggestions.offer(every=True)      # the words that are there go when the user types
+
+    def _searches(self) -> list[list]:
+        return legal(self.conf[self._searches_key])[:SEARCHES_KEPT] if self.client else []
+
+    def _said_where(self, where) -> str:
+        """Nothing for the ordinary place."""
+        box = self.where if self.local else self.mode
+        at = box.findData(where) if self.local else where if isinstance(where, int) else 0
+        return box.itemText(at) if at > 0 else ""
+
+    @property
+    def _searches_key(self) -> str:
+        return "searches" if self.local else "searches_immich"
+
+    def _store_searches(self, make) -> None:
+        """Another window may have searched for something since this one started."""
+        key = self._searches_key
+        self.conf[key] = make(legal(settings.stored_list(key)))[:SEARCHES_KEPT]
+        settings.save(self.conf)
+
+    def _keep_search(self, words: str) -> None:
+        where = self.where.currentData() if self.local else self.mode.currentIndex()
+        if words and self._searches()[:1] != [[words, where]]:
+            self._store_searches(lambda stored: [[words, where], *without(stored, words, where)])
+
+    def _hits_used(self) -> None:
+        """The hits on the PC come while the user types, and nobody has to press Enter. When the keyboard has gone on to
+        something else, that was the search, if anything was found."""
+        words, view = self.search.text().strip(), self.box.view_data
+        if words and self.local and self._on_hits() and not self._on_way and self._make.words == words and view and view.total:
+            self._keep_search(words)
+
+    def _forget_search(self, words: str, where) -> None:
+        self._store_searches(lambda stored: without(stored, words, where))
+
+    def _search_again(self, words: str, where) -> None:
+        self._pause.stop()
+        if self.local:
+            self.where.setCurrentIndex(max(0, self.where.findData(where)))
+        else:                                   # this server may not read what is in the pictures
+            self.mode.setCurrentIndex(where if isinstance(where, int) and 0 <= where < self.mode.count() else 0)
+        self.search.setPlaceholderText(self._hint())
+        self.search.setText(words)
+        self._search()
+
+    def _names_here(self) -> list[Known]:
+        """Persons, albums, labels, folders, places, cameras and years, as they are in the list of sources."""
+        if not self.client:
+            return []
+        only = {FOLDER: "folder", LABEL: "tagId", PERSON: "person", NAME_ONLY: "", CAPTION: ""}.get(self.where.currentData()) if self.local else None
+        out = []
+        for path, item in self.tree.everything():
+            spec = item.data(0, ROLE)
+            if not spec or len(path) < 2:       # the headings, and what is always there
+                continue
+            kind = spec[0]
+            what = next((k for k in ("folder", "tagId") if k in spec[2]), "") if kind == "timeline" else kind
+            glyph = {"person": "people", "album": "album", "folder": "folder", "tagId": "tag", "jump": "year"}.get(what)
+            if kind == "filter":
+                glyph = "camera" if "make" in spec[2] else "globe"
+            if not glyph or kind == "jump" and len(path) > 2 or only is not None and what != only:
+                continue
+            out.append(Known(path[-1], path[-2], glyph, tuple(spec), item.data(0, COUNT) or 0))
+        return out
+
+    def _open_named(self, spec: tuple) -> None:
+        item = self._item_for(self.tree.invisibleRootItem(), spec)
+        if item is None:                        # gone since the list was made
+            return
+        self.search.clear()
+        self.box.setFocus()
+        self._open_item(item) if item is self.tree.currentItem() else self.tree.setCurrentItem(item)
 
     def _want(self, wanted: dict) -> None:
         self.wanted, n = wanted, count(wanted)
@@ -2787,7 +2877,8 @@ class Window(QMainWindow):
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
-        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=not content)
+        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=not content,
+                         shown=lambda _view: None if self.focusWidget() is self.search else self._hits_used())
         self._back = back
         self.b_back.show()
 
@@ -4005,6 +4096,8 @@ class Window(QMainWindow):
             self._place_tray()
         if w is self.bar and e.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
             self._fit_head()
+        if w is self.search and e.type() == QEvent.Type.FocusOut and e.reason() not in (Qt.FocusReason.PopupFocusReason, Qt.FocusReason.ActiveWindowFocusReason):
+            self._hits_used()
         return super().eventFilter(w, e)
 
     def _behind(self, area: QRect):

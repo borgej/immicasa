@@ -1,0 +1,186 @@
+"""Below the search field: what was searched for lately, and names in the library that begin the same way."""
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QFocusEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from core import settings
+from tests.test_local_search import some  # noqa: F401
+from tests.test_ui import app  # noqa: F401
+from tests.test_ui_local import win  # noqa: F401
+from ui.suggest import WHAT, Known, legal, ranked, without
+
+DOWN, UP, ENTER, ESC, DELETE = Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Delete
+
+
+def test_the_order_of_names():
+    names = [Known("Sommer på hytta", "", "", ("a",), 5), Known("Hytte", "", "", ("b",), 1), Known("Hytta", "", "", ("c",), 9), Known("Skihytte", "", "", ("d",), 99), Known("Fjell", "", "", ("e",))]
+    assert [k.name for k in ranked("HYTT", names, 9)] == ["Hytta", "Hytte", "Sommer på hytta", "Skihytte"]
+    assert [k.name for k in ranked(" sommer  på ", names, 9)] == ["Sommer på hytta"] and len(ranked("hytt", names, 2)) == 2 and not ranked(" ", names, 9)
+
+
+def test_a_damaged_list_does_no_harm():
+    assert legal([["a", ""], ["b"], 3, ["", ""], ["c", 1], ["d", None], [4, 1], ["e", True]]) == [["a", ""], ["c", 1]] and legal("x") == []
+    assert without([["Strand", ""], ["strand", "folder"]], "strand", "") == [["strand", "folder"]]
+
+
+def leave(w):
+    """As when the keyboard goes to the pictures. Windows only tells the window that is in front."""
+    w.box.setFocus()
+    QApplication.sendEvent(w.search, QFocusEvent(QFocusEvent.Type.FocusOut, Qt.FocusReason.OtherFocusReason))
+
+
+def shown(win):  # noqa: F811
+    box = win.suggestions
+    return [] if box.isHidden() else [box.item(i).text() for i in range(box.count())]
+
+
+def test_eight_are_remembered_and_each_can_be_removed(some):
+    w, box = some, some.suggestions
+    for n in range(10):
+        w.search.setText(f"bilde {n}")
+        QTest.keyClick(w.search, ENTER)
+    w.search.setText("BILDE 5")
+    QTest.keyClick(w.search, ENTER)                             # the same once more: first, and only once
+    w.search.clear()
+    QTest.mouseClick(w.search, Qt.MouseButton.LeftButton)
+    assert shown(w) == ["BILDE 5", *(f"bilde {n}" for n in (9, 8, 7, 6, 4, 3, 2))]
+    row = box.visualItemRect(box.item(1))
+    QTest.mouseClick(box.viewport(), Qt.MouseButton.LeftButton, pos=box.cross(row).center())
+    assert "bilde 9" not in shown(w) and len(shown(w)) == 7 and not w.search.text()
+    QTest.keyClick(w.search, DELETE)                            # the row that took its place
+    assert shown(w)[:2] == ["BILDE 5", "bilde 7"]
+    assert [s[0] for s in settings.load()["searches"]] == shown(w)
+    row = box.visualItemRect(box.item(1))
+    QTest.mouseClick(box.viewport(), Qt.MouseButton.LeftButton, pos=row.topLeft() + QPoint(60, 10))
+    assert w.search.text() == "bilde 7" and box.isHidden() and w._searches()[0] == ["bilde 7", ""]
+
+
+def test_a_search_comes_back_in_the_same_place(some):
+    w = some
+    w.where.setCurrentIndex(w.where.findData("folder"))
+    w.search.setText("strand")
+    QTest.keyClick(w.search, ENTER)
+    w.until(lambda: len(w.box.loaded_assets()) == 1)
+    w._drop_search()
+    w.where.setCurrentIndex(0)
+    w._to_search()
+    QTest.keyClick(w.search, DOWN)
+    QTest.keyClick(w.search, ENTER)
+    assert w.where.currentData() == "folder" and w.search.text() == "strand"
+    w.until(lambda: w._on_hits() and len(w.box.loaded_assets()) == 1)
+
+
+def test_names_are_suggested_and_opened(some):
+    w, box = some, some.suggestions
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "fje")
+    assert shown(w) == ["Fjell"] and box.item(0).data(WHAT).glyph == "folder" and box.currentRow() == -1
+    QTest.keyClick(w.search, DOWN)
+    assert box.currentRow() == 0 and w.focusWidget() is w.search
+    QTest.keyClick(w.search, UP)
+    assert box.currentRow() == -1
+    QTest.keyClick(w.search, DOWN)
+    QTest.keyClick(w.search, ENTER)
+    w.until(lambda: len(w.box.loaded_assets()) == 2 and w.view_title.text() == "Fjell")
+    assert box.isHidden() and not w.search.text() and w._searches() == []       # it was opened, not searched for
+
+
+def test_only_the_kind_that_is_searched_in(some):
+    w = some
+    w.search.setFocus()
+    w.where.setCurrentIndex(w.where.findData("person"))
+    QTest.keyClicks(w.search, "fje")
+    assert shown(w) == []
+    w.where.setCurrentIndex(w.where.findData("folder"))
+    QTest.keyClicks(w.search, "l")
+    assert shown(w) == ["Fjell"]
+
+
+def test_enter_esc_and_down_past_the_last(some):
+    w, box = some, some.suggestions
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "fje")
+    QTest.keyClick(w.search, ESC)
+    assert box.isHidden() and w.search.text() == "fje"          # only the list. The next one empties the field
+    QTest.keyClicks(w.search, "l")
+    QTest.keyClick(w.search, ENTER)
+    assert box.isHidden() and w._searches() == [["fjel", ""]] and w.focusWidget() is not w.search
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "l")
+    QTest.keyClick(w.search, DOWN)
+    QTest.keyClick(w.search, DOWN)
+    while not box.isHidden():
+        QTest.keyClick(w.search, DOWN)
+    assert w.focusWidget() is w.box
+    w.until(lambda: w._searches()[0] == ["fjell", ""])          # when the hits have come
+
+
+def test_hits_that_were_used_without_enter_are_remembered(some):
+    w = some
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "strand")
+    w.until(lambda: w._on_hits() and len(w.box.loaded_assets()) == 2)
+    assert w._searches() == []
+    leave(w)
+    assert w._searches() == [["strand", ""]] and w.suggestions.isHidden()
+    w.search.setFocus()
+    w.search.selectAll()
+    QTest.keyClicks(w.search, "qqq")
+    w.until(lambda: w._on_hits() and not w.box.loaded_assets())
+    leave(w)
+    assert w._searches() == [["strand", ""]]                    # nothing was found
+
+
+def test_a_click_elsewhere_closes_it(some):
+    w = some
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "fje")
+    assert shown(w)
+    QTest.mouseClick(w.view_title, Qt.MouseButton.LeftButton)
+    assert not shown(w)
+
+
+def test_where_it_was_searched_is_said(some):
+    w = some
+    assert w._said_where("folder") == w.where.itemText(w.where.findData("folder")) and not w._said_where("") and not w._said_where("gone") and not w._said_where(2)
+
+
+def test_ctrl_f_shows_all_of_them_and_nothing_over_a_picture(some):
+    w = some
+    for words in ("ferie", "strand"):
+        w.search.setText(words)
+        QTest.keyClick(w.search, ENTER)
+    w._to_search()
+    assert shown(w) == ["strand", "ferie"] and w.search.selectedText() == "strand"
+    w.suggestions.hide()
+    w.until(lambda: not w._on_way and w.box.loaded_assets())
+    w.box.go_to((0, 0))
+    w._open_viewer()
+    w._to_search()
+    assert not shown(w)
+
+
+def test_not_without_the_keyboard_and_not_for_another_library(some):
+    w = some
+    w._keep_search("ferie")
+    w.box.setFocus()
+    w.search.textEdited.emit("")                                # its own button to empty it, while the pictures have the keyboard
+    assert not shown(w)
+    w._to_search()
+    assert shown(w)
+    w._use(w.client)
+    assert not shown(w)
+
+
+def test_a_search_that_found_nothing_is_not_remembered_before_it_has_come(some):
+    w = some
+    for words, kept in (("qqq", []), ("strand", [["strand", ""]])):
+        w.search.setFocus()
+        w.search.setText(words)
+        w._look_up()
+        leave(w)
+        assert w._on_way and w._searches() == []
+        w.until(lambda: not w._on_way)
+        assert w._searches() == kept

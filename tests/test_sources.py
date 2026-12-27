@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_ui import Fake, app, win  # noqa: F401 (a fixture)
 from test_ui_local import open_local  # noqa: F401
 from test_ui_local import win as local  # noqa: F401 (a fixture)
+from ui.suggest import WHAT
 from ui.window import COUNT
 
 TOWNS = [("Norge", "Tromsø")] * 3 + [("Norge", "Oslo")] + [("Spania", "Alta")] * 2 + [(None, "Havet"), ("Norge", None)]
@@ -175,3 +176,28 @@ def test_all_videos_on_this_pc(local):  # noqa: F811
     local._arrange()
     local.tree.setCurrentItem(item(local, "Alle videoer"))
     local.until(lambda: [a.id for a in local.box.loaded_assets()] == [gone])
+
+
+def test_suggestions_in_immich(win):  # noqa: F811
+    knowing(win)
+    win.mode.setCurrentIndex(3)
+    win.search.setText("kvittering")
+    win._search()
+    assert win._searches() == win.conf["searches_immich"] == [["kvittering", 3]] and not win.conf["searches"]
+    win.until(lambda: any(f.get("ocr") == "kvittering" for f in win.fake.filters) and not win._on_way)
+    box, asked = win.suggestions, len(win.fake.filters)
+    win.search.setFocus()
+    for words, name, group in (("trom", "Tromsø", "Norge"), ("spa", "Spania", "Steder")):
+        win.search.setText(words)
+        box.offer()
+        assert [(box.item(n).data(WHAT).name, box.item(n).data(WHAT).group) for n in range(box.count())] == [(name, group)]
+    assert len(win.fake.filters) == asked                       # the server is not asked while the user types
+    box.choose(box.item(0))
+    win.until(lambda: win.view_title.text() == "Spania" and any(f.get("country") == "Spania" for f in win.fake.filters))
+    win.mode.setCurrentIndex(0)
+    win._to_search()
+    box.choose(box.item(0))
+    assert win.mode.currentIndex() == 3 and win.search.text() == "kvittering"
+    win._use(win.client)                                        # one that does not read what is in the pictures
+    win._search_again("kvittering", 3)
+    assert win.mode.currentIndex() == 0
