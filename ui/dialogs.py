@@ -14,7 +14,7 @@ from core.library import pictures
 from core.people import key, tidy
 from ui.glass import Dialog, Message
 from ui.glide import Glide
-from ui.theme import CAPTION, Choice, font, icon, paint_icon, round_pixmap, theme
+from ui.theme import CAPTION, Choice, font, icon, paint_icon, round_pixmap, theme, signed
 
 PERSON = Qt.ItemDataRole.UserRole
 LIKE = PERSON + 1
@@ -33,7 +33,7 @@ def _beside_faces(glyph: str) -> QIcon:
     return QIcon(pm)
 
 
-def ask(parent, title: str, text: str, action: str, other: str = "") -> bool:
+def ask(parent, title: str, text: str, action: str, other: str = "", glyph: str = "check") -> bool:
     """A question whose buttons say what they do. The letter of the first one is never that of the other, which is «Avbryt»
     unless something else is given, with its letter marked."""
     box = Message(QMessageBox.Icon.NoIcon, title, f"<b>{title}</b>", parent=parent)
@@ -43,16 +43,18 @@ def ask(parent, title: str, text: str, action: str, other: str = "") -> bool:
     letter = next(i for i, x in enumerate(action) if x.isalpha() and x.casefold() != taken)
     yes = box.addButton(f"{action[:letter]}&{action[letter:]}", QMessageBox.ButtonRole.AcceptRole)
     yes.setProperty("kind", "primary")
-    yes.style().polish(yes)                     # it already has the look of an ordinary button
-    box.setDefaultButton(box.addButton(no, QMessageBox.ButtonRole.RejectRole))
+    signed(yes, glyph)
+    box.setDefaultButton(signed(box.addButton(no, QMessageBox.ButtonRole.RejectRole), "close"))
     box.exec()
     box.deleteLater()
     return box.clickedButton() is yes
 
 
-def buttons(dialog: Dialog, ok: str) -> tuple[QPushButton, QHBoxLayout]:
+def buttons(dialog: Dialog, ok: str, glyph: str = "save") -> tuple[QPushButton, QHBoxLayout]:
     yes, no, row = QPushButton(ok, autoDefault=False), QPushButton(tr("&Avbryt")), QHBoxLayout()    # Enter on "Avbryt" cancels
     yes.setProperty("kind", "primary")
+    signed(yes, glyph)
+    signed(no, "close")
     yes.setDefault(True)
     yes.clicked.connect(dialog.accept)
     no.clicked.connect(dialog.reject)
@@ -173,8 +175,9 @@ class PersonDialog(Dialog):
             self.list.item(i).setSizeHint(QSize(0, FACE + 12))
         self.ok = QPushButton(tr("&Velg"), default=True)
         self.ok.setProperty("kind", "primary")
+        signed(self.ok, "check")
         self.ok.clicked.connect(self._accept)
-        cancel = QPushButton(tr("&Avbryt"))
+        cancel = signed(QPushButton(tr("&Avbryt")), "close")
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -259,7 +262,9 @@ class PersonDialog(Dialog):
 
     def _choice_changed(self) -> None:
         self.ok.setEnabled(self._picked() is not None)
-        self.ok.setText(tr("&Lag ny person") if self.list.currentItem() is self.new else tr("&Velg"))
+        new = self.list.currentItem() is self.new
+        self.ok.setText(tr("&Lag ny person") if new else tr("&Velg"))
+        signed(self.ok, "add_person" if new else "check")
 
     def _picked(self) -> tuple[str | None, str] | None:
         item = self.list.currentItem()
@@ -297,7 +302,7 @@ class JoinDialog(Dialog):
                 item.setData(AWAY, pictures(counts[p["id"]]))
             item.setSizeHint(QSize(0, FACE + 12))
             self._items["person-" + p["id"]] = item
-        ok, row = buttons(self, tr("&Slå sammen"))
+        ok, row = buttons(self, tr("&Slå sammen"), "people")
         self.list.setCurrentRow(0)
         self.list.itemDoubleClicked.connect(lambda _i: self.accept())
         lay = QVBoxLayout(self)
@@ -370,14 +375,16 @@ class ShapeDialog(Dialog):
             col.addWidget(label)
             col.addWidget(box)
             row.addLayout(col, 1)
-        ok, cancel = QPushButton(tr("&Velg"), default=True), QPushButton(tr("&Avbryt"))
+        ok, cancel = QPushButton(tr("&Velg"), default=True), signed(QPushButton(tr("&Avbryt")), "close")
         ok.setProperty("kind", "primary")
+        signed(ok, "check")
         ok.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addStretch()
-        buttons.addWidget(ok)
         buttons.addWidget(cancel)
+        buttons.addWidget(ok)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)
@@ -409,15 +416,17 @@ class SetupDialog(Dialog):
         for w in (note, self.same):
             w.setProperty("muted", True)
             w.setFixedWidth(320)
-        self.ok, cancel = QPushButton(tr("&Lagre"), default=True), QPushButton(tr("&Avbryt"))
+        self.ok, cancel = QPushButton(tr("&Lagre"), default=True), signed(QPushButton(tr("&Avbryt")), "close")
         self.ok.setProperty("kind", "primary")
+        signed(self.ok, "save")
         self.ok.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         self.words.textChanged.connect(self._typed)
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addStretch()
-        buttons.addWidget(self.ok)
         buttons.addWidget(cancel)
+        buttons.addWidget(self.ok)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)
@@ -471,8 +480,9 @@ class LabelDialog(Dialog):
         self.hint.setProperty("muted", True)
         self.ok = QPushButton(tr("&Lagre"), autoDefault=False)
         self.ok.setProperty("kind", "primary")
+        signed(self.ok, "save")
         self.ok.clicked.connect(self._accept)
-        cancel = QPushButton(tr("&Avbryt"), autoDefault=False)
+        cancel = signed(QPushButton(tr("&Avbryt"), autoDefault=False), "close")
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)

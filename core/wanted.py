@@ -69,12 +69,6 @@ def patterns(said: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(p for p in (p.strip().casefold() for p in said.split(";")) if p.strip("*? ")))
 
 
-def like(word: str) -> str:
-    """For LIKE in SQLite, with \\ before what is to be taken as it is. Far quicker than asking Python about every file."""
-    sql = "".join({"*": "%", "?": "_"}.get(c) or ("\\" + c if c in "%_\\" else c) for c in word)
-    return sql if wild(word) else f"%{sql}%"
-
-
 @lru_cache(4096)
 def foldered(word: str, folder: str) -> bool:
     return fits(word, folder, *(folder.split("\\") if wild(word) else ()))

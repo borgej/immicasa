@@ -56,7 +56,7 @@ from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
 from ui import glass
 from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
-from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
+from ui.theme import (signed, MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, count, patterns, told
@@ -136,8 +136,9 @@ class ConnectDialog(Dialog):
         self.problem.hide()
         ok = QPushButton(tr("&Koble til"), default=True)
         ok.setProperty("kind", "primary")
+        signed(ok, "server")
         ok.clicked.connect(self._check)
-        cancel = QPushButton(tr("&Avbryt"))
+        cancel = signed(QPushButton(tr("&Avbryt")), "close")
         cancel.clicked.connect(self.reject)
         row = QHBoxLayout()
         row.setSpacing(8)
@@ -400,13 +401,12 @@ class Window(QMainWindow):
             act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
             act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
             looks.addAction(mark(act, glyph))
-        self.act_hide = QAction(tr("S&kjul bilder etter filnavn\tCtrl+Shift+H"), self, checkable=True)
-        self.act_hide.triggered.connect(lambda _c=False: self.hide_names())
+        self.act_hide = QAction(tr("S&kjul skjermbilder\tCtrl+Shift+H"), self, checkable=True)
+        self.act_hide.triggered.connect(lambda _c=False: self.hide_shots())
         menu.addAction(mark(self.act_hide, "hide"))
         mark(menu.addAction(tr("&Innstillinger …\tCtrl+,"), self.open_settings), "settings")
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
-        self.act_server = mark(menu.addAction(tr("&Bytt server …"), self.ask_connection), "server")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
@@ -510,8 +510,9 @@ class Window(QMainWindow):
         head.addWidget(self.view_title)
         head.addWidget(self.view_count)
         head.addStretch()
-        self.b_hidden = Button("hide", tip=tr("Noen bilder er skjult etter filnavnet. Klikk for å vise dem (Ctrl+Shift+H)"), slot=self.hide_names)
-        self.b_hidden.setAccessibleName(tr("Vis de skjulte bildene"))
+        self.b_hidden = Button("hide", tr("Skjul skjermbilder"), slot=self.hide_shots)
+        self.b_hidden.setAccessibleName(tr("Skjul skjermbilder"))
+        self.b_hidden.setCheckable(True)
         head.addWidget(self.b_hidden)
         head.addWidget(self.order)
         head.addWidget(self.kind)
@@ -1253,6 +1254,8 @@ class Window(QMainWindow):
         if yes := bool(dialog.exec()):
             self.seeing._catalog, self.seeing._thumbs = self.catalog, self.thumbs
             self.seeing.turn_on()
+            if not self.catalog:
+                self.toast(tr("Smart søk starter når du åpner lokale filer."))
         dialog.deleteLater()
         return yes
 
@@ -1263,7 +1266,7 @@ class Window(QMainWindow):
         elif not on and self.conf["content"]:
             self.seeing.turn_off(self.seeing.ready and ask(
                 self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
-                "Det som er sett i bildene, blir liggende.", size=file_size(parts.room(parts.CONTENT))), tr("Fjern"), tr("&Behold")))
+                "Det som er sett i bildene, blir liggende.", size=file_size(parts.room(parts.CONTENT))), tr("Fjern"), tr("&Behold"), "trash"))
             if self.where.currentData() == CONTENT:
                 if self._on_hits():
                     self._drop_search()
@@ -1362,7 +1365,7 @@ class Window(QMainWindow):
             same = find([p for p in (c.everyone() if self.local else self.people.people) if p["id"] != ident], new)
             other = same and same["id"]
         if other and (name or not self.local) and not ask(self, tr("Er de samme person?"), tr("Alle bildene av {name} blir bilder av {other}. Det kan ikke angres.",
-                                                                          name=name or tr("Uten navn"), other=new), tr("Slå sammen")):
+                                                                          name=name or tr("Uten navn"), other=new), tr("Slå sammen"), glyph="people"):
             return
         if c is not self.client:                # changed while the question was there
             return
@@ -1430,7 +1433,7 @@ class Window(QMainWindow):
         elif not on and self.conf["faces"]:
             self.recognition.turn_off(self.recognition.ready and ask(
                 self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
-                "Navnene, og hvem som er på bildene, blir liggende.", size=file_size(parts.room(self.recognition.wanted))), tr("Fjern"), tr("&Behold")))
+                "Navnene, og hvem som er på bildene, blir liggende.", size=file_size(parts.room(self.recognition.wanted))), tr("Fjern"), tr("&Behold"), "trash"))
 
     def _sort_people(self, by: str) -> None:
         self.conf["people_by"] = by
@@ -1438,9 +1441,13 @@ class Window(QMainWindow):
         self._order_people()
 
     def open_settings(self) -> None:
-        dialog, before, hidden = SettingsDialog(self, self.conf), self.conf["gamma"], self._hidden()
+        dialog, before, hidden = SettingsDialog(self, self.conf), self.conf["gamma"], self._hides()
         before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
+        dialog.follow(self.recognition, self.seeing)
+        self._try_server(dialog)
+        if self.catalog and self.conf["shots"]:
+            dialog.tell_shots(self.catalog.labelled(self._shots()[1]))
         if dialog.exec():
             self.conf.update(dialog.values())
             settings.save(self.conf)
@@ -1452,7 +1459,7 @@ class Window(QMainWindow):
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
-            self._hide_as_chosen(hidden)
+            self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
             self._use_content(dialog.content.isChecked())
             if self.conf["faces"] and dialog.other_model:
@@ -1467,7 +1474,25 @@ class Window(QMainWindow):
                 QTimer.singleShot(0, self, self.ask_connection if dialog.wish == "connect" else self.forget_server)
         else:
             self._show_gamma(before)
+        dialog.over = True
         dialog.deleteLater()
+
+    def _try_server(self, dialog: SettingsDialog) -> None:
+        """Say in the settings whether Immich can be used now: it has to answer, and to take the key."""
+        server = self.conf["server"]
+        if not server:
+            return
+
+        def work() -> None:
+            key = self._server[1] if self.immich and self._server[0] == server else credentials.load_key(server)
+            if not key:
+                raise ImmichError(tr("API-nøkkelen mangler på denne PC-en."))
+            ImmichClient(server, key, True).me()
+
+        def failed(exc) -> None:
+            if not dialog.over:
+                dialog.contact.tell(False, tr("Ikke koblet til {server}: {why}", server=server, why=explain(exc)))
+        self.tasks.run(work, lambda _r: dialog.over or dialog.contact.tell(True, tr("Koblet til {server}.", server=server)), failed, quiet=True)
 
     def _offer(self, on: bool) -> None:
         """Whether Windows is to know ImmiCasa as an app for pictures. Which one it uses, only the user can choose, and only there."""
@@ -1488,7 +1513,7 @@ class Window(QMainWindow):
         earlier = c.only_here() if on else []
         if earlier and not ask(self, tr("Ta med det du har skrevet før?"), many(
                 len(earlier), "1 bilde har bildetekst eller etiketter som bare er lagret i ImmiCasa.",
-                "{n} bilder har bildetekst eller etiketter som bare er lagret i ImmiCasa."), tr("Skriv i filene"), tr("&Bare nye")):
+                "{n} bilder har bildetekst eller etiketter som bare er lagret i ImmiCasa."), tr("Skriv i filene"), tr("&Bare nye"), "save"):
             earlier = []
         self.tasks.run(lambda: c.write_later(earlier if on else None), lambda _: self.write_words(), self._failed)
 
@@ -1549,7 +1574,7 @@ class Window(QMainWindow):
         self.box.refresh_thumbs()
 
     def _shortcuts(self) -> None:
-        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_names),
+        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
                            ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings)):
@@ -1760,7 +1785,7 @@ class Window(QMainWindow):
         server, showing = self.conf["server"], not self.local
         if showing and self.pages.currentWidget() is self.viewer:
             return self.toast(tr("Lukk bildet først."))
-        if not ask(self, tr("Fjerne serveren?"), tr("ImmiCasa glemmer adressen og nøkkelen. Bildene på serveren blir ikke berørt."), tr("Fjern")):
+        if not ask(self, tr("Fjerne serveren?"), tr("ImmiCasa glemmer adressen og nøkkelen. Bildene på serveren blir ikke berørt."), tr("Fjern"), glyph="trash"):
             return
         try:
             credentials.delete_key(server)
@@ -1803,11 +1828,11 @@ class Window(QMainWindow):
         there = self.has_immich
         local = self.local or self.client is None and self._opening and not self._connecting or not there
         self.switch.offer_immich(there)
-        self.act_server.setVisible(there)
         self.switch.show_source("local" if local and self.client or local and self._opening else "immich" if self.client or self._connecting else "")
         for w in (self.b_lock, self.b_import, self.mode):
             w.setVisible(not local)
         self.where.setVisible(local)
+        self._show_hidden()
         self.b_filters.setToolTip(tr("Søk etter dato, stjerne, type og med * og ?") if local else tr("Søk etter personer, sted, dato og mer"))
         if local:
             self.storage.hide()
@@ -1852,34 +1877,64 @@ class Window(QMainWindow):
         elif self.client:
             self._open_all()
 
-    def _hidden(self) -> tuple[str, ...]:
-        return patterns(self.conf["hide_names"]) if self.conf["hide"] else ()
+    def _shots(self) -> tuple[tuple[str, ...], str]:
+        """The names of screenshots, and the label they get. Nothing when they are to have none."""
+        return (patterns(self.conf["hide_names"]), self.conf["shots_label"] or tr("Skjermbilde")) if self.conf["shots"] else ((), "")
+
+    def _hidden(self, local: bool) -> tuple[str, ...]:
+        """What is out of sight among all the others: a label on the PC, and names in Immich."""
+        if not self.conf["hide"]:
+            return ()
+        if local:
+            return (self._shots()[1],) if self.conf["shots"] else ()
+        return patterns(self.conf["hide_names"]) if self.conf["hide_immich"] else ()
+
+    def _hides(self) -> tuple:
+        return self._hidden(True), self._hidden(False)
 
     def _show_hidden(self) -> None:
-        on = bool(self._hidden())
+        on = bool(self._hidden(self.local))
+        self.act_hide.setVisible(self.local or self.conf["hide_immich"])
         self.act_hide.setChecked(on)
-        self.b_hidden.setVisible(on)
+        self.b_hidden.setVisible(self.conf["shots"] if self.local else self.conf["hide_immich"])
+        self.b_hidden.setChecked(on)
+        self.b_hidden.setToolTip(tr("Skjermbildene er skjult. Klikk for å vise dem (Ctrl+Shift+H)") if on else tr("Skjul skjermbildene (Ctrl+Shift+H)"))
 
-    def hide_names(self) -> None:
-        """Those with the names in the settings, such as screenshots: out of sight, or back again."""
-        if not self.conf["hide"] and not patterns(self.conf["hide_names"]):
-            self.act_hide.setChecked(False)
-            self.toast(tr("Skriv først hvilke filnavn det gjelder, i Innstillinger under Visning."))
+    def hide_shots(self) -> None:
+        """Screenshots: out of sight, or back again."""
+        if not self.local and not self.conf["hide_immich"]:
             return
-        before, self.conf["hide"] = self._hidden(), not self.conf["hide"]
+        if not self.conf["hide"] and not patterns(self.conf["hide_names"]):
+            self._show_hidden()
+            self.toast(tr("Skriv først hvilke navn det gjelder, i Innstillinger under Skjermbilder."))
+            return
+        before, on = self._hides(), not self._hidden(self.local)
+        self.conf["hide"] = on
+        if on and self.local:
+            self.conf["shots"] = True           # it is the label that is hidden
         settings.save(self.conf)
-        self._hide_as_chosen(before)
-        self.toast(tr("Skjuler {names}. De vises fortsatt i mapper og album, og når du søker.", names=self.conf["hide_names"]) if self.conf["hide"] else
-                   tr("Viser alle bildene igjen."))
+        self._use_shots(before)
+        self.toast(tr("Skjuler skjermbildene. De vises fortsatt i mapper og album, og når du søker.") if on else tr("Viser alle bildene igjen."))
 
-    def _hide_as_chosen(self, before: tuple[str, ...]) -> None:
+    def _use_shots(self, before: tuple) -> None:
+        """The choices about screenshots have changed: first the labels, and then what is shown."""
+        c = self.catalog
+        if not c or c.shots == self._shots():
+            return self._hide_as_chosen(before)
+
+        def done(n: int) -> None:
+            self._hide_as_chosen(before)
+            if n and self.local:
+                self.reload(tree_only=True)     # the label is there, or gone
+        self.tasks.run(lambda: c.label_shots(*self._shots()), done, self._failed)
+
+    def _hide_as_chosen(self, before: tuple) -> None:
         self._show_hidden()
-        now = self._hidden()
-        if now == before:
+        if self._hides() == before:
             return
         for c in (self.client, self.catalog, self.immich):
             if c and not getattr(c, "is_loose", False):
-                c.hidden = now
+                c.hidden = self._hidden(c.is_local)
         self._stale, self._entire = True, None
         self._edition += 1                      # nor is what one can go back to as it was
         if not self.client or self.alone or self.middle.currentWidget() is not self.library:
@@ -2035,7 +2090,8 @@ class Window(QMainWindow):
         if self.catalog is None:
             self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
             self.catalog.in_files = self.conf["in_files"]
-            self.catalog.hidden = self._hidden()
+            self.catalog.label_shots(*self._shots())
+            self.catalog.hidden = self._hidden(True)
         return self.catalog
 
     def open_local(self) -> None:
@@ -2155,7 +2211,7 @@ class Window(QMainWindow):
             return self.toast(tr("Immich er skrivebeskyttet. Velg Immich og klikk på hengelåsen først."))
         what = many(len(items), "Laste opp 1 fil?", "Laste opp {n} filer?")
         if not ask(self, what, tr("De lastes opp til Immich. Filene på PC-en blir ikke endret, og bilder som "
-                   "finnes fra før lastes ikke opp på nytt."), tr("Last opp")):
+                   "finnes fra før lastes ikke opp på nytt."), tr("Last opp"), glyph="upload"):
             return
         client = self.immich or ImmichClient(server, key, False)
 
@@ -2191,7 +2247,7 @@ class Window(QMainWindow):
 
     def connect_to(self, server: str, key: str, remember: bool = False) -> None:
         client = ImmichClient(server, key, self.conf["read_only"])
-        client.hidden = self._hidden()
+        client.hidden = self._hidden(False)
         self._connecting = True
         self._leave(tr("Kobler til …"))
         self._connects += 1
@@ -2256,7 +2312,7 @@ class Window(QMainWindow):
     def _use(self, client) -> None:
         """Show this library."""
         self.client, self._online = client, not client.is_local
-        client.hidden = self._hidden()          # it may have been turned on or off while this one was connecting
+        client.hidden = self._hidden(client.is_local)       # it may have been turned on or off while this one was connecting
         self.map.set_client(client)
         if client.is_local and self.duplicates.client is not client:
             self.duplicates.set_client(client)
@@ -3144,7 +3200,7 @@ class Window(QMainWindow):
         if lock and not ask(self, tr("Flytte til låst mappe?"), many(
                 len(ids), "Bildet vises bare i den låste mappen etterpå, og Immich tar det ut av albumene.",
                 "De {n} bildene vises bare i den låste mappen etterpå, og Immich tar dem ut av albumene.") + " " +
-                tr("For å se dem trenger du innloggingen og PIN-koden din."), tr("Flytt")):
+                tr("For å se dem trenger du innloggingen og PIN-koden din."), tr("Flytt"), glyph="lock"):
             return
         if not restore and not lock:
             n = len(ids)
@@ -3152,7 +3208,7 @@ class Window(QMainWindow):
                     else many(n, "Dette flytter bildet til papirkurven i Immich.", "Dette flytter {n} bilder til papirkurven i Immich."))
             held = sum(i in self.held for i in ids)
             extra = tr(" {held} av dem er holdt i bildeskuffen.", held=held) if held and len(ids) > 1 else ""
-            if not ask(self, tr("Flytte til papirkurven?"), what + extra + " " + tr("Du kan gjenopprette derfra."), tr("Flytt til papirkurven")):
+            if not ask(self, tr("Flytte til papirkurven?"), what + extra + " " + tr("Du kan gjenopprette derfra."), tr("Flytt til papirkurven"), glyph="trash"):
                 return
 
         if self.pages.currentIndex() == 0:
@@ -3800,7 +3856,7 @@ class Window(QMainWindow):
             where = (tr("De lastes opp til Immich og legges i albumet «{album}».", album=album[1]) if album
                      else tr("De lastes opp til Immich."))
             if folder and not ask(self, count, where + " " + tr(
-                                  "Filene på PC-en blir ikke endret, og bilder som finnes fra før lastes ikke opp på nytt."), tr("Last opp")):
+                                  "Filene på PC-en blir ikke endret, og bilder som finnes fra før lastes ikke opp på nytt."), tr("Last opp"), glyph="upload"):
                 return
             if not folder and len(files) < len(set(paths)):
                 self.toast(tr("{files} av filene er ikke bilder eller videoer som Immich støtter.", files=len(set(paths)) - len(files)))
@@ -3923,7 +3979,7 @@ class Window(QMainWindow):
 
     def _tighten(self, level: int) -> None:
         self._tight = level
-        for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle"))):
+        for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle")), (self.b_hidden, tr("Skjul skjermbilder"))):
             if bool(b.text()) != (level < 1):
                 b.shorten("" if level else text)
         if bool(self.b_missing.text()) != (level < 3):         # what the user came for keeps its words the longest

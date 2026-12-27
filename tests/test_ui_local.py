@@ -39,7 +39,7 @@ def win(app, tmp_path, monkeypatch):  # noqa: F811
     (tmp_path / "home").mkdir()
     fake, real, binned = Fake(), core.api.ImmichClient, []
     monkeypatch.setattr(window_module, "ImmichClient", lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
-    monkeypatch.setattr(window_module, "ask", lambda *a: True)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: True)
     monkeypatch.setattr(window_module.credentials, "load_key", lambda s: "k" if s else None)
 
     def to_bin(path):                           # as Windows: not while the file is open. The app then tries again
@@ -991,7 +991,7 @@ def test_captions_and_labels_in_the_files_when_the_user_says_so(win, monkeypatch
     assert path.read_bytes() == before and not win.catalog.unwritten()
 
     def answer(on, include):
-        monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) or include)
+        monkeypatch.setattr(window_module, "ask", lambda *a, **_: asked.append(a) or include)
         monkeypatch.setattr(SettingsDialog, "exec", lambda d: d.in_files.setChecked(on) or 1)
         win.open_settings()
         win.until(lambda: not win._writing_words and not win.tasks._awaited)

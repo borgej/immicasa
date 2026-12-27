@@ -14,6 +14,7 @@ from core.language import tr
 from core.library import file_size
 from ui.glass import Dialog
 from ui.tasks import Tasks
+from ui.theme import signed
 from version import __version__
 
 FOUND, FETCHING, READY = "found", "fetching", "ready"
@@ -101,7 +102,7 @@ class UpdateDialog(Dialog):
         self.problem.setProperty("problem", True)
         self.bar = QProgressBar(maximum=1000, textVisible=False)
         self.bar.setAccessibleName(tr("Henter oppdateringen"))
-        news = QPushButton(tr("&Hva er nytt?"))
+        news = signed(QPushButton(tr("&Hva er nytt?")), "info")
         news.setToolTip(release.page)
         news.clicked.connect(self._open_page)
         self.go, self.later = QPushButton(default=True), QPushButton()
@@ -109,10 +110,11 @@ class UpdateDialog(Dialog):
         self.go.clicked.connect(self._go)
         self.later.clicked.connect(self._later)
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(news)
         buttons.addStretch()
-        buttons.addWidget(self.go)
         buttons.addWidget(self.later)
+        buttons.addWidget(self.go)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)
@@ -140,7 +142,9 @@ class UpdateDialog(Dialog):
         self.problem.setVisible(bool(self.updates.problem))
         self.go.setText(tr("&Start på nytt") if state == READY else tr("Åpne &nedlastingssiden") if self.by_hand else tr("&Oppdater"))
         self.go.setVisible(state != FETCHING)
+        signed(self.go, "refresh" if state == READY else "globe" if self.by_hand else "download")
         self.later.setText(tr("&Avbryt") if state == FETCHING else tr("S&enere"))
+        signed(self.later, "close")
         self.adjustSize()
 
     def _open_page(self) -> None:

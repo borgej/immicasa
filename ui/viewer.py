@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBox
 from shiboken6 import isValid
 
 from core.language import decimal, tr
-from core.config import (CRISP_FROM, VIDEO_ZOOM, ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
+from core.config import (REPLACED, CRISP_FROM, VIDEO_ZOOM, ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STEP_ICON, STEP_WIDTH, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import FULL, Edits, Mend, Sheet, Stroke, Text, original_size
@@ -29,6 +29,7 @@ from core.tone import Tone, as_setup
 from ui import glass, mend, prefs, render
 from ui.ahead import Ahead
 from ui.fullscreen import FullScreen
+from ui.exif_dialog import ExifDialog
 from ui.glass import EDGE, Menu, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
@@ -42,7 +43,7 @@ from ui.sheet import laid_on, opening, seen_opening
 from ui.overview import Overview
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
-from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme
+from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme, signed
 
 
 class Block(QScrollArea):
@@ -1014,8 +1015,9 @@ class Viewer(QWidget):
         self.faces.removed.connect(self._remove_face)
         self.faces.chosen.connect(self._set_cover)
         self.b_label = button("tag", tr("Endre &etiketter"), lambda: self.labels_wanted.emit(self.asset))
+        self.b_exif = button("info", tr("E&XIF-data …"), self._show_exif, tr("Se alle EXIF-data i bildet, og endre dem"))
         self.b_person = button("add_person", tr("&Legg til person"), self._mark_start)
-        for b in (self.b_label, self.b_person):
+        for b in (self.b_label, self.b_person, self.b_exif):
             b.setProperty("flush", True)        # the icon lines up with those above it
 
         def panel(*parts) -> QScrollArea:
@@ -1088,7 +1090,7 @@ class Viewer(QWidget):
         self.caption.editingFinished.connect(self._save_caption)
         self.caption_box = page(heading(tr("Bildetekst")), 2, self.caption)
         self.about = panel(6, self.about_title, 6, self.facts, 4, left(self.b_label), 12, self.histogram, 20, self.people_title, 4, self.faces,
-                           left(self.b_person), 20, self.caption_box)
+                           left(self.b_person), 20, self.caption_box, 8, left(self.b_exif))
 
         self.film = Filmstrip(thumbs)
         self.film.picked.connect(self.step)
@@ -2553,7 +2555,7 @@ class Viewer(QWidget):
                 return self._save_failed(exc)
             self._refresh()
             # The user has moved on, so the changes only exist here.
-            if ask(self, tr("Endringene ble ikke lagret") if over else tr("Kopien ble ikke lagret"), f"{tr('«{name}»', name=info['originalFileName'])}: {explain(exc)}", tr("Prøv igjen")):
+            if ask(self, tr("Endringene ble ikke lagret") if over else tr("Kopien ble ikke lagret"), f"{tr('«{name}»', name=info['originalFileName'])}: {explain(exc)}", tr("Prøv igjen"), glyph="refresh"):
                 self._send_copy(c, info, state, ticket, over)
             elif not self._copies:
                 self._when_copied = []
@@ -2561,13 +2563,18 @@ class Viewer(QWidget):
         self.tasks.run(lambda: (render.save_over if over else render.save_copy)(c, info, *state), done, failed)
 
     def _bring_back(self) -> None:
+        c, i = self.client, self.asset.id
+        self._anew(lambda: c.bring_back(i), tr("Originalen er tilbake. Det redigerte bildet ligger i papirkurven."), tr("Originalen ble ikke hentet"))
+
+    def _anew(self, change, said: str, sorry: str) -> None:
+        """change: gives the file on the PC new contents. The picture is shown as it is then."""
         a, c, ticket = self.asset, self.client, self._ticket
         self._copying = self.edits, self.tone   # nothing is changed meanwhile
         self._copies += 1
         self._changing.add(a.id)
 
         def work():
-            c.bring_back(a.id)
+            change()
             return render.Over(a.id, a.id, c.asset(a.id), render.decode(c.thumbnail(a.id, "preview")))
 
         def ended():
@@ -2580,16 +2587,31 @@ class Viewer(QWidget):
         def done(result):
             ended()
             self.stored.emit()
-            self.notice.emit(tr("Originalen er tilbake. Det redigerte bildet ligger i papirkurven."))
+            self.notice.emit(said)
             self.replaced.emit(result)
             self._arrived()
 
         def failed(exc):
             ended()
             self._when_copied = []
-            Message.warning(self, tr("Originalen ble ikke hentet"), explain(exc))
+            Message.warning(self, sorry, explain(exc))
         self.tasks.run(work, done, failed)
         self._refresh()
+
+    def _show_exif(self) -> None:
+        """All of it, and changes where they can be made: in a JPEG or PNG in the library on this PC."""
+        a, c, name = self.asset, self.client, str((self.info or {}).get("originalFileName") or "")
+        if not a or not self.info:
+            return
+        self._save_caption()
+        why_not = (tr("Bildet ligger på Immich-serveren, der filen ikke kan endres. Dato, sted og bildetekst endrer du i appen.") if not self.local else
+                   tr("Legg til mappen i biblioteket for å endre EXIF-data.") if self.loose or not self.writable else
+                   tr("EXIF-data kan bare endres i JPEG og PNG.") if os.path.splitext(name)[1].lower() not in REPLACED else "")
+        dialog = ExifDialog(self, self.tasks, lambda: c.original(a.id), name, why_not)
+        yes, wanted = dialog.exec(), dialog.wanted
+        dialog.deleteLater()
+        if yes and wanted and a is self.asset and c is self.client:
+            self._anew(lambda: c.write_tags(a.id, wanted), tr("EXIF-data er lagret. Originalen er tatt vare på."), tr("EXIF-data ble ikke lagret"))
 
     def swapped(self, result: render.Over) -> None:
         """The picture has got new contents, and perhaps another id. The list knows already."""
@@ -2726,6 +2748,9 @@ class Viewer(QWidget):
         self.caption.setReadOnly(not self.writable)
         self.caption_box.setVisible(not self.loose and (self.writable or bool(self.caption.text())))
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
+        self.b_exif.setVisible(not video and self.asset is not None)
+        self.b_exif.setEnabled(bool(self.info) and not self.unsaved and not self.storing)
+        self.b_exif.setToolTip(tr("Lagre eller angre endringene først") if self.unsaved else tr("Se alle EXIF-data i bildet, og endre dem"))
         self.b_trash.setEnabled(self.writable and self.asset is not None)
         self.b_play.setVisible(video)
         self.seek.setVisible(video)
@@ -2909,10 +2934,14 @@ class Viewer(QWidget):
                           B.SaveAll | B.Discard | B.Cancel | (B.NoButton if only else B.Save), parent=self)
         if not only:
             box.button(B.Save).setText(tr("&Lagre"))
+            box.button(B.Save).setProperty("kind", "primary")
+            signed(box.button(B.Save), "save")
             box.setDefaultButton(B.Save)
         box.button(B.SaveAll).setText(tr("Lagre &som kopi"))
         box.button(B.Discard).setText(tr("&Forkast"))
         box.button(B.Cancel).setText(tr("&Avbryt"))
+        for which, glyph in ((B.SaveAll, "save_copy"), (B.Discard, "trash"), (B.Cancel, "close")):
+            signed(box.button(which), glyph)
         answer = box.exec()
         box.deleteLater()
         return answer

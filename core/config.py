@@ -296,4 +296,6 @@ FACE_THREADS = 4                # at most, and never more than a third of the pr
 LOOK_SIDE = 224                 # smart search: a picture is looked at in this size
 LOOK_LEAST, LOOK_NEAR = 0.055, 0.62     # a hit fits the words this well, and at least this much of how well the best one does
 LOOK_IDLE_S, LOOK_WORDS_S = 180, 180    # the other process is closed after so long, and forgets the words while it only looks at pictures
+SIGN_GAP = 8                                    # between the icon and the words on a button in a dialog
+EXIF_WINDOW, EXIF_NAMES, EXIF_ROW = (720, 680), 260, 28      # the window with all the Exif, its first column, and a line in it
 FACE_IDLE_S = 60                # the other process is closed after so long without work

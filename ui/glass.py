@@ -315,6 +315,8 @@ class Message(QMessageBox):
 
     def showEvent(self, e) -> None:
         self.layout().setContentsMargins(24, 22, 24, 20)        # Qt makes the layout anew each time the words change
+        if ok := self.button(QMessageBox.StandardButton.Ok):
+            themes.signed(ok, "check")
         super().showEvent(e)
 
     @classmethod

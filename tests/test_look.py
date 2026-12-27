@@ -171,3 +171,23 @@ def test_only_the_model_is_fetched_when_another_one_is_chosen(tmp_path):
     assert [p.name for p in parts.missing(tmp_path, small)] == ["detection.onnx", "recognition.onnx"]
     (tmp_path / "ready").write_text("0")
     assert parts.missing(tmp_path, small) == small
+
+
+def test_the_switch_in_the_settings_says_how_it_goes(smart, monkeypatch):
+    from ui.settings_dialog import SettingsDialog
+    win, answers, said = smart, [0, 1], []  # noqa: F811
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: answers.pop(0))
+
+    def turn(dialog):
+        said.append(dialog.content_state.text())
+        dialog.content.click()
+        said.append(dialog.content_state.text())
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", turn)
+    win.open_settings()
+    assert not win.conf["content"]                  # no, thank you
+    win.open_settings()
+    win.until(lambda: win.seeing.state == module.DONE)
+    monkeypatch.setattr("ui.window.ask", lambda *a: False)
+    win.open_settings()
+    assert not win.conf["content"] and said == ["Av.", "Starter når du lagrer."] * 2 + ["På. Alle bildene er sett gjennom.", "Stopper når du lagrer."]

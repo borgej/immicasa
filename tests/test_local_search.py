@@ -101,14 +101,14 @@ def test_the_choice_beside_the_field_searches_at_once(some):
     win.until(lambda: len(win.box.loaded_assets()) == 1)
 
 
-def test_names_that_are_hidden_among_all_the_others(some, monkeypatch):
+def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
     win, c = some, some.catalog  # noqa: F811
-    assert w.patterns(" Skjermbilde *; ;Screenshot *;*") == ("skjermbilde *", "screenshot *") and w.like("100%_*") == "100\\%\\_%"
+    assert w.patterns(" Skjermbilde *; ;Screenshot *;*") == ("skjermbilde *", "screenshot *")
     assert not win.b_hidden.isVisible()
     win.conf["hide_names"] = "Strand_*; IMG_2023*"
-    win.hide_names()
+    win.hide_shots()
     win.until(lambda: len(win.box.loaded_assets()) == 4)
-    assert win.b_hidden.isVisible() and win.act_hide.isChecked() and win.box.view_data.total == 4
+    assert win.b_hidden.isChecked() and win.act_hide.isChecked() and win.box.view_data.total == 4
     assert found(win, "strand", w.NAME) == ["strand_20240710_120000.jpg"]                       # looked for, and shown
     assert sum(b["count"] for b in c.buckets(folder=str(win.pictures / "Fjell"))) == 2          # and in its folder
     star = next(r["id"] for r in c.db.execute("SELECT id, name FROM files") if r["name"].startswith("strand_"))
@@ -117,13 +117,68 @@ def test_names_that_are_hidden_among_all_the_others(some, monkeypatch):
     win.search.setText("strand")
     win._look_up()
     win.until(lambda: len(win.box.loaded_assets()) == 2)
-    win.hide_names()                                            # while something else is shown: the way back is not to the old pictures
+    win.hide_shots()                                            # while something else is shown: the way back is not to the old pictures
     win._leave_hits()
     win.until(lambda: len(win.box.loaded_assets()) == 7)
-    assert not win.b_hidden.isVisible()
+    assert win.b_hidden.isVisible() and not win.b_hidden.isChecked()
     win.conf["hide_names"] = " ; "
-    win.hide_names()
+    win.hide_shots()
     assert not win.conf["hide"] and not win.act_hide.isChecked()
+
+
+def test_the_label_on_screenshots(some, monkeypatch):
+    win, c = some, some.catalog  # noqa: F811
+    name = {r["name"]: r["id"] for r in c.db.execute("SELECT id, name FROM files")}
+    mine, theirs = (next(i for n, i in name.items() if n.lower().startswith(p)) for p in ("strand_", "img_2023"))
+    c.in_files = True
+    c.change_labels([mine], ["Skjermbilde"], [])            # by hand, from before
+    c.db.execute("SELECT 1")
+    assert c.label_shots(("strand_*", "img_2023*"), "Skjermbilde") and c.labelled("Skjermbilde") == 3
+    assert c.unwritten() == [mine] == c.only_here()         # the files are not written to because of this
+    c.change_labels([theirs], [], ["Skjermbilde"])          # that is no screenshot
+    assert c.label_shots(("strand_*", "img_2023*"), "Skjermbilde") == 0 and c.labelled("Skjermbilde") == 2
+    assert c.label_shots(("strand_*", "img_2023*"), "Skjerm") and c.labelled("Skjerm") == 3 and c.labels_of([mine]) == {"Skjermbilde": 1, "Skjerm": 1}
+    assert c.label_shots(("fjell",), "Skjerm") and c.labelled("Skjerm") == 2       # the folder
+    assert c.label_shots((), "") == 2 and c.labelled("Skjerm") == 0 and c.labelled("Skjermbilde") == 1
+
+
+def test_what_is_said_by_hand_about_a_screenshot_stays(some):
+    import os
+    c = some.catalog
+    a, b, other = [tuple(r) for r in c.db.execute("SELECT id, path FROM files WHERE name LIKE '%.jpg' ORDER BY path LIMIT 3")]
+    names, label = ("*.jpg",), "Skjermbilde"
+    c.label_shots(names, label)
+    assert c.sidecar(a[0]) is None
+    c.change_labels([a[0]], [label], [])                    # now it is the user's own
+    c.change_labels([b[0]], [], [label])
+    new = b[1][:-4] + " ny.jpg"
+    os.rename(b[1], new)
+    some.refresh()
+    some.until(lambda: c.at(new) and not some.finder.running)
+    assert label not in c.labels_of([c.at(new)])
+    c.change_labels([other[0]], ["Tur"], [])
+    assert c.sidecar(other[0])[0] == ["Tur"] and set(c.labels_of([other[0]])) == {label, "Tur"}
+    c.label_shots((), "")
+    assert label in c.labels_of([a[0]]) and c.labels_of([other[0]]) == {"Tur": 1}
+
+
+def test_a_new_screenshot_is_out_of_sight_at_once(some, monkeypatch):
+    from core.library import timeline_view
+    from ui.settings_dialog import SettingsDialog
+    win, c = some, some.catalog  # noqa: F811
+
+    def use(dialog):
+        dialog.hide_on.click()
+        assert dialog.shots.isChecked()
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", use)
+    win.open_settings()
+    win.until(lambda: c.hidden == ("Skjermbilde",))
+    picture(win.pictures / "Screenshot 2026-01-01.png", "#123456")
+    win.refresh()
+    win.until(lambda: c.labelled("Skjermbilde") == 1 and not win.finder.running)
+    win.until(lambda: c.total() == 8 and win.box.view_data.total == 7)
+    assert timeline_view(c, "x", tagId="Skjermbilde").total == 1
 
 
 def test_the_same_in_immich():
@@ -162,7 +217,8 @@ def test_norwegian_letters_and_only_another_type(some, monkeypatch):
     picture(win.pictures / "ØYA 1.jpg")
     win.refresh()
     win.until(lambda: len(win.box.loaded_assets()) == 8 and not win.finder.running)
-    c.hidden = ("øya*",)
+    c.label_shots(("øya*",), "S")
+    c.hidden = ("S",)
     from core.library import timeline_view
     assert timeline_view(c, "").total == 7
     win.search.setText("strand")

@@ -63,7 +63,7 @@ class ExportDialog(Dialog):
         self.note.setProperty("muted", True)
         self.note.setMinimumHeight(high(3))     # so that nothing jumps
         self.note.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.ok, row = buttons(self, tr("&Velg mappe …"))
+        self.ok, row = buttons(self, tr("&Velg mappe …"), "folder")
 
         form = QGridLayout()
         form.setHorizontalSpacing(0)

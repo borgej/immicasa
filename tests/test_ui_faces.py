@@ -237,7 +237,7 @@ def test_a_name_somebody_hidden_has_is_asked_about(lib, monkeypatch):
     lib.catalog.name_person(b, "Kari")
     lib.catalog.hide_persons([a])
     asked = []
-    monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) or False)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: asked.append(a) or False)
     answer(monkeypatch, window_module, None, "ane")
     lib._name_person(b, "Kari")
     assert asked and {p["name"] for p in lib.catalog.everyone()} == {"Ane", "Kari"}
@@ -497,7 +497,7 @@ def test_the_face_search_can_be_tuned(lib, monkeypatch):
     from ui.settings_dialog import SettingsDialog, TUNED
     turn_on(lib)
     dialog = SettingsDialog(lib, lib.conf)
-    assert not dialog.retuned and dialog.index.count() == dialog.pages.count() == 5
+    assert not dialog.retuned and dialog.index.count() == dialog.pages.count() == 7
     assert {n: dialog.values()[n] for n in TUNED} == {n: settings.DEFAULTS[n] for n in TUNED}
     dialog.tuned["faces_sure"].slider.setValue(45)
     dialog.tuned["faces_film_every"].slider.setValue(1)

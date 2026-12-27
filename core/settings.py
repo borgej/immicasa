@@ -13,7 +13,7 @@ DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT,
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
             "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
             "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
-            "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_names": "Skjermbilde*; Screenshot*"}
+            "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_immich": False, "shots": False, "shots_label": "", "hide_names": "Skjermbilde*; Screenshot*"}
 
 
 def data_dir() -> Path:
@@ -55,6 +55,8 @@ def load() -> dict:
     values = {k: stored[k] if k in stored and fits(stored[k], v) else v for k, v in DEFAULTS.items()}
     if stored.get("faces_closely") and "faces_film_every" not in stored:       # what it was called until 0.37
         values |= {"faces_film_every": 1, "faces_film_most": 600}
+    if stored.get("hide") and "hide_immich" not in stored:                     # by their names, everywhere, until 0.41
+        values |= {"hide_immich": True, "shots": True}
     _known[str(data_dir())] = dict(values)
     return values
 

@@ -742,7 +742,7 @@ class DuplicatesPage(QWidget):
         if unsure:
             text += " " + many(unsure, "1 gruppe er ikke et sikkert treff.", "{n} grupper er ikke sikre treff.")
             text += " " + tr("Der kan det være ulike bilder, for eksempel bilder tatt rett etter hverandre.")
-        if ask(self, many(len(groups), "Rydde 1 gruppe?", "Rydde {n} grupper?"), text, tr("Rydd alle")) and turn == self._turn:
+        if ask(self, many(len(groups), "Rydde 1 gruppe?", "Rydde {n} grupper?"), text, tr("Rydd alle"), glyph="trash") and turn == self._turn:
             self._commit()
             self._outbox.extend(groups)
             self._total += len(groups)

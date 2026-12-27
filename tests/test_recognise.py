@@ -58,6 +58,27 @@ def test_a_question_that_fails_and_a_process_that_dies(engine):
     assert engine.ask("ready")                      # a new one
 
 
+def test_one_that_dies_while_it_starts_is_started_once_more(engine, monkeypatch):
+    real, starts = engine._start, []
+
+    def start():
+        real()
+        starts.append(1)
+        if len(starts) <= dying:
+            engine._process.kill()
+            engine._process.join()
+    monkeypatch.setattr(engine, "_start", start)
+    engine._end()
+    dying = 1
+    assert engine.ask("ready") and len(starts) == 2
+    engine._end()
+    starts.clear()
+    dying = 9
+    with pytest.raises(Stopped):
+        engine.ask("ready")
+    assert len(starts) == 2
+
+
 def test_closed_is_closed():
     e = Engine(MODELS, None)
     e.close()

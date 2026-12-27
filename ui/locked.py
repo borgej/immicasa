@@ -67,7 +67,7 @@ class Door(Dialog):
                 lay.addWidget(w)
         lay.addWidget(self.problem)
         lay.addSpacing(8)
-        self.ok, row = buttons(self, tr("&Åpne"))
+        self.ok, row = buttons(self, tr("&Åpne"), "unlock")
         self.ok.clicked.disconnect()
         self.ok.clicked.connect(self._try)
         lay.addLayout(row)

@@ -130,7 +130,7 @@ def win(app, tmp_path, monkeypatch):
     real = core.api.ImmichClient
     monkeypatch.setattr(window_module, "ImmichClient",
                         lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
-    monkeypatch.setattr(window_module, "ask", lambda *a: True)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: True)
     w = window_module.Window(QIcon())
     for unseen in (w, w.colours.view().window()):
         unseen.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
@@ -662,7 +662,7 @@ def test_links_beside_the_picture_and_the_way_back(win):
 def test_faces_can_be_added_named_and_removed(win, monkeypatch):
     from PySide6.QtCore import QRectF
     from ui import viewer as viewer_module
-    monkeypatch.setattr(viewer_module, "ask", lambda *a: True)
+    monkeypatch.setattr(viewer_module, "ask", lambda *a, **_: True)
     win.fake.faces = [face(who=person("u", ""))]
     v = viewing(win, writable=True)
     monkeypatch.setattr(v, "_ask_person", lambda _box: (None, "Kari"))
@@ -916,7 +916,7 @@ def test_a_copy_that_fails_after_moving_on_can_be_tried_again(win, monkeypatch):
     from ui import viewer as viewer_module
     asked = []
 
-    def ask(*a):
+    def ask(*a, **_):
         asked.append(a)
         win.fake.fail = False
         return True
@@ -1331,7 +1331,7 @@ def states(w):
 
 
 def test_single_files_are_sent_without_a_question(win, tmp_path, monkeypatch):
-    monkeypatch.setattr(window_module, "ask", lambda *a: pytest.fail("asked"))
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: pytest.fail("asked"))
     paths = pictures(tmp_path, 3)
     monkeypatch.setattr(window_module.QFileDialog, "getOpenFileNames", lambda *a: (paths, ""))
     win.import_files()                          # locked
@@ -1360,11 +1360,11 @@ def test_a_folder_asks_first(win, tmp_path, monkeypatch):
     pictures(tmp_path, 2)
     win.conf["read_only"] = win.client.read_only = False
     asked = []
-    monkeypatch.setattr(window_module, "ask", lambda *a: asked.append(a) and False)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: asked.append(a) and False)
     win.send_files([str(tmp_path)])
     win.until(lambda: asked)
     assert "2 filer" in asked[0][1] and not win.uploads.files
-    monkeypatch.setattr(window_module, "ask", lambda *a: True)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: True)
     win.send_files([str(tmp_path)], ("al", "Tur"))
     win.until(lambda: win.uploads.files and not win.uploads.left)
     assert [w[:2] for w in win.fake.writes].count(("PUT", "/albums/al/assets")) == 2
@@ -1516,7 +1516,7 @@ def test_staying_after_the_upload_question_keeps_the_edits(win, tmp_path, monkey
     win.send_files(paths)
     win.until(lambda: sent(win) == 2)
     monkeypatch.setattr(v, "_ask_save", lambda: pytest.fail("asked too early"))
-    monkeypatch.setattr(window_module, "ask", lambda *a: False)
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_: False)
     assert not win.close()
     assert v.unsaved and v.edits.angle == 90 and win.uploads.left == 3
     win.fake.gate.set()
@@ -1791,11 +1791,11 @@ def test_all_at_once_asks_and_can_be_stopped(win, monkeypatch):
     from ui import duplicates as module
     monkeypatch.setattr(module.config, "DUP_BATCH", 25)
     page = duplicates(win, groups(60))
-    monkeypatch.setattr(module, "ask", lambda *a: False)
+    monkeypatch.setattr(module, "ask", lambda *a, **_: False)
     page.clear_all()
     assert len(page.groups) == 60
     asked = []
-    monkeypatch.setattr(module, "ask", lambda *a: asked.append(a) or True)
+    monkeypatch.setattr(module, "ask", lambda *a, **_: asked.append(a) or True)
     win.fake.gate = threading.Event()
     page.clear_all()
     assert "60 grupper" in asked[0][1] and "60 filer" in asked[0][2] and not page.groups
@@ -1929,7 +1929,7 @@ def test_comparing_survives_a_changing_list(win):
 def test_all_at_once_belongs_to_the_server_it_was_asked_for(win, monkeypatch):
     from ui import duplicates as module
     page = duplicates(win, groups(3))
-    monkeypatch.setattr(module, "ask", lambda *a: page.set_client(win.client) or True)
+    monkeypatch.setattr(module, "ask", lambda *a, **_: page.set_client(win.client) or True)
     page.clear_all()
     assert not page.working and not win.fake.writes
 

@@ -25,12 +25,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from core.language import many, tr
-from core import colours, config, inscribe, metadata, rename
+from core import colours, config, inscribe, metadata, rename, tags as every_tag
 from core.faces import KEPT, SCHEMA as FACES, Faces
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES, cache_key
 from core.shared import Shared
 from core.transfer import free_path, safe_name
-from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, foldered, like, named, wild
+from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, foldered, named, wild
 
 ALWAYS, ONCE, NEVER = "always", "once", "never"
 IN_CLOUD = 0x400000 | 0x1000                    # a file attribute in Windows: reading the file would download it
@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS tags (file TEXT, tag TEXT, PRIMARY KEY (file, tag)) W
 CREATE INDEX IF NOT EXISTS by_tag ON tags (tag);
 CREATE TABLE IF NOT EXISTS labels (
   file TEXT, tag TEXT, added INTEGER, PRIMARY KEY (file, tag)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS auto (file TEXT, tag TEXT, PRIMARY KEY (file, tag)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT, at_lat REAL, at_lon REAL, at_time TEXT, was_time TEXT);
 CREATE TABLE IF NOT EXISTS albums (id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS album_files (album TEXT, file TEXT, PRIMARY KEY (album, file)) WITHOUT ROWID;
@@ -304,8 +305,8 @@ class Catalog(Faces):
                  "exposure": f.exposure, "iso": f.iso, "focal": f.focal, "lat": f.lat, "lon": f.lon, "caption": f.caption,
                  "duration": f.duration, "words": words, "shot": f.taken, "whole": int(whole), "fresh": 1}, f.tags)
 
-    def store(self, rows: list[tuple[dict, list[str]]], gone: list[str] = (), cancel=None) -> bool:
-        """gone: paths that no longer exist. False if it was cancelled first; then nothing is stored."""
+    def store(self, rows: list[tuple[dict, list[str]]], gone: list[str] = (), cancel=None, same: bool = False) -> bool:
+        """gone: paths that no longer exist. same: the app wrote these itself, so they are the pictures they were. False if it was cancelled first; then nothing is stored."""
         with self._moving, self.write() as db:
             if cancel and cancel.is_set():      # asked in here: the folders or the names may have been changed just before
                 return False
@@ -316,7 +317,7 @@ class Catalog(Faces):
                 taken = not old and db.execute("SELECT 1 FROM files WHERE id = ?", (row["place"],)).fetchone()
                 row["id"] = old["id"] if old else uuid.uuid4().hex if taken else row["place"]
                 # Another picture under the same name, as when a camera starts over?
-                if old and row["shot"] and old["shot"] and old["shot"] != row["shot"] and not _same_picture(old, row):
+                if old and not same and row["shot"] and old["shot"] and old["shot"] != row["shot"] and not _same_picture(old, row):
                     self._put_aside(db, [row["id"]], just_now=True)
             if cancel:                          # another window may have given it a name back since it was looked for
                 gone = [p for p in gone if not os.path.exists(p)]
@@ -330,6 +331,7 @@ class Catalog(Faces):
             db.executemany("DELETE FROM tags WHERE file = ?", [(row["id"],) for row, _ in rows])
             db.executemany("INSERT OR IGNORE INTO tags VALUES (?, ?)", [(row["id"], t) for row, tags in rows for t in tags])
             self._apply_labels(db, [row["id"] for row, _ in rows])
+            self._label_new(db, [row["id"] for row, _ in rows])
             self._apply_moments(db, [row["id"] for row, _ in rows])
             self._find_words(db, [row["id"] for row, _ in rows])
         return True
@@ -367,7 +369,8 @@ class Catalog(Faces):
             if r is None:
                 continue
             albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
-            labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
+            labels = [tuple(x) for x in db.execute(
+                "SELECT tag, added FROM labels WHERE file = ? AND NOT (added AND tag IN (SELECT tag FROM auto WHERE auto.file = labels.file))", (i,))]
             waiting = [w[0] for w in db.execute("SELECT what FROM unwritten WHERE file = ?", (i,))]
             db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces, spot, moment) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
@@ -377,6 +380,7 @@ class Catalog(Faces):
             Faces._faces_leave(db, [(i,)])
             db.execute("DELETE FROM unwritten WHERE file = ?", (i,))
             db.execute("DELETE FROM labels WHERE file = ?", (i,))
+            db.execute("DELETE FROM auto WHERE file = ?", (i,))
             db.execute("DELETE FROM marks WHERE file = ?", (i,))
             db.execute("DELETE FROM album_files WHERE file = ?", (i,))
 
@@ -425,6 +429,9 @@ class Catalog(Faces):
                                    (new["id"], x["star"], x["note"], *json.loads(x["spot"] or "[null, null]"), x["moment"]))
                     db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)",
                                    [(a, new["id"]) for a in json.loads(x["albums"])])
+                    for label, _added in json.loads(x["labels"] or "[]"):        # goes before one that was just put on by itself
+                        if db.execute("DELETE FROM auto WHERE file = ? AND tag = ?", (new["id"], label)).rowcount:
+                            db.execute("DELETE FROM labels WHERE file = ? AND tag = ?", (new["id"], label))
                     db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
                                    [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
                     self._faces_back(db, new["id"], x["faces"])
@@ -527,16 +534,48 @@ class Catalog(Faces):
                     faces, who = self._faces_named(word)
                     sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})) OR {faces})")
                     values += [word, *labels, *who]
-        for word in f.get("hidden") or ():
-            if word.isascii():
-                sql.append("name NOT LIKE ? ESCAPE '\\' AND name NOT LIKE ? ESCAPE '\\'")
-                values += [like(word), like(word) + ".%"]       # with and without the ending, as in a search
-            else:                               # LIKE does not know that Ø and ø are the same
-                sql.append("NOT named(?, name)")
-                values.append(word)
+        for label in f.get("hidden") or ():
+            sql.append("id NOT IN (SELECT file FROM tags WHERE tag = ?)")
+            values.append(label)
         return " AND ".join(sql), values
 
-    hidden: tuple[str, ...] = ()                # names that are left out of the timeline: see core/library.py
+    hidden: tuple[str, ...] = ()                # labels that are left out of the timeline: see core/library.py
+    shots: tuple[tuple[str, ...], str] = (), ""     # the names of screenshots, and the label they get
+
+    # ---- a label on the screenshots
+    def label_shots(self, names: tuple[str, ...], label: str) -> int:
+        """From now on those with one of these names, or in a folder with one, have the label. How many were changed.
+        Labels put on by this are taken off again when they no longer fit. What the user does by hand always goes first."""
+        self.shots = (names, label) if label else ((), "")
+        with self.write() as db:
+            part, values = self._shot()
+            stale = [tuple(r) for r in db.execute(f"SELECT file, tag FROM auto LEFT JOIN files ON id = file WHERE tag != ? OR id IS NULL OR NOT {part}",
+                                                  (label, *values))]
+            db.executemany("DELETE FROM tags WHERE file = ? AND tag = ? AND EXISTS (SELECT 1 FROM labels WHERE labels.file = tags.file AND labels.tag = tags.tag AND added)", stale)
+            db.executemany("DELETE FROM labels WHERE file = ? AND tag = ? AND added", stale)
+            db.executemany("DELETE FROM auto WHERE file = ? AND tag = ?", stale)
+            return len(stale) + self._label_new(db)
+
+    def _shot(self) -> tuple[str, list]:
+        names = self.shots[0]
+        return f"({' OR '.join(['0', *['named(?, name) OR foldered(?, folder)'] * len(names)])})", [n for n in names for _ in range(2)]
+
+    def _label_new(self, db, ids: list[str] | None = None) -> int:
+        """ids: only these, which have just been read."""
+        label = self.shots[1]
+        if not label:
+            return 0
+        part, values = self._shot()
+        among = "" if ids is None else "id IN (SELECT value FROM json_each(?)) AND "
+        found = [(r[0], label) for r in db.execute(
+            f"SELECT id FROM files WHERE {among}{part} AND NOT EXISTS (SELECT 1 FROM labels WHERE file = id AND tag = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM tags WHERE file = id AND tag = ?)", ([] if ids is None else [json.dumps(ids)]) + [*values, label, label])]
+        for table in ("labels (file, tag, added) VALUES (?, ?, 1)", "tags VALUES (?, ?)", "auto VALUES (?, ?)"):
+            db.executemany(f"INSERT OR IGNORE INTO {table}", found)
+        return len(found)
+
+    def labelled(self, label: str) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM tags WHERE tag = ?", (label,)).fetchone()[0]
 
     def _word_in(self, word: str, where: str, known: list[str]) -> tuple[str, list]:
         """The word in one kind of place, or, with * or ?, in any of them."""
@@ -926,6 +965,7 @@ class Catalog(Faces):
             here = self._still_here(db, ids)
             db.executemany("INSERT OR REPLACE INTO labels VALUES (?, ?, ?)",
                            [(i, t, on) for i in here for on, tags in ((1, add), (0, remove)) for t in tags])
+            db.executemany("DELETE FROM auto WHERE file = ? AND tag = ?", [(i, t) for i in here for t in (*add, *remove)])
             self._apply_labels(db, here)
             self._to_write(db, here, [*add, *remove])
         self._tell_missing(ids, here, tr("fikk ikke etikettene"))
@@ -944,7 +984,8 @@ class Catalog(Faces):
 
     def only_here(self) -> list[str]:
         """Pictures with a caption or labels that are not in the file."""
-        return [r[0] for r in self.db.execute("SELECT id FROM files WHERE id IN (SELECT file FROM labels) OR "
+        return [r[0] for r in self.db.execute("SELECT id FROM files WHERE id IN (SELECT file FROM labels WHERE NOT EXISTS "
+                                              "(SELECT 1 FROM auto WHERE auto.file = labels.file AND auto.tag = labels.tag)) OR "
                                               "id IN (SELECT file FROM marks WHERE note IS NOT NULL)")]
 
     def write_later(self, ids: list[str] | None) -> None:
@@ -955,7 +996,8 @@ class Catalog(Faces):
                 return
             for i in ids:
                 self._to_write(db, [i], [r[0] for r in db.execute(
-                    "SELECT '' FROM marks WHERE file = ? AND note IS NOT NULL UNION SELECT tag FROM labels WHERE file = ?", (i, i))])
+                    "SELECT '' FROM marks WHERE file = ? AND note IS NOT NULL UNION SELECT tag FROM labels WHERE file = ? "
+                    "AND NOT EXISTS (SELECT 1 FROM auto WHERE auto.file = labels.file AND auto.tag = labels.tag)", (i, i))])
 
     @staticmethod
     def _said(db, asset_id: str) -> tuple[str | None, dict[str, int]]:
@@ -999,7 +1041,8 @@ class Catalog(Faces):
             tags = metadata.of(old, path.suffix.lower()).tags if inside else metadata.notes(old)[0] if old else []
             if not inside and not tags:         # nothing beside it says otherwise
                 tags = [t[0] for t in self.db.execute(
-                    "SELECT tag FROM tags WHERE file = ? AND (? OR tag NOT IN (SELECT tag FROM labels WHERE labels.file = tags.file))",
+                    "SELECT tag FROM tags WHERE file = ? AND (? OR tag NOT IN (SELECT tag FROM labels WHERE labels.file = tags.file)) "
+                    "AND tag NOT IN (SELECT tag FROM auto WHERE auto.file = tags.file)",
                     (asset_id, old is None))]
             tags = sorted({t for t in tags if labels.get(t, 1)} | {t for t, on in labels.items() if on}, key=str.casefold)
             try:
@@ -1067,9 +1110,14 @@ class Catalog(Faces):
         """All labels, and the caption, the place and the time given here, for a picture on its way to Immich. None if the file says it all."""
         r, spot = self._row(asset_id), self.places_of([asset_id])[asset_id]
         note, moment = r["note"], r["at_time"]
-        if note is None and spot is None and moment is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
+        if note is None and spot is None and moment is None and not self.db.execute(
+                "SELECT 1 FROM labels WHERE file = ? AND NOT EXISTS (SELECT 1 FROM auto WHERE auto.file = labels.file AND auto.tag = labels.tag)", (asset_id,)).fetchone():
             return None
-        return sorted(self.labels_of([asset_id])), note, spot, moment
+        return sorted(set(self.labels_of([asset_id])) - self._by_itself(asset_id)), note, spot, moment
+
+    def _by_itself(self, asset_id: str) -> set[str]:
+        """The labels nobody has put on. They stay in the app."""
+        return {r[0] for r in self.db.execute("SELECT tag FROM auto WHERE file = ?", (asset_id,))}
 
     def create_album(self, name: str, ids: list[str]) -> dict:
         album = uuid.uuid4().hex
@@ -1341,19 +1389,44 @@ class Catalog(Faces):
         with contextlib.suppress(OSError):      # not empty
             original.parent.rmdir()
 
-    def _file_changed(self, path: Path) -> None:
-        """The same picture, with new contents."""
+    def _file_changed(self, path: Path, same: bool = False) -> None:
+        """New contents under the same name. same: it is surely the same picture, whatever it says about itself."""
         stat = path.stat()
         row, tags = self.describe(str(path), stat.st_size, stat.st_mtime)
         row["fresh"] = 0
-        self.store([(row, tags)])
+        self.store([(row, tags)], same=same)
 
-    def replace(self, asset_id: str, data: bytes, move=None) -> None:
-        """New contents for the file. It is there all the time, and the original is kept beside it the first time.
-        move: where a place in the old picture is in the new one."""
+    def write_tags(self, asset_id: str, wanted: dict[tuple[int, int], str | None]) -> None:
+        """Other Exif in the file: see core/tags.py. The original is kept. What was said here about the same goes, since this is newer."""
         with self._moving:
             self.recover()
             path, was = self._look(asset_id)
+            if path.suffix.lower() not in config.REPLACED:
+                raise ValueError(tr("Bare JPEG og PNG kan endres."))
+            try:
+                data = every_tag.changed(path.read_bytes(), wanted)
+            except inscribe.Unfit:
+                raise ValueError(tr("Filen er skadet eller uvanlig, så den er ikke endret.")) from None
+            self.replace(asset_id, data, read=was)
+            with self.write() as db:
+                if (every_tag.MAIN, every_tag.CAPTION) in wanted:
+                    db.execute("UPDATE marks SET note = NULL WHERE file = ?", (asset_id,))
+                    db.execute("DELETE FROM unwritten WHERE file = ? AND what = ''", (asset_id,))
+                if (every_tag.CAMERA, every_tag.TAKEN) in wanted:
+                    db.execute("UPDATE marks SET at_time = NULL, was_time = NULL WHERE file = ?", (asset_id,))
+                if any((every_tag.PLACE, n) in wanted for n in every_tag.SPOT):
+                    db.execute("UPDATE marks SET at_lat = NULL, at_lon = NULL WHERE file = ?", (asset_id,))
+            self._settle(path)
+
+    def replace(self, asset_id: str, data: bytes, move=None, read: os.stat_result | None = None) -> None:
+        """New contents for the file. It is there all the time, and the original is kept beside it the first time.
+        move: where a place in the old picture is in the new one. read: how the file was when these contents were made from it; then
+        its words are as they are to be."""
+        with self._moving:
+            self.recover()
+            path, was = self._look(asset_id)
+            if read and (read.st_size, read.st_mtime_ns) != (was.st_size, was.st_mtime_ns):
+                raise ValueError(tr("Et annet program har endret filen. Prøv igjen."))
             kept, made, swapped = self._kept(str(path)), None, False
             before = self.asset(asset_id)
             if not os.access(path, os.W_OK):
@@ -1387,6 +1460,8 @@ class Catalog(Faces):
                     if made:                    # the first time, or another program has changed it since
                         self._faces_settled(db, asset_id)
                     self._faces_moved(db, asset_id, move, over=True)
+            if read:
+                return
             with contextlib.suppress(sqlite3.Error, ValueError):    # the words may have come into the file while it was drawn
                 self._say_again(asset_id, before)
 
@@ -1417,7 +1492,7 @@ class Catalog(Faces):
     def _settle(self, path: Path) -> None:
         """The file is in place, so whatever goes wrong now is put right by the next search, and is no reason to say it failed."""
         with contextlib.suppress(Exception):
-            self._file_changed(path)
+            self._file_changed(path, same=True)
 
     @contextmanager
     def _surely(self):
@@ -1488,7 +1563,8 @@ class Catalog(Faces):
             self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest
             self._faces_moved(db, target, move or list, over=False)
             self._find_words(db, [target])
-        self.change_labels([target], list(self.labels_of([source])), [])
+        mine, sure = set(self.labels_of([source])), self._by_itself(source)
+        self.change_labels([target], sorted(mine - sure), sorted(self._by_itself(target) - mine))
 
 
 def natural(name: str) -> str:

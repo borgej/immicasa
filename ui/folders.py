@@ -19,7 +19,7 @@ from core.library import pictures
 from ui.glass import Dialog
 from ui.activity import ActivityLine
 from ui.glide import Glide
-from ui.theme import Button, ShortLabel, font, icon, paint_icon, theme
+from ui.theme import Button, ShortLabel, font, icon, paint_icon, theme, signed
 
 PATH, LISTED = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
 MODES = ((ALWAYS, tr("Søk alltid"), tr("Nye bilder dukker opp av seg selv")),
@@ -35,8 +35,22 @@ class Whole(Button):
         return self.sizeHint()
 
 
+def paint_contact(p: QPainter, spot: QRectF, there: bool) -> None:
+    """Whether the server answers. Told by its shape as well as its colour."""
+    t = theme()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(t.green if there else t.yellow)
+    p.drawEllipse(spot)
+    if there:
+        return paint_icon(p, "check", spot.adjusted(3, 3, -3, -3), t.panel)
+    p.setPen(QPen(t.panel, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    x = spot.center().x()
+    p.drawLine(QPointF(x, spot.top() + 3.5), QPointF(x, spot.top() + 7.5))
+    p.drawPoint(QPointF(x, spot.bottom() - 3.3))
+
+
 class Contact(Whole):
-    """With a mark at the right: whether the server answers. Told by its shape as well as its colour."""
+    """With a mark at the right: whether the server answers."""
     MARK, SIDE = 14, 12                         # SIDE: from the edge of the button to what is in it, as in the style
     there: bool | None = None                   # None: not known yet
 
@@ -48,19 +62,40 @@ class Contact(Whole):
         super().paintEvent(e)
         if self.there is None:
             return
-        t, p = theme(), QPainter(self)
+        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         spare = max(0, self.width() - self.sizeHint().width()) / 2         # the mark stays by the word in a wide button
         spot = QRectF(self.width() - spare - self.SIDE - self.MARK, (self.height() - self.MARK) / 2, self.MARK, self.MARK)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(t.green if self.there else t.yellow)
-        p.drawEllipse(spot)
-        if self.there:
-            return paint_icon(p, "check", spot.adjusted(3, 3, -3, -3), t.panel)
-        p.setPen(QPen(t.panel, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        x = spot.center().x()
-        p.drawLine(QPointF(x, spot.top() + 3.5), QPointF(x, spot.top() + 7.5))
-        p.drawPoint(QPointF(x, spot.bottom() - 3.3))
+        paint_contact(p, spot, self.there)
+
+
+class ContactLine(QWidget):
+    """The same mark, and in words what is the matter."""
+    MARK = 16
+
+    def __init__(self, text: str):
+        super().__init__()
+        self.there: bool | None = None
+        self.said = QLabel(text, wordWrap=True)
+        self.said.setTextFormat(Qt.TextFormat.PlainText)        # the address is what somebody has written
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(self.MARK + 10, 4, 0, 4)
+        lay.addWidget(self.said)
+
+    def tell(self, there: bool | None, text: str) -> None:
+        self.there = there
+        self.said.setText(text)
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        spot = QRectF(1, self.said.y() + (self.fontMetrics().height() - self.MARK) / 2, self.MARK, self.MARK)
+        if self.there is None:                  # not known yet
+            p.setPen(QPen(t.edge, 2))
+            p.drawEllipse(spot.adjusted(1, 1, -1, -1))
+        else:
+            paint_contact(p, spot, self.there)
 
 
 class Switch(QWidget):
@@ -347,8 +382,9 @@ class FolderDialog(Dialog):
         middle.addWidget(right)
         ok = QPushButton(tr("&Lagre og søk"), default=True)
         ok.setProperty("kind", "primary")
+        signed(ok, "save")
         ok.clicked.connect(self.accept)
-        cancel = QPushButton(tr("&Avbryt"))
+        cancel = signed(QPushButton(tr("&Avbryt")), "close")
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import multiprocessing
 import os
+import platform
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ def _begin(pipe, folder: str, libraries: str, threads: int, what: str) -> None:
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), BELOW_NORMAL)
     os.environ["OPENBLAS_NUM_THREADS"] = str(threads)       # numpy would take the whole processor
+    platform._wmi = None                        # onnxruntime asks which Windows this is. Asking WMI may crash the process; there is another way
     if libraries:
         sys.path.insert(0, libraries)
     try:
@@ -75,16 +77,20 @@ class Engine:
         with self._lock:
             if self._gone:
                 raise Stopped("closed")
-            try:
-                if self._process is None:
-                    self._start()
-                self._pipe.send((name, given))
-                return self._answer()
-            except (EOFError, BrokenPipeError, ConnectionError) as exc:
-                self._end()
-                raise Stopped(str(exc)) from exc
-            finally:
-                self._used = time.monotonic()
+            again = self._process is None and name in ("ready", "warm")     # no picture is to blame if it dies now: one more try
+            while True:
+                try:
+                    if self._process is None:
+                        self._start()
+                    self._pipe.send((name, given))
+                    return self._answer()
+                except (EOFError, BrokenPipeError, ConnectionError) as exc:
+                    self._end()
+                    if not again or self._gone:
+                        raise Stopped(str(exc)) from exc
+                    again = False
+                finally:
+                    self._used = time.monotonic()
 
     def _start(self) -> None:
         context = multiprocessing.get_context("spawn")

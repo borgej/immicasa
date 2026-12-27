@@ -19,9 +19,9 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
 - **Søk på PC-en:** velg ved siden av søkefeltet om det skal letes overalt eller bare i filnavn, mappe, etikett, bildetekst eller person. * står for hva som helst og ? for ett tegn: `IMG_2024*`. Da må hele navnet passe. Under **Filtre** velger du når bildet er tatt, når filen er endret, stjerne og type. Det kan brukes uten ord også.
-- **Smart søk på PC-en:** velg **Innhold** ved siden av søkefeltet, skriv det du ser etter, for eksempel strand, fjell eller barn som bader, og trykk Enter. Første gang lastes 1,6 GB ned, og hvert bilde ses på én gang i bakgrunnen: omtrent en halvtime for 10 000 bilder. Du kan søke underveis. Alt skjer på PC-en din. Det kan slås av og fjernes i **Innstillinger**, **Generelt**.
+- **Smart søk på PC-en:** velg **Innhold** ved siden av søkefeltet, skriv det du ser etter, for eksempel strand, fjell eller barn som bader, og trykk Enter. Første gang lastes 1,6 GB ned, og hvert bilde ses på én gang i bakgrunnen: omtrent en halvtime for 10 000 bilder. Du kan søke underveis. Alt skjer på PC-en din. Du kan også slå det på, slå det av og fjerne det i **Innstillinger**, **Smart søk**.
 - **Modell for ansikter:** i **Innstillinger**, **Personer** kan du velge mellom fire modeller, fra raskest til mest nøyaktig. Bytter du, ses alle bilder gjennom på nytt, og navnene blir stående.
-- **Skjul bilder etter filnavn:** Ctrl+Shift+H skjuler for eksempel skjermbilder blant de andre bildene, både på PC-en og i Immich, og viser dem igjen. Du velger navnene i **Innstillinger**, **Visning**. Et øye med strek over bildene viser at noe er skjult. De vises fortsatt i mapper og album, og når du søker.
+- **Skjermbilder:** slå på **Sett etikett på skjermbilder** i **Innstillinger**, **Skjermbilder**, så kjennes de på filnavnet eller mappen og får en egen etikett. Du velger navnene og etiketten selv. Dette gjelder filer på PC-en, og etiketten skrives ikke i filene. Knappen med øyet over bildene (Ctrl+Shift+H) skjuler dem blant de andre bildene og viser dem igjen. De vises fortsatt i mapper og album, når du velger etiketten, og når du søker. Bilder i Immich kan skjules ut fra filnavnet.
 - **Velge flere:** Ctrl+klikk velger ett til, Shift+klikk velger alle fram dit, og Ctrl+Shift+klikk legger en ny rekke til det du alt har valgt.
 - **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, stjerner og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
 - **Lagring:** nederst i sidelisten for Immich ser du hvor mye som er brukt.
@@ -29,7 +29,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
 - **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet lagres på bildene eller som nye kopier, det velger du i listen **Lagre**. Animerte bilder kan bare lagres som kopi, og blir stillbilder. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
-- **Bildevisning:** filmstripe, zoom med knapper eller glidebryter, og store piler til forrige og neste bilde. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram, hvem som er i bildet og bildeteksten. Skriv teksten rett i feltet og trykk Enter, eller Shift+Enter for ny linje. Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
+- **Bildevisning:** filmstripe, zoom med knapper eller glidebryter, og store piler til forrige og neste bilde. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram, hvem som er i bildet og bildeteksten. Skriv teksten rett i feltet og trykk Enter, eller Shift+Enter for ny linje. Under den åpner **EXIF-data …** [alt som står i filen](#exif-data). Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
@@ -45,7 +45,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk alltid**, **Søk én gang** eller **Ikke ta med**, og
 undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
 
-- Bildefilene endres bare når du lagrer en redigering på bildet, og da tas originalen vare på. Stjerner, album, etiketter og bildetekster lagres i appens egen database. Du kan velge at bildetekst og etiketter skal lagres i filene også, se [Etiketter](#etiketter).
+- Bildefilene endres bare når du lagrer en redigering eller nye EXIF-data på bildet, og da tas originalen vare på. Stjerner, album, etiketter og bildetekster lagres i appens egen database. Du kan velge at bildetekst og etiketter skal lagres i filene også, se [Etiketter](#etiketter).
 - **Høyreklikk et åpent bilde** for fullskjerm, lysbilder, hele bildet eller 100 %, beskjæring, kopiering og papirkurv. For filer på PC-en finner du også **Åpne med**, **Vis i Utforsker** og **Egenskaper**.
 - **Kopier** (Ctrl+C) legger bildet på utklippstavlen. For filer på PC-en følger filene med, så de kan limes inn i Utforsker. Fra Immich kopieres ett bilde om gangen.
 - **Flytt til mappe** flytter filer på PC-en til en annen mappe i biblioteket på samme disk. Stjerner, etiketter og personer følger med, og du kan angre. Er navnet tatt, får filen et nummer.
@@ -239,12 +239,27 @@ Når du bruker **Til Immich**, sendes
 etikettene og bildeteksten med i en sidecar-fil (XMP). Finnes bildet i Immich fra før, legges bare etikettene til.
 Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligger i selve bildefilen.
 
+## EXIF-data
+
+Åpne et bilde og velg **EXIF-data …** under bildeteksten. Der står alt kameraet og andre programmer har skrevet i filen: kamera og opptak, datoer,
+opphavsrett, sted og mer. Søk i navn og verdier øverst.
+
+Dobbeltklikk en verdi for å endre den, eller tøm feltet for å fjerne den. **Vis også tomme felt** gir deg feltene bildet ikke har, for eksempel `Artist` og
+`Copyright`. Vil du fjerne stedet fra et bilde, tømmer du feltene under **Sted (GPS)**. Ingenting skrives før du trykker **Lagre**. Bildet pakkes ikke
+på nytt, filen beholder datoen sin, og originalen tas vare på. **Hent tilbake originalen** står blant redigeringsverktøyene.
+Originalen har fortsatt det du fjernet, i den skjulte mappen `.immicasa-originals`.
+
+Dette gjelder JPEG og PNG på PC-en. For andre filtyper, og for bilder i Immich, kan du se dataene, men ikke endre dem. I Immich endrer du dato, sted og
+bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne notater (`MakerNote`), kan bare ses.
+
 ## Innstillinger
 
-Innstillingene (Ctrl+, eller menyen øverst til høyre) har fem sider: **Generelt**, **Visning**, **Personer**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
+Innstillingene (Ctrl+, eller menyen øverst til høyre) har sju sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Skjermbilder**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
 
-Under **Immich** legger du til, bytter eller fjerner serveren. Fjerner du den, slettes API-nøkkelen fra denne PC-en, og ingenting endres på serveren.
+Ansiktsgjenkjenning og smart søk har hver sin bryter øverst på sin side. Under bryteren står det hvor langt arbeidet er kommet.
+
+Under **Immich** ser du om appen er koblet til serveren, og hva som er galt hvis den ikke er det. Der legger du også til, bytter eller fjerner serveren. Fjerner du den, slettes API-nøkkelen fra denne PC-en, og ingenting endres på serveren.
 
 **Språk** står på *Som Windows* til å begynne med: norsk når Windows er på norsk, og ellers engelsk. Du kan også velge ett av dem. Det gjelder fra neste gang du åpner appen.
 
@@ -281,7 +296,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | T | Etiketter på bildet eller de valgte bildene |
 | Ctrl+A | Velg alle bildene i visningen, eller ingen |
 | Ctrl+H / Ctrl+D | Hold utvalget / opphev utvalget |
-| Ctrl+Shift+H | Skjul eller vis bilder etter filnavn |
+| Ctrl+Shift+H | Skjul eller vis skjermbilder |
 | Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre |
 | Ctrl+Z / Ctrl+Y | Angre / gjør om |
 | I | Vis eller skjul panelet om bildet |

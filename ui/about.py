@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 from core.config import ABOUT_ICON, COFFEE, DIALOG_TEXT, MADE_BY, SOURCE
 from core.language import tr
 from ui.glass import Dialog
-from ui.theme import Button
+from ui.theme import Button, signed
 from version import __version__
 
 
@@ -52,7 +52,7 @@ class AboutDialog(Dialog):
             b.setToolTip(address)               # so that it is known what opens in the browser
             b.clicked.connect(lambda _on=False, to=address: QDesktopServices.openUrl(QUrl(to)))
             links.addWidget(b)
-        close = QPushButton(tr("&Lukk"), default=True)
+        close = signed(QPushButton(tr("&Lukk"), default=True), "close")
         close.clicked.connect(self.accept)
         links.addStretch()
         links.addWidget(close)

@@ -28,13 +28,13 @@ def test_only_the_pc_until_a_server_is_added(win, monkeypatch):  # noqa: F811
     said = menus(win, monkeypatch)
     assert "Immich" not in said and "Utforsker" in said
     assert not win.switch.buttons["immich"].isVisible() and win.switch.buttons["local"].isVisible() and win.b_upload.isHidden()
-    assert not win.act_server.isVisible() and not win.b_lock.isVisible() and not win.b_import.isVisible()
+    assert not win.b_lock.isVisible() and not win.b_import.isVisible()
     dialog = SettingsDialog(win, win.conf)
     assert dialog.faces_immich.isHidden() and dialog.b_forget.isHidden() and "Legg til" in dialog.b_server.text()
     dialog.deleteLater()
     win.conf["server"] = "http://immich.test"
     win._show_source()
-    assert win.switch.buttons["immich"].isVisible() and not win.b_upload.isHidden() and win.act_server.isVisible()
+    assert win.switch.buttons["immich"].isVisible() and not win.b_upload.isHidden()
     assert menus(win, monkeypatch).count("Finnes det i Immich?") == 2
 
 
@@ -60,7 +60,7 @@ def test_a_server_is_removed_and_the_pc_takes_over(win, monkeypatch, yes):  # no
     monkeypatch.setattr(credentials, "delete_key", gone.append)
     win.connect_to("http://immich.test", "k", remember=True)
     win.until(lambda: win._online and win.box.loaded_assets())
-    monkeypatch.setattr(window_module, "ask", lambda *_a: yes)
+    monkeypatch.setattr(window_module, "ask", lambda *_a, **_: yes)
     win.forget_server()
     if not yes:
         assert win.conf["server"] and win.immich and not gone
@@ -75,3 +75,30 @@ def test_saying_no_to_the_connection_leaves_the_pc(win, monkeypatch):  # noqa: F
     monkeypatch.setattr(window_module.ConnectDialog, "exec", lambda _self: 0)
     win.open_source("immich")
     assert win.switch.buttons["local"].isVisible() and not win.switch.buttons["immich"].isVisible() and not win.has_immich
+
+
+@pytest.mark.parametrize("problem, there, words", [(None, True, "Koblet til http://immich.test."), ("nede", False, "Ikke koblet til http://immich.test: nede"),
+                                                   ("key", False, "API-nøkkelen mangler")])
+def test_the_settings_say_whether_immich_can_be_used(win, monkeypatch, problem, there, words):  # noqa: F811
+    from core.api import NoAnswer
+    win.conf["server"], win.immich = "http://immich.test", None
+    monkeypatch.setattr(credentials, "load_key", lambda server: "" if problem == "key" else "k")
+
+    class Client:
+        def __init__(self, server, key, read_only):
+            assert read_only
+
+        def me(self):
+            if problem:
+                raise NoAnswer(problem)
+    monkeypatch.setattr(window_module, "ImmichClient", Client)
+    seen = []
+
+    def look(dialog):
+        seen.append(dialog.contact.there)
+        win.until(lambda: dialog.contact.there is not None)
+        seen.extend((dialog.contact.there, dialog.contact.said.text()))
+        return 0
+    monkeypatch.setattr(window_module.SettingsDialog, "exec", look)
+    win.open_settings()
+    assert seen[:2] == [None, there] and words in seen[2]

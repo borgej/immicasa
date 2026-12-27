@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 
 from core.exif import PNG, XMP
 from core.labels import legal
+from core.metadata import SIZES
 
 X, RDF, DC = "adobe:ns:meta/", "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "http://purl.org/dc/elements/1.1/"
 DIGIKAM, LIGHTROOM = "http://www.digikam.org/ns/1.0/", "http://ns.adobe.com/lightroom/1.0/"
@@ -50,8 +51,8 @@ def flat(labels: list[str]) -> list[str]:
     return list(dict.fromkeys(part for label in labels for part in label.split("/") if part))
 
 
-def packet(old: bytes | None, labels: list[str] | None, caption: str | None) -> bytes:
-    """An XMP packet with everything that was in the old one."""
+def packet(old: bytes | None, labels: list[str] | None, caption: str | None, drop: list[str] = ()) -> bytes:
+    """An XMP packet with everything that was in the old one, but for the properties in `drop`."""
     for prefix, uri in PREFIXES.items():
         ElementTree.register_namespace(prefix, uri)
     if old:
@@ -76,6 +77,11 @@ def packet(old: bytes | None, labels: list[str] | None, caption: str | None) -> 
     parts = rdf.findall(f"{{{RDF}}}Description")
     if not parts:
         parts = [ElementTree.SubElement(rdf, f"{{{RDF}}}Description", {f"{{{RDF}}}about": ""})]
+    for part in parts:
+        for name in drop:
+            part.attrib.pop(name, None)
+            for node in part.findall(name):
+                part.remove(node)
     there, others = set(), []
     for name in (*(LABELS if labels is not None else ()), *(CAPTION if caption is not None else ())):
         for part in parts:
@@ -109,8 +115,9 @@ def packet(old: bytes | None, labels: list[str] | None, caption: str | None) -> 
 
 
 # ---- JPEG
-def _jpeg(data: bytes, labels, caption) -> bytes:
-    parts, at = [], 2                           # [marker, contents, where the contents began]
+def _split(data: bytes) -> tuple[list[list], int]:
+    """[marker, contents, where the contents began] for all in front of the picture, and where that begins."""
+    parts, at = [], 2
     while data[at:at + 2] != b"\xff\xda":
         if at + 4 > len(data) or data[at] != 0xFF:
             raise Unfit("damaged JPEG")
@@ -122,7 +129,52 @@ def _jpeg(data: bytes, labels, caption) -> bytes:
             raise Unfit("damaged JPEG")
         parts.append([data[at + 1], data[at + 4:at + 2 + size], at + 4])
         at += 2 + size
-    picture = data[at:]
+    return parts, at
+
+
+def _join(data: bytes, parts: list[list], at: int) -> bytes:
+    if any(len(body) + 2 > SEGMENT for _marker, body, _at in parts):
+        raise Unfit("too much text")
+    start = 2                                   # where each of them begins now
+    places = []
+    for _marker, body, _at in parts:
+        places.append(start + 4)
+        start += 4 + len(body)
+    for part, now in zip(parts, places):
+        if part[0] == 0xE2 and part[1][:4] == b"MPF\0":     # says where a second picture lies, such as the one with the HDR light
+            part[1] = _second(part[1], start - at, (start - now) - (at - part[2]))
+    return data[:2] + b"".join(b"\xff" + bytes([m]) + (len(b) + 2).to_bytes(2, "big") + b for m, b, _at in parts) + data[at:]
+
+
+def exif(data: bytes, make) -> bytes:
+    """The file with other Exif. make: from what it has now, or None, to what it is to have."""
+    try:
+        if data[:2] == b"\xff\xd8":
+            parts, at = _split(data)
+            mine = next((p for p in parts if p[0] == 0xE1 and p[1].startswith(b"Exif\0\0")), None)
+            body = b"Exif\0\0" + make(mine[1][6:] if mine else None)
+            if mine:
+                mine[1] = body
+            else:
+                parts.insert(1 if parts and parts[0][0] == 0xE0 else 0, [0xE1, body, None])
+            return _join(data, parts, at)
+        if data[:8] == PNG and data[12:16] == b"IHDR":
+            at = 8
+            while at + 12 <= len(data):
+                size, kind = struct.unpack_from(">I4s", data, at)
+                if at + 12 + size > len(data):
+                    raise Unfit("damaged PNG")
+                if kind == b"eXIf":
+                    return data[:at] + _chunk(kind, make(data[at + 8:at + 8 + size])) + data[at + 12 + size:]
+                at += 12 + size
+            return data[:33] + _chunk(b"eXIf", make(None)) + data[33:]
+    except (struct.error, IndexError) as exc:
+        raise Unfit("damaged") from exc
+    raise Unfit("not a JPEG or PNG")
+
+
+def _jpeg(data: bytes, labels, caption) -> bytes:
+    parts, at = _split(data)
     of = lambda marker, start: next((p for p in parts if p[0] == marker and p[1].startswith(start)), None)
     exif, xmp = of(0xE1, b"Exif\0\0"), of(0xE1, XMP)
     first = 1 if parts and parts[0][0] == 0xE0 else 0
@@ -147,17 +199,7 @@ def _jpeg(data: bytes, labels, caption) -> bytes:
             where, room = parts.index(blocks[0]), SEGMENT - 2 - len(PHOTOSHOP)
             parts = [p for p in parts if not any(p is b for b in blocks)]
             parts[where:where] = [[0xED, PHOTOSHOP + new[n:n + room], None] for n in range(0, len(new), room)]
-    if any(len(body) + 2 > SEGMENT for _marker, body, _at in parts):
-        raise Unfit("too much text")
-    start = 2                                   # where each of them begins now
-    places = []
-    for _marker, body, _at in parts:
-        places.append(start + 4)
-        start += 4 + len(body)
-    for part, now in zip(parts, places):
-        if part[0] == 0xE2 and part[1][:4] == b"MPF\0":     # says where a second picture lies, such as the one with the HDR light
-            part[1] = _second(part[1], start - at, (start - now) - (at - part[2]))
-    return data[:2] + b"".join(b"\xff" + bytes([m]) + (len(b) + 2).to_bytes(2, "big") + b for m, b, _at in parts) + picture
+    return _join(data, parts, at)
 
 
 def _second(body: bytes, grown: int, after: int) -> bytes:
@@ -205,6 +247,9 @@ def _put(tiff: bytes, wanted: int, kind: int, text: bytes, new: bool) -> bytes:
             if struct.unpack_from(order + "H", entries[mine], 2)[0] == kind and 4 < len(text) <= room and where + room <= len(tiff):
                 out[where:where + room] = text.ljust(room, b"\0")
                 return bytes(out)
+            if room > 4 and struct.unpack_from(order + "H", entries[mine], 2)[0] in (1, 2, 7):
+                rest = [struct.unpack_from(order + "HII", e, 2) for i, e in enumerate(entries) if i != mine]
+                wipe(out, where, room, [(at, SIZES.get(k, 0) * n) for k, n, at in rest if SIZES.get(k, 0) * n > 4])
         if len(text) > 4:
             out += b"\0" * (len(out) % 2)
             value = struct.pack(order + "I", len(out))
@@ -223,7 +268,47 @@ def _put(tiff: bytes, wanted: int, kind: int, text: bytes, new: bool) -> bytes:
         raise Unfit("damaged Exif") from exc
 
 
-def _photoshop(body: bytes, labels, caption) -> bytes:
+def wipe(out: bytearray, where: int, size: int, others: list[tuple[int, int]]) -> bool:
+    """What is taken away is not to be found in the file any more, unless something else uses the same bytes. others: (where, size)."""
+    if where + size > len(out) or any(at < where + size and where < at + n for at, n in others):
+        return False
+    out[where:where + size] = bytes(size)
+    return True
+
+
+def forget(data: bytes, names: list[str], sets: list[int]) -> bytes:
+    """The file without these properties in XMP and these kinds of words in IPTC. The same bytes if it has none of them."""
+    short = [name.split("}")[1].encode() for name in names]
+    try:
+        if data[:2] == b"\xff\xd8":
+            parts, at = _split(data)
+            before = [p[1] for p in parts]
+            for p in parts:
+                if p[0] == 0xE1 and p[1].startswith(XMP) and any(x in p[1] for x in short):
+                    p[1] = XMP + packet(p[1][len(XMP):], None, None, names)
+            blocks = [p for p in parts if p[0] == 0xED and p[1].startswith(PHOTOSHOP)]
+            body = b"".join(p[1][len(PHOTOSHOP):] for p in blocks)
+            if any(bytes((0x1C, 2, kind)) in body for kind in sets):
+                body, room, first = _photoshop(body, None, None, sets), SEGMENT - 2 - len(PHOTOSHOP), parts.index(blocks[0])
+                parts = [p for p in parts if not any(p is b for b in blocks)]
+                parts[first:first] = [[0xED, PHOTOSHOP + body[n:n + room], None] for n in range(0, len(body), room)]
+            return data if [p[1] for p in parts] == before else _join(data, parts, at)
+        if data[:8] == PNG:
+            at = 8
+            while at + 12 <= len(data):
+                size, kind = struct.unpack_from(">I4s", data, at)
+                body = data[at + 8:at + 8 + size]
+                if kind == b"iTXt" and body.startswith(PNG_XMP[:18]) and (body[18] or any(x in body for x in short)):
+                    if body[18]:
+                        raise Unfit("packed XMP")
+                    return data[:at] + _chunk(b"iTXt", PNG_XMP + packet(body[20:].split(b"\0", 2)[2], None, None, names)) + data[at + 12 + size:]
+                at += 12 + size
+    except (struct.error, IndexError, UnicodeError) as exc:
+        raise Unfit("damaged") from exc
+    return data
+
+
+def _photoshop(body: bytes, labels, caption, drop=()) -> bytes:
     """The words go first, since programs look for them in the first part only."""
     at, words, out = 0, b"", b""
     while at + 12 <= len(body) and body[at:at + 4] == b"8BIM":
@@ -234,7 +319,7 @@ def _photoshop(body: bytes, labels, caption) -> bytes:
         if start + size > len(body):
             raise Unfit("damaged Photoshop data")
         if kind == RESOURCE:
-            inner = _iptc(body[start:start + size], labels, caption)
+            inner = _iptc(body[start:start + size], labels, caption, drop)
             words += body[at:at + 6 + name] + struct.pack(">I", len(inner)) + inner + b"\0" * (len(inner) % 2)
         elif kind != DIGEST:                    # that one says that nobody has changed the words
             out += body[at:start + size].ljust(start + size + size % 2 - at, b"\0")
@@ -244,7 +329,7 @@ def _photoshop(body: bytes, labels, caption) -> bytes:
     return words + out + body[at:] if words else body
 
 
-def _iptc(data: bytes, labels, caption) -> bytes:
+def _iptc(data: bytes, labels, caption, drop=()) -> bytes:
     sets, at = [], 0
     while at + 5 <= len(data) and data[at] == 0x1C:
         record, kind, size = struct.unpack_from(">BBH", data, at + 1)
@@ -262,6 +347,7 @@ def _iptc(data: bytes, labels, caption) -> bytes:
             return raw if utf8 else raw.decode("cp1252", "replace").encode("utf-8")
     first = [(1, 90, b"\x1b%G")] + [s for s in sets if s[0] == 1 and s[1] != 90]
     rest = [(r, k, raw if k == 0 else text(raw) if r == 2 and k < 200 and k != 125 else raw) for r, k, raw in sets if r != 1]
+    rest = [s for s in rest if s[0] != 2 or s[1] not in drop]
     if labels is not None:
         rest = [s for s in rest if s[:2] != (2, 25)] + [(2, 25, x.encode("utf-8")) for x in flat(labels)]
     if caption is not None:

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QDateEdit, QHBoxLayout, QLabel,
 from core.config import DIALOG_TEXT, FIRST_YEAR
 from core.language import many, tr
 from ui.glass import Dialog
+from ui.theme import signed
 
 
 def shifted(before: dict[str, str], first: str, to: datetime, same: bool) -> dict[str, str]:
@@ -57,18 +58,20 @@ class MomentDialog(Dialog):
             label.setProperty("muted", True)
             label.setFixedWidth(DIALOG_TEXT)
         hint.setMinimumHeight(hint.heightForWidth(DIALOG_TEXT))         # the window stays as it is when the words change
-        self.b_own = QPushButton(many(n, "Bruk datoen i &filen", "Bruk datoene i f&ilene"))
+        self.b_own = signed(QPushButton(many(n, "Bruk datoen i &filen", "Bruk datoene i f&ilene")), "file")
         self.b_own.clicked.connect(self._as_the_files)
         self.b_own.setVisible(given)
-        ok, cancel = QPushButton(tr("&Endre"), default=True), QPushButton(tr("&Avbryt"))
+        ok, cancel = QPushButton(tr("&Endre"), default=True), signed(QPushButton(tr("&Avbryt")), "close")
         ok.setProperty("kind", "primary")
+        signed(ok, "check")
         ok.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(self.b_own)
         buttons.addStretch()
-        buttons.addWidget(ok)
         buttons.addWidget(cancel)
+        buttons.addWidget(ok)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 18)
         lay.setSpacing(12)

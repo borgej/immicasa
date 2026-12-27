@@ -202,6 +202,15 @@ class Button(QPushButton):
                               self.side, self.gap))
 
 
+def signed(button: QPushButton, glyph: str) -> QPushButton:
+    """An icon on a button in a dialog, after its kind is set. The same ones everywhere: a cross for leaving, a disk for saving."""
+    button.setProperty("signed", True)
+    button.setIconSize(QSize(16 + config.SIGN_GAP, 16))
+    button.setIcon(icon(glyph, theme().on_accent if button.property("kind") == "primary" else None, 16, config.SIGN_GAP))
+    button.style().polish(button)               # those in a message have their look already
+    return button
+
+
 class ShortLabel(QLabel):
     """One line that is shortened with an ellipsis when there is no room. The tooltip has all of it."""
 
@@ -251,6 +260,34 @@ class Check(QCheckBox):
         p.setPen(t.text if self.isEnabled() else t.muted)
         p.drawText(self.rect().adjusted(self.BOX + 10, 0, 0, 0),
                    Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextShowMnemonic, self.text())
+
+
+class Toggle(Check):
+    """Turns a whole part of the app on or off. Told by where the knob is as well as by the colour."""
+    WIDE, HIGH = 40, 20
+
+    def sizeHint(self) -> QSize:
+        words = self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic, self.text())
+        return QSize(self.WIDE + 14 + words.width() + 4, max(32, words.height() + 6))
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _e) -> None:
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(1, (self.height() - self.HIGH) / 2, self.WIDE - 2, self.HIGH)
+        on = self.isChecked()
+        p.setPen(QPen(t.text if on and self.hasFocus() else t.accent if on or self.hasFocus() else t.edge, 2 if self.hasFocus() else 1))
+        p.setBrush(t.accent if on else t.canvas)
+        p.drawRoundedRect(box, self.HIGH / 2, self.HIGH / 2)
+        knob = QRectF(0, 0, 12, 12)
+        knob.moveCenter(box.center())
+        knob.moveLeft(box.right() - 16 if on else box.left() + 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(t.on_accent if on else t.edge)
+        p.drawEllipse(knob)
+        p.setPen(t.text if self.isEnabled() else t.muted)
+        p.drawText(self.rect().adjusted(self.WIDE + 14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextShowMnemonic, self.text())
 
 
 class Slider(QSlider):
@@ -432,6 +469,8 @@ def stylesheet() -> str:
     QPushButton:hover {{ background: {t['hover']}; }}
     QPushButton:focus {{ border: 2px solid {t['accent']}; }}
     QPushButton:disabled {{ color: {t['faint']}; }}
+    QPushButton[signed="true"] {{ padding: 0 16px 0 12px; }}
+    QMessageBox, QDialogButtonBox {{ button-layout: 3; }}
     QPushButton[kind="quiet"] {{ background: transparent; border: 2px solid transparent; padding: 0 10px; min-height: 32px; }}
     QPushButton[kind="quiet"]:hover {{ background: {t['hover']}; }}
     QPushButton[kind="quiet"]:pressed, QPushButton[kind="quiet"]:checked {{ background: {t['line']}; }}

@@ -593,7 +593,7 @@ class StartDialog(Dialog):
         self.immich.setVisible(server)
         lay.addWidget(self.immich)
         lay.addSpacing(4)
-        self.ok, row = buttons(self, tr("&Start") if fetched else tr("&Last ned og start"))
+        self.ok, row = buttons(self, tr("&Start") if fetched else tr("&Last ned og start"), "play" if fetched else "download")
         lay.addLayout(row)
         self.restyle()
 

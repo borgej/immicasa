@@ -13,7 +13,7 @@ from core.wanted import CAMERA, NO_STARS, PLACES
 from ui.dialogs import GAP, buttons, tick
 from ui.glass import Dialog
 from ui.glide import Glide
-from ui.theme import Check, Choice
+from ui.theme import Check, Choice, signed
 
 IDENT = Qt.ItemDataRole.UserRole
 ASKED = dict(zip((*PLACES, *CAMERA), ("country", "state", "city", "camera-make", "camera-model", "camera-lens-model")))
@@ -139,8 +139,8 @@ class LocalSearch(Dialog):
         self.changed = span(wanted.get("changed_from", ""), wanted.get("changed_to", ""), tr("Filen er endret"))
         self.kinds = SearchDialog._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
         self.star = Check(tr("Bare med stjerne"), checked=bool(wanted.get("favorite")))
-        self.ok, row = buttons(self, tr("&Søk"))
-        reset = QPushButton(tr("&Nullstill"), autoDefault=False)
+        self.ok, row = buttons(self, tr("&Søk"), "search")
+        reset = signed(QPushButton(tr("&Nullstill"), autoDefault=False), "reset")
         reset.clicked.connect(self._reset)
         row.insertWidget(0, reset)
         first = QHBoxLayout()
@@ -228,8 +228,8 @@ class SearchDialog(Dialog):
         self.kinds = self._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
         self.marks = {name: Check(said, checked=bool(wanted.get(name))) for name, said in (
             ("favorite", tr("Favoritter")), ("no_album", tr("Ikke i noe album")), ("archive", tr("I arkivet")))}
-        self.ok, row = buttons(self, tr("&Søk"))
-        reset = QPushButton(tr("&Nullstill"), autoDefault=False)
+        self.ok, row = buttons(self, tr("&Søk"), "search")
+        reset = signed(QPushButton(tr("&Nullstill"), autoDefault=False), "reset")
         reset.clicked.connect(self._reset)
         row.insertWidget(0, reset)
 

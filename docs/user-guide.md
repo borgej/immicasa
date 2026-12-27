@@ -19,9 +19,9 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
   At the bottom you see the name, time and size of one selected picture, or the number and total size of several.
 - **Search:** in Immich by content (“children on the beach”) or file name. On the PC the hits come while you type, from file names, folders, labels and captions. Esc takes you back.
 - **Search on the PC:** choose beside the search field whether to look everywhere or only in file names, folders, labels, captions or people. * stands for anything and ? for one character: `IMG_2024*`. Then the whole name must fit. Under **Filters** you choose when the picture was taken, when the file was changed, star and type. That works without words too.
-- **Smart search on the PC:** choose **Content** beside the search field, type what you are looking for, such as beach, mountain or children swimming, and press Enter. The first time, 1.6 GB is downloaded, and each picture is looked at once in the background: about half an hour for 10,000 pictures. You can search meanwhile. Everything happens on your PC. It can be turned off and removed in **Settings**, **General**.
+- **Smart search on the PC:** choose **Content** beside the search field, type what you are looking for, such as beach, mountain or children swimming, and press Enter. The first time, 1.6 GB is downloaded, and each picture is looked at once in the background: about half an hour for 10,000 pictures. You can search meanwhile. Everything happens on your PC. You can also turn it on, turn it off and remove it in **Settings**, **Smart search**.
 - **Model for faces:** in **Settings**, **People** you can choose between four models, from the fastest to the most accurate. If you change it, all pictures are looked through again, and the names stay.
-- **Hide pictures by file name:** Ctrl+Shift+H hides screenshots, for example, among the other pictures, on the PC and in Immich, and shows them again. You choose the names in **Settings**, **Viewing**. An eye with a line through it above the pictures shows that something is hidden. They are still shown in folders and albums, and when you search.
+- **Screenshots:** turn on the label for screenshots in **Settings**, **Screenshots**, and they are known by their file name or folder and get a label of their own. You choose the names and the label. This is for files on the PC, and the label is not written in the files. The button with the eye above the pictures (Ctrl+Shift+H) hides them among the other pictures and shows them again. They are still shown in folders and albums, when you choose the label, and when you search. Pictures in Immich can be hidden by their file name.
 - **Select several:** Ctrl+click selects one more, Shift+click selects all up to there, and Ctrl+Shift+click adds another row to what you have selected.
 - **Filters in Immich:** press **Filters** beside the search field to choose people, labels, country, region, town, camera, lens, dates, stars and more. They can be used with words or alone, and the number on the button shows how many are in use.
 - **Storage:** at the bottom of the side list for Immich you see how much is used.
@@ -29,7 +29,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Colours:** open the list **All colours** above the pictures (Ctrl+Shift+F) and choose a colour. The number on the right shows how many pictures have it. It can be combined with folders, albums, labels and searches. You can also type “colour:blue” or “colour:black-and-white” in the search field.
 - **The window:** size and place are remembered. The version is in the title bar.
 - **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else is saved on the pictures or as new copies, as you choose in the list **Save**. Animated pictures can only be saved as copies, and become still pictures. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
-- **Picture view:** film strip, zoom with buttons or a slider, and large arrows to the previous and next picture. **Edit** (E) opens the editing tools on the left. On the right are date, place, camera, histogram, who is in the picture and the caption. Write the caption right in the field and press Enter, or Shift+Enter for a new line. Click a date, person, place, camera or label to see the other pictures. From a date, **Back** takes you to the same place in **All pictures**, also when you came from a person or an album. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
+- **Picture view:** film strip, zoom with buttons or a slider, and large arrows to the previous and next picture. **Edit** (E) opens the editing tools on the left. On the right are date, place, camera, histogram, who is in the picture and the caption. Write the caption right in the field and press Enter, or Shift+Enter for a new line. Below it, **EXIF data …** opens [everything written in the file](#exif-data). Click a date, person, place, camera or label to see the other pictures. From a date, **Back** takes you to the same place in **All pictures**, also when you came from a person or an album. **Show on map** opens the place in Google Maps, OpenStreetMap, Google Earth or GeoHack.
 - **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them on the left, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
@@ -45,7 +45,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 Press **Folders** and choose what to include. Each folder can be set to **Always search**, **Search once** or **Leave out**, and
 subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
 
-- The picture files are only changed when you save an edit on the picture, and then the original is kept. Stars, albums, labels and captions are stored in the app's own database. You can choose to save captions and labels in the files too, see [Labels](#labels).
+- The picture files are only changed when you save an edit or new EXIF data on the picture, and then the original is kept. Stars, albums, labels and captions are stored in the app's own database. You can choose to save captions and labels in the files too, see [Labels](#labels).
 - **Right-click an open picture** for full screen, slide show, the whole picture or 100%, cropping, copying and trash. For files on this PC there are also **Open with**, **Show in File Explorer** and **Properties**.
 - **Copy** (Ctrl+C) puts the picture on the clipboard. For files on this PC the files come along, so they can be pasted in File Explorer. From Immich, one picture at a time is copied.
 - **Move to folder** moves files on this PC to another folder in the library on the same disk. Stars, labels and people go with them, and you can undo it. If the name is taken, the file gets a number.
@@ -241,12 +241,27 @@ When you use **To Immich**, the
 labels and the caption are sent along in a sidecar file (XMP). If the picture is in Immich already, only the labels are added.
 If you remove *all* the labels from a picture, Immich may still read those that are in the picture file itself.
 
+## EXIF data
+
+Open a picture and choose **EXIF data …** below the caption. It shows everything the camera and other programs have written in the file: camera and exposure,
+dates, copyright, place and more. Search in names and values at the top.
+
+Double-click a value to change it, or clear the field to remove it. **Show empty fields too** gives you those the picture does not have, such as `Artist` and
+`Copyright`. To remove the place from a picture, clear the fields under **Place (GPS)**. Nothing is written until you press **Save**. The picture is not
+compressed again, the file keeps its date, and the original is kept. You find **Bring back the original** among the editing tools.
+The original still has what you removed, in the hidden folder `.immicasa-originals`.
+
+This is for JPEG and PNG on the PC. For other file types, and for pictures in Immich, you can see the data but not change them. In Immich you change the date,
+place and caption in the app. Fields about how the file is laid out, and the camera's own notes (`MakerNote`), can only be seen.
+
 ## Settings
 
-The settings (Ctrl+, or the menu at the top right) have five pages: **General**, **Viewing**, **People**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
+The settings (Ctrl+, or the menu at the top right) have seven pages: **General**, **Viewing**, **People**, **Smart search**, **Screenshots**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
 wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
-Under **Immich** you add, change or remove the server. Removing it deletes the API key from this PC, and changes nothing on the server.
+Face recognition and smart search each have a switch at the top of their page. Below it you see how far the work has come.
+
+Under **Immich** you see whether the app is connected to the server, and what is wrong if it is not. There you also add, change or remove the server. Removing it deletes the API key from this PC, and changes nothing on the server.
 
 **Language** is *Same as Windows* to begin with: Norwegian when Windows is in Norwegian, and English otherwise. You can also choose one of them. It applies from the next time you open the app.
 
@@ -283,7 +298,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | T | Labels on the picture or the selected pictures |
 | Ctrl+A | Select all the pictures in the view, or none |
 | Ctrl+H / Ctrl+D | Hold the selection / clear the selection |
-| Ctrl+Shift+H | Hide or show pictures by file name |
+| Ctrl+Shift+H | Hide or show screenshots |
 | Ctrl+R / Ctrl+Shift+R | Rotate right / left |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | I | Show or hide the panel about the picture |

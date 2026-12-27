@@ -24,7 +24,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots can be hidden by their names. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label of their own and can be hidden with one click. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - The same picture elsewhere: exact copies, other versions of it, and those very much like it.
 - A map from OpenStreetMap with your pictures where they were taken.
@@ -38,6 +38,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Organise**
 
+- All the EXIF data in a picture, which you can change in JPEG and PNG on the PC without compressing the picture again.
 - Stars, albums, captions, and labels in levels (`Holiday/Italy`). Labels from Picasa, Lightroom, digiKam and Windows are read from the files.
 - People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, choose their main picture, and see the pictures where several are together. Set how thoroughly faces are looked for in pictures and in videos.
 - Correct when and where pictures were taken, one or many at a time, without changing the files.
@@ -105,11 +106,11 @@ Choose several pictures to put them together in a collage:
 
 ## Your pictures are safe
 
-- The files on the PC are only changed when you save an edit on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database. If you choose to, captions and labels are written in the files as well, without compressing the picture again.
+- The files on the PC are only changed when you save an edit or new EXIF data on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database. If you choose to, captions and labels are written in the files as well, without compressing the picture again.
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file. The password and PIN code for the locked folder are not kept at all.
-- The app talks to your Immich server. When it starts it also asks GitHub whether there is a newer version. GitHub is only told which version you have, and you can turn it off in the settings. The map fetches its pieces from OpenStreetMap. When you turn on face recognition, a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The model (InsightFace buffalo_l) is for non-commercial use only. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
+- The app talks to your Immich server. When it starts it also asks GitHub whether there is a newer version. GitHub is only told which version you have, and you can turn it off in the settings. The map fetches its pieces from OpenStreetMap. When you turn on face recognition, a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The models (InsightFace) are for non-commercial use only. Smart search in local files works the same way, with the model SigLIP2. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
 ## Getting started
 

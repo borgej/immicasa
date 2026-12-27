@@ -13,7 +13,10 @@ from core import config as C
 from core.library import file_size
 from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
 from ui.glass import Dialog
-from ui.theme import Button, Check, Choice, Slider, icon
+from ui.faces import DONE, OFF, words as faces_words
+from ui.folders import ContactLine
+from ui.seeing import words as content_words
+from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed
 
 AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
 WHEELS = (("step", tr("Blar mellom bilder")), ("zoom", tr("Zoomer inn og ut")))
@@ -85,8 +88,8 @@ TUNED = {
     "faces_same": (tr("Likhet for samme person"), tr("Høyere blander sjeldnere to personer, men lar flere ansikter stå uten navn."), C.FACE_SAME_RANGE,
                    percent, C.FACE_SAME),
     "faces_group": (tr("Bilder før en ny person"), tr("Så mange like ansikter må til før noen uten navn vises blant personene."), C.FACE_GROUP_RANGE, str, C.FACE_GROUP)}
-PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")),
-         ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
+PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")),
+         ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 
 
@@ -97,13 +100,15 @@ class SettingsDialog(Dialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Innstillinger"))
         self._was = {name: conf[name] for name in TUNED}
+        self.over = False                       # closed: answers that come now are too late
         self.wish = ""                          # what to do about the Immich server when the rest is saved: "connect" or "forget"
         server = conf["server"]
-        self.b_server = QPushButton(tr("Bytt Immi&ch-server …") if server else tr("Legg til Immi&ch-server …"))
+        self.b_server = signed(QPushButton(tr("Bytt Immi&ch-server …") if server else tr("Legg til Immi&ch-server …")), "server")
         self.b_server.clicked.connect(lambda: self._about_server("connect"))
-        self.b_forget = QPushButton(tr("Fjern server …"))
+        self.b_forget = signed(QPushButton(tr("Fjern server …")), "trash")
         self.b_forget.clicked.connect(lambda: self._about_server("forget"))
         self.b_forget.setVisible(bool(server))
+        self.contact = ContactLine(tr("Kobler til {server} …", server=server))
         servers = QHBoxLayout()
         servers.setSpacing(8)
         servers.addWidget(self.b_server)
@@ -123,8 +128,18 @@ class SettingsDialog(Dialog):
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.hide_names = QLineEdit(conf["hide_names"], placeholderText="Screenshot*")
-        self.hide_names.setAccessibleName(tr("Navn som skjules"))
-        self.hide_on = Check(tr("Skjul dem nå"), checked=conf["hide"])
+        self.shots = Toggle(tr("Sett etikett på skjermbilder"), checked=conf["shots"])
+        self.shots_state = QLabel(wordWrap=True)
+        self.shots_state.setProperty("muted", True)
+        self.shots_state.hide()
+        self.shots_label = QLineEdit(conf["shots_label"], placeholderText=tr("Skjermbilde"))
+        self.hide_on = Check(tr("Skjul skjermbilder i visningene"), checked=conf["hide"] and conf["shots"])
+        self.hide_immich = Check(tr("Skjul dem i Immich også, ut fra filnavnet"), checked=conf["hide_immich"])
+        self.hide_immich.setVisible(bool(server))
+        self.hide_immich.setEnabled(self.hide_on.isChecked())
+        self.hide_on.toggled.connect(self.hide_immich.setEnabled)
+        self.hide_on.toggled.connect(lambda on: on and self.shots.setChecked(True))         # it is the label that is hidden
+        self.shots.toggled.connect(lambda on: on or self.hide_on.setChecked(False))
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
         self.updates = Check(tr("Se etter n&y versjon når appen starter"), checked=conf["updates"])
         self.updates_auto = Check(tr("Oppdater uten &å spørre"), checked=conf["updates_auto"])
@@ -136,7 +151,7 @@ class SettingsDialog(Dialog):
         self.people_by = self._choice((("count", tr("Flest bilder")), ("name", tr("Navn"))), conf["people_by"])
         self.people_by.set_glyphs("photos", "letters")
         self.people_by.setAccessibleName(tr("Rekkefølgen på personer"))
-        self.faces = Check(tr("F&inn ansikter i bildene"), checked=bool(conf["faces"]))
+        self.faces = Toggle(tr("Kjenn igjen ans&ikter"), checked=bool(conf["faces"]))
         self.tuned = {name: Tuner(*about, conf[name]) for name, about in TUNED.items()}
         self.again = Check(tr("Let gjennom alt &på nytt når jeg lagrer"))
         usual = Button("reset", tr("Van&lige verdier"), kind="plain")
@@ -151,7 +166,13 @@ class SettingsDialog(Dialog):
         last.addWidget(usual)
         self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
         self.faces_immich.setVisible(bool(server))
-        self.content = Check(tr("Finn bilder ut fra hva som er i dem"), checked=conf["content"])
+        self.content = Toggle(tr("Finn bilder ut fra innholdet"), checked=conf["content"])
+        self._works = {}                        # what is known about the work behind the two
+        self.faces_state, self.content_state = QLabel(wordWrap=True), QLabel(wordWrap=True)
+        for state, switch in ((self.faces_state, self.faces), (self.content_state, self.content)):
+            state.setProperty("muted", True)
+            state.hide()
+            switch.toggled.connect(self._tell_works)
         self.model = Choice()
         for name, said in (("antelopev2", tr("Mest nøyaktig, størst")), ("buffalo_l", tr("Vanlig")), ("buffalo_m", tr("Raskere, overser flere små ansikter")),
                            ("buffalo_s", tr("Raskest, kjenner igjen færre"))):
@@ -191,8 +212,9 @@ class SettingsDialog(Dialog):
         self.problem.setProperty("problem", True)
         self.ok = QPushButton(tr("&Lagre"), default=True)
         self.ok.setProperty("kind", "primary")
+        signed(self.ok, "save")
         self.ok.clicked.connect(self.accept)
-        cancel = QPushButton(tr("&Avbryt"))
+        cancel = signed(QPushButton(tr("&Avbryt")), "close")
         cancel.clicked.connect(self.reject)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -235,8 +257,8 @@ class SettingsDialog(Dialog):
                  ((tr("S&tandardgamma"), light),)),
                 ("general", tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
                 ("general", tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
-                ("people", tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
-                 ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_immich))),
+                ("people", tr("Ansiktsgjenkjenning"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
+                 ((None, self.faces), (None, self.faces_state), (None, self.faces_immich), (tr("Rekkef&ølge"), self.people_by))),
                 ("people", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder og videoer ses gjennom på nytt. Navnene blir stående. Modellene er bare for ikke-kommersiell bruk."),
                  (("", self.model),)),
                 ("people", tr("Bilder"), "", by_name("faces_sure", "faces_small")),
@@ -246,13 +268,16 @@ class SettingsDialog(Dialog):
                 ("files", tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
                  "andre typer i en .xmp-fil ved siden av.") + (" " + tr("Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til.") if server else ""),
                  (("", self.in_files),)),
-                ("immich", "Immich", tr("Koblet til {server}.", server=server) if server else tr("Har du en Immich-server, kan du se og ordne bildene der også."),
-                 (("", servers),)),
-                ("show", tr("Skjul bilder etter filnavn"), tr("For eksempel skjermbilder. * står for hva som helst, og ; skiller navnene. De vises fortsatt i mapper og album, og når du søker. "
-                 "Ctrl+Shift+H slår det av og på."), (("", self.hide_names), ("", self.hide_on))),
+                ("immich", "Immich", "" if server else tr("Har du en Immich-server, kan du se og ordne bildene der også."),
+                 (*([(None, self.contact)] if server else []), (None, servers))),
+                ("shots", tr("Skjermbilder i lokale filer"), tr("De kjennes på navnet til filen eller mappen. * står for hva som helst, og ; skiller navnene. "
+                 "Tar du etiketten av et bilde, blir den av. Den lagres bare i ImmiCasa, ikke i filene."),
+                 ((None, self.shots), (None, self.shots_state), (tr("Navn"), self.hide_names), (tr("Etikett"), self.shots_label))),
+                ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker. "
+                 "Ctrl+Shift+H og knappen over bildene slår det av og på."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
-                ("general", tr("Smart søk i lokale filer"), tr("Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en."),
-                 (("", self.content),)),
+                ("content", tr("Smart søk i lokale filer"), tr("Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en."),
+                 ((None, self.content), (None, self.content_state))),
                 ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
@@ -267,6 +292,9 @@ class SettingsDialog(Dialog):
             form.setHorizontalSpacing(20)
             form.setVerticalSpacing(8)
             for label, field in rows:
+                if label is None:
+                    form.addRow(field)
+                    continue
                 if not label:
                     form.addRow("", field) if len(rows) > 2 else form.addRow(field)
                     continue
@@ -323,6 +351,36 @@ class SettingsDialog(Dialog):
         for b in (self.ok, self.b_server, self.b_forget):       # they save the rest as well
             b.setEnabled(not self.problem.text())
 
+    def follow(self, recognition, seeing) -> None:
+        """Say below the two switches how it goes."""
+        self._works = {"faces": (recognition, faces_words, recognition.wanted), "content": (seeing, content_words, parts.CONTENT)}
+        recognition.changed.connect(self._tell_works)
+        seeing.changed.connect(self._tell_works)
+        self._tell_works()
+
+    def tell_shots(self, n: int) -> None:
+        self.shots_state.setText(many(n, "1 fil har etiketten nå.", "{n} filer har etiketten nå."))
+        self.shots_state.show()
+
+    def _tell_works(self) -> None:
+        for name, (work, told, wanted) in self._works.items():
+            switch, state = getattr(self, name), getattr(self, name + "_state")
+            on, was = switch.isChecked(), bool(work.conf[name])
+            if on and not was:
+                text = tr("Starter når du lagrer.") if work.ready else tr("Når du lagrer, ser du hva som lastes ned, før noe starter.")
+            elif was and not on:
+                text = tr("Stopper når du lagrer.")
+            elif not on:
+                text = tr("Av.") if work.ready else tr("Av. Første gang lastes det ned {size}.", size=file_size(parts.size(wanted)))
+            elif work.state == DONE:
+                text = tr("På. Alle bildene er sett gjennom.")
+            elif work.state == OFF:             # Immich is showing, and the library on the PC has not been opened
+                text = tr("På. Fortsetter når du åpner lokale filer.")
+            else:
+                text = ": ".join(filter(None, told(work))) + "."
+            state.setText(text)
+            state.show()
+
     @property
     def retuned(self) -> set[str]:
         """Those that are not as they were."""
@@ -339,7 +397,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

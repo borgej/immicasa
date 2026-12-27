@@ -449,7 +449,7 @@ class RenameDialog(Dialog):
         note = tr("Navnet på selve filen endres. Du kan angre med Ctrl+Z.")
         self.note = QLabel(note if one else tr("Nummereres etter når bildene er tatt. ") + note, wordWrap=True)
         self.note.setProperty("muted", True)
-        self.ok, row = buttons(self, tr("&Gi nytt navn"))
+        self.ok, row = buttons(self, tr("&Gi nytt navn"), "edit")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(14)
