@@ -594,6 +594,7 @@ def test_a_question_has_a_letter_for_each_answer(win, monkeypatch, action):  # n
 def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  # noqa: F811
     from PySide6.QtCore import QPoint
     from PySide6.QtGui import QKeySequence as Q
+    win.conf["server"] = "http://immich.test"
     open_local(win)
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))

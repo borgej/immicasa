@@ -89,7 +89,7 @@ GLYPHS = {
     "tools": "\ue90f", "brush": "\ue771", "letters": "\ue8d2", "sort": "\ue8cb", "full": "\ue740", "sound": "\ue767", "silent": "\ue74f", "full_end": "\ue73f", "select_all": "\ue73a", "select_none": "\ue739", "globe": "\ue774", "falling": "\ue74b", "video": "\ue714", "whole": "\ue9a6", "actual": "\ue8a3", "own_size": "\ue73f", "width": "\ue8ab", "height": "\ue8cb", "fill": "\ue740", "export": "\uede1", "more": "\ue712", "pin": "\ue718", "close": "\ue711", "right": "\ue76c",
     "down": "\ue70d", "left": "\ue76b", "back": "\ue72b", "slides": "\ue786", "turn": "\ue7ad", "crop": "\ue7a8",
     "movie": "\ue8b2", "undo": "\ue7a7", "save": "\ue74e", "save_copy": "\uea35", "info": "\ue946", "play": "\ue768", "pause": "\ue769", "place": "\ue707",
-    "camera": "\ue722", "zoom_in": "\ue8a3", "zoom_out": "\ue71f", "check": "\ue73e", "file": "\ue8a5",
+    "filter": "\ue71c", "camera": "\ue722", "zoom_in": "\ue8a3", "zoom_out": "\ue71f", "check": "\ue73e", "file": "\ue8a5",
     "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
 }
 
@@ -407,6 +407,9 @@ def stylesheet() -> str:
     QDialog {{ background: {t['panel']}; }}
     QLabel[muted="true"] {{ color: {t['muted']}; }}
     QLabel[heading="true"] {{ font-weight: 600; }}
+    QListWidget[index="true"] {{ background: transparent; border: none; outline: none; }}
+    QListWidget[index="true"]::item {{ border-radius: 6px; padding-left: 8px; color: {t['text']}; }}
+    QListWidget[index="true"]::item:hover, QListWidget[index="true"]::item:selected {{ background: {t['hover']}; }}
     QLabel[problem="true"] {{ color: {t['red']}; }}
     QLabel[title="true"] {{ font-family: 'Segoe UI Variable Display','Segoe UI'; font-size: {TITLE}px; font-weight: 600; }}
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}

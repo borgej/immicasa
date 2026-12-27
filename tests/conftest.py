@@ -4,6 +4,7 @@ closed after a test has put its own folder back would otherwise write in the rea
 import atexit
 import os
 import shutil
+import sys
 import tempfile
 
 import pytest
@@ -27,6 +28,14 @@ def no_real_maps(monkeypatch):
     from core import config
     monkeypatch.setattr(config, "MAP_TILES", "http://127.0.0.1:9/{z}/{x}/{y}.png")
     monkeypatch.setattr(config, "MAP_SEARCH", "http://127.0.0.1:9/search")
+
+
+@pytest.fixture(autouse=True)
+def no_real_server(monkeypatch):
+    from core import api
+    monkeypatch.setattr(api, "answers", lambda _server: True)
+    if window := sys.modules.get("ui.window"):
+        monkeypatch.setattr(window, "answers", lambda _server: True)
 
 
 @pytest.fixture(autouse=True)

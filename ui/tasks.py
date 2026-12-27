@@ -78,6 +78,7 @@ class Thumbnails(QObject):
         self._cond = threading.Condition()
         self._stop = False
         self._faces_age = 0                     # goes up each time they are forgotten
+        self._secret: set[str] = set()          # pictures that must not be stored on the disk
         self._old: set[str] = set()             # faces that are shown until the new ones have come
         self._loaded.connect(self._store)
         self._threads = [threading.Thread(target=self._work, daemon=True) for _ in range(config.THUMB_WORKERS)]
@@ -134,6 +135,16 @@ class Thumbnails(QObject):
         self._old.add(key)
         self.want([(key, "person", ident)], replace=False)
 
+    def forget(self, ids: list[str]) -> None:
+        """Pictures nobody is to find here any more, nor as they were before they were changed."""
+        self._secret |= set(ids)                # before the files go: one may be on its way in
+        for ident in ids:
+            for key in [k for k in self._memory if k.startswith(ident + "-")]:
+                del self._memory[key]
+            for path in (self._dir / ident[:2]).glob(ident + "-*"):
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+
     def forget_failures(self) -> None:
         with self._cond:
             self._failed.clear()
@@ -184,6 +195,8 @@ class Thumbnails(QObject):
         image = QImage()
         if data and by_hand:
             return unpacked(data)
+        if ident in self._secret:
+            return QImage()
         if data:
             tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
             try:
@@ -194,6 +207,8 @@ class Thumbnails(QObject):
                     tmp.unlink()
                 else:
                     os.replace(tmp, path)
+                    if ident in self._secret:   # it was put in the locked folder meanwhile
+                        path.unlink(missing_ok=True)
             except OSError:                     # a full disk, or somebody else is saving the same one: it can be shown anyway
                 with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)

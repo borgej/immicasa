@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import math
+import struct
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QRectF, QResource, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPainter, QTransform
 
 from core.language import tr
@@ -29,9 +31,9 @@ SOLID = QImage.Format.Format_RGB32, QImage.Format.Format_RGB888, QImage.Format.F
 TURNS = {1: (0, 1), 2: (0, -1), 3: (180, 1), 4: (180, -1), 5: (90, -1), 6: (90, 1), 7: (270, -1), 8: (270, 1)}
 
 
-def decode(data: bytes) -> QImage:
+def decode(data: bytes, unpack=None) -> QImage:
     """The right way up. Raises ValueError for formats Qt cannot read."""
-    image = unpacked(data)
+    image = (unpack or unpacked)(data)
     if image.isNull():
         raise ValueError(tr("ukjent bildeformat"))
     angle, mirror = TURNS[exif.orientation(data)]
@@ -56,6 +58,26 @@ def unpacked(data: bytes) -> QImage:
         if image is None:                       # no other way: a QBuffer needs Python while Qt has its lock, and stops everything too
             raise ValueError(tr("det er ikke plass til midlertidige filer på disken")) from exc
     return image
+
+
+def in_memory(data: bytes) -> QImage:
+    """For what must never be on the disk. The picture is made a resource in Qt, laid out as rcc does it: Qt then reads it without
+    Python, so it does not stop as described above."""
+    if not data:
+        return QImage()
+    name, code = uuid.uuid4().hex, 0
+    for letter in name:                         # how Qt finds a name
+        code = (code << 4) + ord(letter)
+        code = (code ^ (code & 0xF0000000) >> 23) & 0x0FFFFFFF
+    names = struct.pack(">HI", len(name), code) + name.encode("utf-16-be")
+    tree = struct.pack(">IHII", 0, 2, 1, 1) + struct.pack(">IHHHI", 0, 0, 0, 1, 0)       # a folder with one file in it
+    whole = b"qres" + struct.pack(">4I", 1, 20, 20 + len(tree) + len(names), 20 + len(tree)) + tree + names + struct.pack(">I", len(data)) + data
+    if not QResource.registerResourceData(whole, "/" + name):
+        return QImage()
+    try:
+        return in_file(f":/{name}/{name}")
+    finally:
+        QResource.unregisterResourceData(whole, "/" + name)
 
 
 def in_file(path: str) -> QImage:

@@ -329,9 +329,9 @@ def test_the_user_chooses_what_a_person_is_shown_with(lib, monkeypatch):
     assert lib.person_thumbnail(bo) == b"0.jpg"
 
 
-def in_video(c, i, *found, closely=False):
+def in_video(c, i, *found):
     s = os.stat(c.path(i))
-    c.set_faces(i, s.st_size, s.st_mtime, [(place, .9, print_, at) for place, print_, at in found], closely)
+    c.set_faces(i, s.st_size, s.st_mtime, [(place, .9, print_, at) for place, print_, at in found])
 
 
 def test_what_is_known_from_a_video_survives_a_closer_look(lib):
@@ -343,12 +343,11 @@ def test_what_is_known_from_a_video_survives_a_closer_look(lib):
     a, b = (r[0] for r in lib.db.execute("SELECT id FROM faces WHERE file = ? ORDER BY at", (i,)))
     lib.set_sorted([a, b], {a: ane, b: bo}, [])                 # found by itself
     lib.set_cover(ane, a)
-    lib.look_again_in_videos()
-    assert [r[0] for r in lib.without_faces() if r[0] in (i, other)] == [i]
+    lib.renew_faces()
+    assert {r[0] for r in lib.without_faces()} >= {i, other}
     wide = (0.0, 0.0, 1.0, 1.0)
-    in_video(lib, i, (wide, who(1, .1), 7000), closely=True)    # the chosen moment stays, though there is a larger one
+    in_video(lib, i, (wide, who(1, .1), 7000))    # the chosen moment stays, though there is a larger one
     assert lib.db.execute("SELECT at, x0 FROM faces WHERE id = ?", (a,)).fetchone()[:] == (500, LEFT[0])
-    lib.look_again_in_videos()                                  # it has been done closely
     assert i not in [r[0] for r in lib.without_faces()]
 
 
@@ -359,8 +358,8 @@ def test_a_video_that_cannot_be_read_the_second_time_keeps_its_people(lib):
     in_video(lib, i, (LEFT, who(1), 500))
     face, ane = lib.db.execute("SELECT id FROM faces WHERE file = ?", (i,)).fetchone()[0], lib.create_person("Ane")
     lib.set_sorted([face], {face: ane}, [])
-    lib.look_again_in_videos()
-    in_video(lib, i, closely=True)
+    lib.renew_faces()
+    in_video(lib, i)
     assert lib.person_count(ane) == 1
 
 

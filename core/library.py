@@ -13,6 +13,7 @@ from functools import wraps
 
 from core import language
 from core.language import decimal, many, tr
+from core.wanted import fields, told
 from core import colours, config
 from core.api import ImmichError
 
@@ -395,20 +396,22 @@ def one_view(client, title: str, asset_id: str) -> View:
 
 @_by_colour
 def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMIT, by: str = NEWEST, kind: str = "",
-                written: bool = False, **filters) -> View:
-    """written: what is written in the pictures, such as on a sign. Only Immich has read them."""
+                written: bool = False, described: bool = False, wanted: dict | None = None, **filters) -> View:
+    """written: what is written in the pictures, such as on a sign. Only Immich has read them. described: in the captions.
+    wanted: see core/wanted.py, for Immich."""
     if client.is_local:                 # every hit, month by month
         return timeline_view(client, tr("Søk: {query}", query=query), by=by, kind=kind, query=query, **filters)
     assets: list[Asset] = []
     page: int | None = 1
     while page and len(assets) < limit:
-        result = client.search("" if written else query, smart, page, config.SEARCH_PAGE, **({"ocr": query} if written else {}),
-                               **_order(client, NEWEST if smart else by, kind))
+        result = client.search("" if written or described else query, smart, page, config.SEARCH_PAGE,
+                               **({"ocr" if written else "description": query} if query and (written or described) else {})
+                               | _order(client, NEWEST if smart else by, kind) | fields(wanted or {}))
         assets += [asset_from_dto(d) for d in result["items"]]
         page = int(result["nextPage"]) if result.get("nextPage") else None
         if smart:                       # ranked by likeness: later pages are mostly noise
             break
-    title = tr("Søk: {query}", query=query)
+    title = tr("Søk: {query}", query=", ".join(filter(None, (query, told(wanted or {})))) or tr("alt"))
     if page and not smart:
         title += tr(" (de {n} første)", n=len(assets))
     return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=smart)

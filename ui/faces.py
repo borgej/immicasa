@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_CLOSE, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_KEPT_SIDE, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Engine, Stopped
 from core.faces import likeness
@@ -65,9 +65,8 @@ def pixels(path: str) -> tuple[bytes, int, int] | None:
     return None if image.isNull() else pixels_of(image)
 
 
-def moments(length: int, closely: bool = False) -> list[int]:
+def moments(length: int, every: int = FACE_FILM_GAP_S, most: int = FACE_FILM_MOST) -> list[int]:
     """Where to look in a video of this length, in ms."""
-    every, most = FACE_FILM_CLOSE if closely else (FACE_FILM_GAP_S, FACE_FILM_MOST)
     gap = max(every * 1000, length / most)
     return [round(gap * (n + .5)) for n in range(int(length / gap))] or [length // 2]
 
@@ -87,6 +86,7 @@ class Recognition(QObject):
         self._catalog = self._friends = None
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
+        self._age, self._keeping = 0, threading.Lock()         # goes up when everything is to be looked at again
         self._again = False                     # someone got a name: strangers may be known now
         self._late = self._met = False
         self._said.connect(self._pass_on)
@@ -144,6 +144,16 @@ class Recognition(QObject):
         self.start(self._catalog, self._friends)
 
     # ---- the work
+    def renew(self, catalog) -> None:
+        """Look at everything once more. Not on the GUI thread. What is being looked at now with the old settings does not count."""
+        with self._keeping:
+            self._age += 1
+        catalog.renew_faces()
+
+    def compare_again(self) -> None:
+        """What counts as the same person has changed."""
+        self._again = True
+
     def start(self, catalog, friends=None) -> None:
         """friends() gives the client for Immich, or None. Does nothing unless the user has turned it on."""
         self._catalog, self._friends = catalog, friends
@@ -276,10 +286,10 @@ class Recognition(QObject):
                     if data is False:
                         passed.add(row[0])
                         continue
-                    closely = self.conf["faces_closely"]
+                    conf, age = dict(self.conf), self._age      # they may be changed meanwhile
                     try:
-                        faces = (self._in_video(cancel, engine, data, closely) if isinstance(data, str) else
-                                 engine.ask("look", *data, FACE_SURE, FACE_SMALL) if data else [])
+                        faces = (self._in_video(cancel, engine, data, conf) if isinstance(data, str) else
+                                 engine.ask("look", *data, conf["faces_sure"], conf["faces_small"]) if data else [])
                         if cancel.is_set():
                             break
                     except Stopped:
@@ -295,10 +305,13 @@ class Recognition(QObject):
                     except (ValueError, OSError):    # it is not there now, or too much for the memory
                         passed.add(row[0])
                         continue
-                    if isinstance(data, str) and self.conf["faces_closely"] and not closely:
-                        rows.append(row)        # the user has just asked for more than this
+                    with self._keeping:
+                        if late := age != self._age:
+                            rows.append(row)
+                        else:
+                            catalog.set_faces(*row, faces)
+                    if late:
                         continue
-                    catalog.set_faces(*row, faces, closely and isinstance(data, str))
                     new += 1
                     if time.monotonic() - told > COLOUR_TELL_S:
                         told = time.monotonic()
@@ -316,14 +329,14 @@ class Recognition(QObject):
         return ASKING if trying and facts["left"] > len(passed) else DONE
 
     @staticmethod
-    def _in_video(cancel, engine: Engine, path: str, closely: bool = False) -> list[tuple]:
+    def _in_video(cancel, engine: Engine, path: str, conf: dict) -> list[tuple]:
         """Everyone who is in it, once each, from where they are seen best."""
         places: list[int] = []
         found: list[tuple] = []
         done = 0
 
         def which(length: int) -> list[int]:
-            places[:] = places or moments(length, closely)
+            places[:] = places or moments(length, conf["faces_film_every"], conf["faces_film_most"])
             return places[done:done + FACE_FILM_PART]
         clear = lambda f: f[1] * (f[0][2] - f[0][0]) * (f[0][3] - f[0][1])
         while not cancel.is_set() and (not places or done < len(places)):
@@ -334,10 +347,10 @@ class Recognition(QObject):
             for at, image in pictures_there:
                 if cancel.is_set():
                     break
-                for place, sure, print_ in engine.ask("look", *pixels_of(image), FACE_SURE, FACE_SMALL):
+                for place, sure, print_ in engine.ask("look", *pixels_of(image), conf["faces_film_sure"], conf["faces_film_small"]):
                     new = place, sure, print_, at
                     same = max(range(len(found)), key=lambda n: likeness(print_, found[n][2]), default=None)
-                    if same is None or likeness(print_, found[same][2]) < FACE_SAME:
+                    if same is None or likeness(print_, found[same][2]) < conf["faces_same"]:
                         found.append(new)
                     elif clear(new) > clear(found[same]):
                         found[same] = new
@@ -354,9 +367,9 @@ class Recognition(QObject):
         try:
             asked = loose if again else loose[:fresh]
             which, much = engine.ask("nearest", b"".join(p for _i, p in asked), b"".join(p for _i, p in known))
-            belong = {face: known[w][0] for (face, _p), w, m in zip(asked, which, much) if m >= FACE_SAME}
+            belong = {face: known[w][0] for (face, _p), w, m in zip(asked, which, much) if m >= self.conf["faces_same"]}
             rest = [(n, face, p) for n, (face, p) in enumerate(loose) if face not in belong]
-            alike = engine.ask("groups", b"".join(p for _n, _f, p in rest), sum(n < fresh for n, _f, _p in rest), FACE_SAME, FACE_GROUP)
+            alike = engine.ask("groups", b"".join(p for _n, _f, p in rest), sum(n < fresh for n, _f, _p in rest), self.conf["faces_same"], self.conf["faces_group"])
         except Stopped:
             self._again = again
             raise
@@ -398,8 +411,7 @@ class Recognition(QObject):
             if client:
                 client.close()
 
-    @staticmethod
-    def _know_strangers(engine: Engine, catalog) -> bool:
+    def _know_strangers(self, engine: Engine, catalog) -> bool:
         """Those who were gathered before anyone knew them: somebody, when most of their faces are like the same one."""
         faces, names = catalog.strangers(), {p["id"] for p in catalog.everyone()}
         known = [k for k in catalog.known_faces() if k[0] in names]
@@ -408,7 +420,7 @@ class Recognition(QObject):
         which, much = engine.ask("nearest", b"".join(p for _i, p in faces), b"".join(p for _i, p in known))
         votes: dict[str, Counter] = {}
         for (stranger, _p), w, m in zip(faces, which, much):
-            votes.setdefault(stranger, Counter())[known[w][0] if m >= FACE_SAME else ""] += 1
+            votes.setdefault(stranger, Counter())[known[w][0] if m >= self.conf["faces_same"] else ""] += 1
         best = {s: v.most_common(1)[0] for s, v in votes.items()}
         return catalog.join_strangers({s: who for s, (who, n) in best.items() if who and n * 2 > votes[s].total()})
 

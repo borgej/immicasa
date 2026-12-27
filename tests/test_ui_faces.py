@@ -432,17 +432,17 @@ def test_a_person_is_shown_with_the_face_that_is_chosen(lib, monkeypatch):
     lib.until(lambda: forgotten)
 
 
-def test_a_closer_look_takes_the_videos_again(lib):
-    assert len(faces_module.moments(60_000)) == 20 and len(faces_module.moments(60_000, True)) == 60
-    assert len(faces_module.moments(7_200_000)) == 40 and len(faces_module.moments(7_200_000, True)) == 600
+def test_a_new_look_takes_everything_and_forgets_nothing(lib):
+    assert len(faces_module.moments(60_000)) == 20 and len(faces_module.moments(60_000, 1, 600)) == 60
+    assert len(faces_module.moments(7_200_000)) == 40 and len(faces_module.moments(7_200_000, 1, 600)) == 600
     turn_on(lib)
     c = lib.catalog
     one = c.db.execute("SELECT id FROM files").fetchone()[0]
     seen, faces = c.face_facts()["seen"], c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
     with c.write() as db:
         db.execute("UPDATE files SET image = 0 WHERE id = ?", (one,))
-    c.look_again_in_videos()
-    assert c.face_facts()["seen"] == seen - 1 and c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0] == faces
+    c.renew_faces()
+    assert seen and c.face_facts()["seen"] == 0 and c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0] == faces
 
 
 def test_the_others_keep_their_faces_when_somebody_is_hidden(lib):
@@ -489,3 +489,60 @@ def test_a_picture_of_a_person_becomes_the_one_they_are_shown_with(lib, monkeypa
     seen.clear()
     lib._context_menu(QPoint())
     assert not seen                             # these are not the pictures of one person
+
+
+def test_the_face_search_can_be_tuned(lib, monkeypatch):
+    from core import config, settings
+    from ui import window as window_module
+    from ui.settings_dialog import SettingsDialog, TUNED
+    turn_on(lib)
+    dialog = SettingsDialog(lib, lib.conf)
+    assert not dialog.retuned and dialog.index.count() == dialog.pages.count() == 5
+    assert {n: dialog.values()[n] for n in TUNED} == {n: settings.DEFAULTS[n] for n in TUNED}
+    dialog.tuned["faces_sure"].slider.setValue(45)
+    dialog.tuned["faces_film_every"].slider.setValue(1)
+    assert dialog.retuned == {"faces_sure", "faces_film_every"} and dialog.values()["faces_sure"] == .45
+    dialog.tuned["faces_same"].reset()
+    assert dialog.values()["faces_same"] == config.FACE_SAME
+    dialog.faces.setChecked(False)
+    assert not dialog.again.isEnabled() and not dialog.tuned["faces_same"].isEnabled()
+    dialog.deleteLater()
+
+    asked, real = [], Eyes.ask
+    monkeypatch.setattr(Eyes, "ask", lambda self, name, *g: (name == "look" and asked.append(g[-2:]), real(self, name, *g))[1])
+
+    def saved(self):
+        self.tuned["faces_sure"].slider.setValue(45)
+        self.tuned["faces_small"].slider.setValue(30)
+        self.again.setChecked(True)
+        return 1
+    monkeypatch.setattr(window_module.SettingsDialog, "exec", saved)
+    people = len(lib.people.people)
+    lib.open_settings()
+    lib.until(lambda: (.45, 30) in asked and not lib.recognition.running and not lib.catalog.face_facts()["left"])
+    assert len(lib.people.people) == people and settings.load()["faces_small"] == 30
+
+
+def test_the_closer_look_from_before_becomes_the_new_choices(tmp_path, monkeypatch):
+    import json
+
+    from core import settings
+    monkeypatch.setenv("IMMICHASA_HOME", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"faces_closely": True}), "utf-8")
+    assert (settings.load()["faces_film_every"], settings.load()["faces_film_most"]) == (1, 600)
+
+
+def test_what_was_looked_at_with_the_old_choices_is_looked_at_again(lib, monkeypatch):
+    real, renewed, looks = Eyes.ask, [], []
+
+    def ask(self, name, *g):
+        if name == "look":
+            looks.append(1)
+            if not renewed:                                     # saved just while the first one is being looked at
+                renewed.append(1)
+                lib.recognition.renew(lib.catalog)
+        return real(self, name, *g)
+    monkeypatch.setattr(Eyes, "ask", ask)
+    turn_on(lib)
+    facts = lib.catalog.face_facts()
+    assert facts["left"] == 0 and len(looks) == facts["seen"] + 1

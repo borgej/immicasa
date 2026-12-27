@@ -7,7 +7,8 @@ import os
 import string
 import threading
 
-from PySide6.QtCore import QObject, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QHeaderView, QSizePolicy, QLabel, QListWidget, QListWidgetItem,
                                QPushButton, QRadioButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -18,7 +19,7 @@ from core.library import pictures
 from ui.glass import Dialog
 from ui.activity import ActivityLine
 from ui.glide import Glide
-from ui.theme import Button, ShortLabel, font, icon, theme
+from ui.theme import Button, ShortLabel, font, icon, paint_icon, theme
 
 PATH, LISTED = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
 MODES = ((ALWAYS, tr("Søk alltid"), tr("Nye bilder dukker opp av seg selv")),
@@ -34,6 +35,29 @@ class Whole(Button):
         return self.sizeHint()
 
 
+class Contact(Whole):
+    """With a mark at the right: whether the server answers. Told by its shape as well as its colour."""
+    MARK = 14
+    there: bool | None = None                   # None: not known yet
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        if self.there is None:
+            return
+        t, p = theme(), QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        spot = QRectF(self.width() - self.MARK - 5, (self.height() - self.MARK) / 2, self.MARK, self.MARK)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(t.green if self.there else t.yellow)
+        p.drawEllipse(spot)
+        if self.there:
+            return paint_icon(p, "check", spot.adjusted(3, 3, -3, -3), t.panel)
+        p.setPen(QPen(t.panel, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        x = spot.center().x()
+        p.drawLine(QPointF(x, spot.top() + 3.5), QPointF(x, spot.top() + 7.5))
+        p.drawPoint(QPointF(x, spot.bottom() - 3.3))
+
+
 class Switch(QWidget):
     """Which library is showing."""
     wanted = Signal(str)                        # "local" or "immich"
@@ -47,13 +71,24 @@ class Switch(QWidget):
         lay.setSpacing(4)
         for source, glyph, text, tip in (("local", "pc", tr("Lokale &filer"), tr("Bilder i mapper på denne PC-en")),
                                          ("immich", "server", tr("Immi&ch"), tr("Bilder på Immich-serveren"))):
-            b = Whole(glyph, text, tip)
+            b = (Contact if source == "immich" else Whole)(glyph, text, tip)
             b.setCheckable(True)
             b.clicked.connect(lambda _c=False, s=source: self.wanted.emit(s))
             group.addButton(b)
             lay.addWidget(b, 1)
             self.buttons[source] = b
         self.group = group
+
+    def offer_immich(self, on: bool) -> None:
+        self.buttons["immich"].setVisible(on)
+
+    def tell_contact(self, there: bool | None) -> None:
+        b = self.buttons["immich"]
+        b.there = there
+        said = tr("Bilder på Immich-serveren") if there is None else tr("Bilder på Immich-serveren. Den svarer.") if there else tr("Får ikke kontakt med Immich-serveren.")
+        b.setToolTip(said)
+        b.setAccessibleDescription(said)
+        b.update()
 
     def show_source(self, source: str) -> None:
         """Without a signal: this is the answer, not a question."""
@@ -165,7 +200,7 @@ class Welcome(Dialog):
         logo.setPixmap(parent.windowIcon().pixmap(56, 56))
         title = QLabel(tr("Hvor er bildene dine?"))
         title.setProperty("title", True)
-        note = QLabel(tr("Du kan legge til den andre når som helst, og bytte mellom dem øverst til venstre."), wordWrap=True)
+        note = QLabel(tr("Har du ikke Immich, velger du denne PC-en. En server kan legges til senere, i innstillingene."), wordWrap=True)
         note.setProperty("muted", True)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 28)

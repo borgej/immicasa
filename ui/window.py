@@ -25,10 +25,10 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
-from core.api import ImmichClient, ImmichError, ReadOnlyError, is_key, normalize_server
+from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
 from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, videos_view, yearly_view)
 from core.people import together, find, in_order
 from core.problems import explain
@@ -59,6 +59,11 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
+from core.wanted import count
+from ui.search_dialog import SearchDialog
+from ui.storage import Storage
+from core.locked import Locked
+from ui.locked import Door, LockedWindow
 from ui.updates import READY, UpdateDialog, Updates
 from ui.uploads import Uploads
 from ui.viewer import Viewer, trash_tip
@@ -75,7 +80,8 @@ ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST
           (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
 
 
-WRITTEN = 2                                     # the third choice beside the search field, when Immich can
+MODE_GLYPHS = "photos", "file", "letters", "text"
+DESCRIBED, WRITTEN = 2, 3                                     # among the choices beside the search field; the last when Immich can
 
 
 class Comparing:
@@ -349,8 +355,8 @@ class Window(QMainWindow):
         self._pause = QTimer(self, singleShot=True, interval=TYPING_PAUSE_MS)
         self._pause.timeout.connect(self._look_up)
         self.mode = Choice()
-        self.mode.addItems([tr("Innhold"), tr("Filnavn")])
-        self.mode.set_glyphs("photos", "file")
+        self.mode.addItems([tr("Innhold"), tr("Filnavn"), tr("Bildetekst")])
+        self.mode.set_glyphs(*MODE_GLYPHS[:WRITTEN])
         self.mode.setMinimumWidth(136)
         self.mode.setAccessibleName(tr("Søk etter"))
         self.act_ro = QAction(tr("Skrivebeskyttet"), self, checkable=True, checked=self.conf["read_only"])
@@ -377,7 +383,7 @@ class Window(QMainWindow):
         mark(menu.addAction(tr("&Innstillinger …\tCtrl+,"), self.open_settings), "settings")
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
-        mark(menu.addAction(tr("&Bytt server …"), self.ask_connection), "server")
+        self.act_server = mark(menu.addAction(tr("&Bytt server …"), self.ask_connection), "server")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
@@ -390,6 +396,9 @@ class Window(QMainWindow):
         top.addWidget(self.switch)
         top.addWidget(self.search, 4)         # the empty space gives way first
         top.addWidget(self.mode)
+        self.wanted: dict = {}                  # who, where, when and so on, beside the words
+        self.b_filters = Button("filter", tr("Fil&tre"), tr("Søk etter personer, sted, dato og mer"), self.ask_wanted, "plain")
+        top.addWidget(self.b_filters)
         top.addStretch(1)
         self.b_folders = Button("folder", tr("&Mapper"), tr("Velg hvilke mapper på PC-en som er med"), self.choose_folders, "plain")
         self.b_folders.hide()
@@ -398,6 +407,10 @@ class Window(QMainWindow):
         self.updates = Updates(self)
         self.updates.changed.connect(self._show_update)
         self.updates.said.connect(self.toast)
+        self._contact = QTimer(self, interval=CONTACT_MS)
+        self._contact.timeout.connect(self._ask_contact)
+        self._key_refused = False
+        self.locked_client: Locked | None = None        # the login to the locked folder, until the app is closed
         self.again = self._restart = False      # the app is to start once more when it has closed
         for w in (self.b_update, self.b_lock, self.b_import, self.b_folders, more):
             top.addWidget(w)
@@ -410,6 +423,8 @@ class Window(QMainWindow):
         column.setSpacing(0)
         column.addWidget(self.tree, 1)
         column.addWidget(self.search_strip)
+        self.storage = Storage()
+        column.addWidget(self.storage)
         self.face_strip = FaceStrip(self.recognition)
         column.addWidget(self.face_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
@@ -1041,7 +1056,8 @@ class Window(QMainWindow):
         if not folder:
             return
         menu = Menu(self)
-        mark(menu.addAction(tr("Finnes de&t i Immich?"), lambda: self.find_present(folder)), "server")
+        if self.has_immich:
+            mark(menu.addAction(tr("Finnes de&t i Immich?"), lambda: self.find_present(folder)), "server")
         mark(menu.addAction(tr("&Vis i Utforsker"), lambda: self.tasks.run(lambda: os.startfile(folder), None, self._failed)), "folder")
         menu.exec(at)
         menu.deleteLater()
@@ -1070,6 +1086,7 @@ class Window(QMainWindow):
         def go_back():
             self._pause.stop()
             self.search.setText(words)
+            self._want(getattr(old, "wanted", {}))
             if page is not self.library:
                 self._select_source(spec)
                 self._back = None
@@ -1118,6 +1135,7 @@ class Window(QMainWindow):
         go_back = self._way_back(asset)
         self._pause.stop()
         self.search.clear()                     # the words are not about this
+        self._want({})
         self.pages.setCurrentIndex(0)           # new copies can wait until the way back
         self.box.setFocus()
         self._select_source(None)
@@ -1341,7 +1359,7 @@ class Window(QMainWindow):
 
     def open_settings(self) -> None:
         dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
-        before_glass, closely = (self.conf["glass"], glass.on()), self.conf["faces_closely"]
+        before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         if dialog.exec():
             self.conf.update(dialog.values())
@@ -1354,12 +1372,15 @@ class Window(QMainWindow):
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
-            if self.catalog and self.conf["faces_closely"] and not closely:
-                self.catalog.look_again_in_videos()
-                self.recognition.start(self.catalog, self._friends)
             self._use_faces(dialog.faces.isChecked())
+            if self.catalog and self.conf["faces"] and dialog.faces.isChecked() and (dialog.again.isChecked() or dialog.retuned & {"faces_same", "faces_group"}):
+                catalog, again = self.catalog, dialog.again.isChecked()
+                self.recognition.compare_again()
+                self.tasks.run((lambda: self.recognition.renew(catalog)) if again else lambda: None, lambda _n: self.recognition.start(catalog, self._friends), self._failed, quiet=True)
             if dialog.opener.isChecked() != dialog.offered:
                 self._offer(dialog.opener.isChecked())
+            if dialog.wish:
+                QTimer.singleShot(0, self, self.ask_connection if dialog.wish == "connect" else self.forget_server)
         else:
             self._show_gamma(before)
         dialog.deleteLater()
@@ -1466,11 +1487,14 @@ class Window(QMainWindow):
     # ---- connection
     def start(self) -> None:
         source = self.conf["source"] or ("immich" if self.conf["server"] else "")
+        self._show_source()
         if not source:
             dialog = Welcome(self)
             dialog.exec()
             dialog.deleteLater()
             source = dialog.choice
+        self._contact.start()
+        self._ask_contact()
         self._blank("", tr("Velg øverst til venstre hvor bildene dine er."))
         try:
             if source:
@@ -1594,6 +1618,94 @@ class Window(QMainWindow):
         return self.twins[self.local]
 
     @property
+    def has_immich(self) -> bool:
+        """Without a server, nothing in the app speaks of one until it is added in the settings."""
+        return bool(self.conf["server"] or self.immich or self._connecting)
+
+    def _ask_contact(self) -> None:
+        """The mark on the button for Immich."""
+        where = lambda: self.immich.server if self.immich else self.conf["server"]
+        server = where()
+        if not server:
+            return self.switch.tell_contact(None)
+
+        def told(there: bool) -> None:
+            if server != where():
+                return
+            self.switch.tell_contact(there and not self._key_refused)
+            waiting = self._retry and not self.client and not self._connecting and self.conf["source"] == "immich" and not self._key_refused
+            if there and waiting:               # it is back
+                self.refresh()
+        self.tasks.run(lambda: answers(server), told, lambda _exc: None, quiet=True)
+
+    # ---- the locked folder in Immich
+    def open_locked(self) -> None:
+        if self.local or not self.client:
+            return
+        if self.locked_client is None or self.locked_client.server != self.client.server:
+            self._leave_locked()
+            self.locked_client = Locked(self.client.server)
+        c = self.locked_client
+        door = Door(self, c, self.tasks)
+        ok = door.exec()
+        door.deleteLater()
+        if not ok:
+            return
+        window = LockedWindow(self, c, self.tasks, self.zoom.value(), self.conf["read_only"])
+        window.exec()
+        changed, expired = window.changed, window.expired
+        window.deleteLater()
+        self.tasks.run(c.lock, None, lambda _exc: None, quiet=True)
+        if changed:
+            self.reload()
+        if expired:
+            self.toast(tr("Immich har låst mappen igjen."))
+
+    def _leave_locked(self) -> None:
+        c, self.locked_client = self.locked_client, None
+        if c:
+            self.tasks.run(c.leave, None, lambda _exc: None, quiet=True)
+
+    def lock_away(self) -> None:
+        self.trash(lock=True)
+
+    def forget_server(self) -> None:
+        """The app is for the pictures on the PC from now on. Nothing changes on the server."""
+        if self.uploads.left:
+            return self.toast(tr("Vent til opplastingen er ferdig."))
+        server, showing = self.conf["server"], not self.local
+        if showing and self.pages.currentWidget() is self.viewer:
+            return self.toast(tr("Lukk bildet først."))
+        if not ask(self, tr("Fjerne serveren?"), tr("ImmiCasa glemmer adressen og nøkkelen. Bildene på serveren blir ikke berørt."), tr("Fjern")):
+            return
+        try:
+            credentials.delete_key(server)
+        except OSError as exc:
+            return self.toast(tr("Nøkkelen kunne ikke fjernes fra Windows: {why}", why=explain(exc)))
+        self._leave_locked()
+        self._key_refused = False
+        self.switch.tell_contact(None)
+        self._connects += 1                     # an answer on its way must not bring it back
+        self._connecting = False
+        if self.immich:
+            self.immich.read_only = True
+            self.uploads.forget_server()
+            self.twins[False].set_client(None)
+        if self.relay:
+            self.relay.close()
+        self.immich = self.relay = None
+        self._server = ("", "")
+        self.conf |= {"server": "", "source": "local", "read_only": True}
+        self.act_ro.setChecked(True)
+        settings.save(self.conf)
+        if showing:
+            self._leave("")
+            self.open_local()
+        else:
+            self._show_source()
+        self.toast(tr("Serveren er fjernet fra ImmiCasa."))
+
+    @property
     def local(self) -> bool:
         return bool(self.client and self.client.is_local)
 
@@ -1604,12 +1716,17 @@ class Window(QMainWindow):
 
     def _show_source(self) -> None:
         """Buttons and words that fit the library that is showing."""
-        local = self.local or self.client is None and self._opening and not self._connecting
-        self.switch.show_source("local" if local else "immich" if self.client or self._connecting else "")
-        for w in (self.b_lock, self.b_import, self.mode):
+        there = self.has_immich
+        local = self.local or self.client is None and self._opening and not self._connecting or not there
+        self.switch.offer_immich(there)
+        self.act_server.setVisible(there)
+        self.switch.show_source("local" if local and self.client or local and self._opening else "immich" if self.client or self._connecting else "")
+        for w in (self.b_lock, self.b_import, self.mode, self.b_filters):
             w.setVisible(not local)
+        if local:
+            self.storage.hide()
         self.b_folders.setVisible(local)
-        self.b_upload.setVisible(local)
+        self.b_upload.setVisible(local and there)
         choices = ORDERS if local else ORDERS[:2]       # Immich only knows the dates
         if self.order.count() != len(choices):
             self.order.clear()
@@ -1860,6 +1977,7 @@ class Window(QMainWindow):
             except Exception as exc:
                 return self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), again)
         self._cameras_known = False             # there may be a new one
+        self._look_at_storage()
         self.reload()
         if self.local and not self.alone:
             self.find_pictures(everything=True)
@@ -1940,10 +2058,13 @@ class Window(QMainWindow):
 
     def ask_connection(self) -> None:
         dlg = ConnectDialog(self.conf["server"], self)
-        if dlg.exec():
+        said = dlg.exec()
+        if said:
             server, key = normalize_server(dlg.server.text()), dlg.key.text().strip()
             self.connect_to(server, key, remember=True)
         dlg.deleteLater()
+        if not said and not self.has_immich and not self.client:
+            self._blank("", tr("Trykk «Lokale filer» for å velge mapper. En Immich-server kan legges til i innstillingene."))
 
     def connect_to(self, server: str, key: str, remember: bool = False) -> None:
         client = ImmichClient(server, key, self.conf["read_only"])
@@ -1964,7 +2085,8 @@ class Window(QMainWindow):
                 self.conf["server"] = server
                 settings.save(self.conf)
             client.read_only = self.conf["read_only"]      # may have been switched while connecting
-            self._connecting = False
+            self._connecting = self._key_refused = False
+            self.switch.tell_contact(True)
             if not self.immich or self._server != (server, key):
                 self._adopt(client, server, key)
             self._remember_source("immich")
@@ -1973,6 +2095,9 @@ class Window(QMainWindow):
         def failed(exc):
             if turn == self._connects:
                 self._connecting = False
+                self._key_refused = not isinstance(exc, NoAnswer)
+                if server == self.conf["server"]:
+                    self.switch.tell_contact(False)
                 self._could_not(tr("Kunne ikke koble til {server}: {why}", server=server, why=explain(exc)), lambda: self.connect_to(server, key, remember))
         self.tasks.run(client.me, ok, failed)
 
@@ -1993,6 +2118,8 @@ class Window(QMainWindow):
 
     def _adopt(self, client: ImmichClient, server: str, key: str) -> None:
         """This is the Immich server from now on."""
+        if self._server != (server, key):       # it may be somebody else
+            self._leave_locked()
         if self.immich:
             self.immich.read_only = True        # the lock on screen now belongs to the new one
             self.uploads.forget_server()
@@ -2010,7 +2137,8 @@ class Window(QMainWindow):
             self.duplicates.set_client(client)
         self._all = self._make = None
         if self.mode.count() > WRITTEN:         # this one may not read what is in the pictures
-            self.mode.setCurrentIndex(min(self.mode.currentIndex(), WRITTEN - 1))
+            if self.mode.currentIndex() == WRITTEN:
+                self.mode.setCurrentIndex(1)     # the file name
             self.mode.removeItem(WRITTEN)
         self._back = None
         self._trail.clear()
@@ -2023,6 +2151,8 @@ class Window(QMainWindow):
             self._end_toast()
         self._regret, self._due, self._gone, self._starred = None, False, {}, {}
         self._person_counts, self._kind_counts = {}, {}
+        self._want({})
+        self._look_at_storage()
         self.kind.setCurrentIndex(0)
         self.colours.tell_left(0)
         self.search.clear()
@@ -2190,6 +2320,7 @@ class Window(QMainWindow):
                 add(y, MONTHS[int(m.bucket[5:7]) - 1].capitalize(), ("jump", m.bucket[:7]), m.count)
         add(root, tr("Duplikater"), ("duplicates",), None, "duplicates", "blue")
         if not self.local:                      # deleted files are in the recycle bin in Windows
+            add(root, tr("Låst mappe"), ("locked",), None, "lock", "muted")
             add(root, tr("Papirkurv"), ("trash", tr("Papirkurv")), None, "trash", "muted")
         self._add_sources()
         self.tree.setCurrentItem(self._item_for(root, wanted) if wanted else None)
@@ -2254,7 +2385,7 @@ class Window(QMainWindow):
             self._cameras_known = True
             if written and self.mode.count() == WRITTEN:
                 self.mode.addItem(tr("Tekst i bildet"))
-                self.mode.set_glyphs("photos", "file", "text")
+                self.mode.set_glyphs(*MODE_GLYPHS)
             if (whose, towns, cameras) == (c, *new) and self._sources[0] is c:
                 return
             self._sources = c, *new
@@ -2286,11 +2417,15 @@ class Window(QMainWindow):
         if not spec or not c:
             return
         kind = spec[0]
+        if kind == "locked":                    # a window of its own: what is shown here stays
+            self._select_source(self._spec)
+            return QTimer.singleShot(0, self, self.open_locked)
         if self._spec != tuple(spec):
             self._remember()
         self._spec = tuple(spec)
         self._pause.stop()
         self.search.clear()                     # the words are not about this
+        self._want({})
         if kind == "people":
             self._show_people()
         elif kind == "person":
@@ -2349,31 +2484,63 @@ class Window(QMainWindow):
 
     def _search(self) -> None:
         """Enter. On the PC the hits are there already, and the keyboard moves on to them."""
-        text, c = self.search.text().strip(), self.client
-        if not text or not c:
+        text, c, wanted = self.search.text().strip(), self.client, {} if self.local else self.wanted
+        if not c or not text and not wanted:
             return
-        written = not self.local and self.mode.currentIndex() == WRITTEN
-        if text.casefold() in COLOUR_WORDS and not written:
+        written, described = (not self.local and self.mode.currentIndex() == n for n in (WRITTEN, DESCRIBED))
+        if text.casefold() in COLOUR_WORDS and not written and not described:
             return self._open_colours()
         if self.local:
             self._look_up()
             return self.box.setFocus()
         words = text.split()
-        named = [w for w in words if colours.word(w)] if not written else []       # a sign may say «rød»
+        named = [w for w in words if colours.word(w)] if not written and not described else []       # a sign may say «rød»
         if named:                               # Immich does not know the colours, so these words are for the app
             text = " ".join(w for w in words if w not in named)
             self.colours.choose(next(n for n, bit in colours.BITS.items() if bit == colours.word(named[0])))
             if len(set(map(colours.word, named))) > 1:
                 self.toast(tr("I Immich kan du velge én farge om gangen. Viser {colour}.", colour=colours.NAMES[self.colours.colour]))
-            if not text:
+            if not text and not wanted:
                 return self.search.clear()
-        smart = self.mode.currentIndex() == 0
-        make = lambda: search_view(c, text, smart, written=written, **self._as_shown)
-        make.words = text
-        if getattr(self._make, "words", "") != text:
+        smart = self.mode.currentIndex() == 0 and bool(text)
+        make = lambda: search_view(c, text, smart, written=written, described=described, wanted=wanted, **self._as_shown)
+        make.words, make.wanted = text, wanted
+        if (getattr(self._make, "words", ""), getattr(self._make, "wanted", {})) != (text, wanted):
             self._remember()
         self._select_source(None)
-        self._fetch_view(make, text, NO_HITS)
+        self._fetch_view(make, text or tr("Søk i Immich"), NO_HITS)
+
+    def _want(self, wanted: dict) -> None:
+        self.wanted, n = wanted, count(wanted)
+        self.b_filters.setText(tr("Fil&tre ({n})", n=n) if n else tr("Fil&tre"))
+
+    def ask_wanted(self) -> None:
+        """All that Immich can search in."""
+        if self.local or not self.client:
+            return
+        dialog = SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
+                              self.mode.currentIndex(), self.kind.currentData() or "", self.wanted, self.viewer.people)
+        if dialog.exec():
+            self.search.setText(dialog.words)
+            self.mode.setCurrentIndex(dialog.mode)
+            if dialog.kind != (self.kind.currentData() or ""):
+                self.kind.blockSignals(True)    # the search below shows it, and not the pictures that are here now
+                self.kind.setCurrentIndex(max(0, self.kind.findData(dialog.kind)))
+                self.kind.blockSignals(False)
+                self._as_shown, self._stale = self._arranged(), True
+            self._want(dialog.wanted)
+            if dialog.words or dialog.wanted:
+                self._search()
+            else:                               # nothing is asked for: everything, or all of that kind
+                self._select_source(("timeline", tr("Alle bilder"), {}))
+                self._open_all()
+        dialog.deleteLater()
+
+    def _look_at_storage(self) -> None:
+        c = self.client
+        if not c or c.is_local:
+            return
+        self.tasks.run(c.storage, lambda found: c is self.client and self.storage.tell(found), lambda _exc: None, quiet=True)
 
     def _open_colours(self) -> None:
         self.search.clear()
@@ -2695,14 +2862,17 @@ class Window(QMainWindow):
         menu.addAction(icon("year"), tr("End&re dato …"), self.change_moment).setEnabled(bool(self.tray()) and not self.locked)
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
+        if not self.local and not (self.box.view_data and self.box.view_data.trash):
+            menu.addAction(icon("lock"), tr("Flytt til låst mappe …"), self.lock_away).setEnabled(bool(self.tray()) and not self.locked)
         if whose := self._person_shown():
             name = next((p["name"] for p in self.viewer.people if p["id"] == whose), "").replace("&", "&&")
             menu.addAction(icon("people"), tr("&Bruk som hovedbilde for {name}", name=name) if name else tr("&Bruk som hovedbilde for personen"),
                            self.show_person_with).setEnabled(len(self.box.selected) == 1 and not self.locked)
         if self.local:
             menu.addSeparator()
-            menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
-            menu.addAction(icon("server"), tr("Finnes de&t i Immich?"), self.find_present)
+            if self.has_immich:
+                menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
+                menu.addAction(icon("server"), tr("Finnes de&t i Immich?"), self.find_present)
             menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
             menu.addAction(self.b_folders.icon(), tr("&Vis i Utforsker"), self.show_in_explorer)
@@ -2826,13 +2996,19 @@ class Window(QMainWindow):
             self.reload(tree_only=True)
         self._change(lambda: c.add_to_album(match["id"], ids) if match else c.create_album(name, ids), done)
 
-    def trash(self, items: list[Asset] | None = None) -> None:
+    def trash(self, items: list[Asset] | None = None, lock: bool = False) -> None:
+        """lock: to the locked folder in Immich, and not to the trash."""
         items, c, view = items or self.tray(), self.client, self.box.view_data
         if not items or not c or self.locked:
             return self._change(None, None) if items else None
         ids = [a.id for a in items]
-        restore = bool(view and view.trash)
-        if not restore:
+        restore = bool(view and view.trash) and not lock
+        if lock and not ask(self, tr("Flytte til låst mappe?"), many(
+                len(ids), "Bildet vises bare i den låste mappen etterpå, og Immich tar det ut av albumene.",
+                "De {n} bildene vises bare i den låste mappen etterpå, og Immich tar dem ut av albumene.") + " " +
+                tr("For å se dem trenger du innloggingen og PIN-koden din."), tr("Flytt")):
+            return
+        if not restore and not lock:
             n = len(ids)
             what = (many(n, "Dette flytter bildet til papirkurven i Windows.", "Dette flytter {n} bilder til papirkurven i Windows.") if self.local
                     else many(n, "Dette flytter bildet til papirkurven i Immich.", "Dette flytter {n} bilder til papirkurven i Immich."))
@@ -2876,7 +3052,18 @@ class Window(QMainWindow):
             elif c.is_local and not isinstance(exc, Refused):       # some of it may have been done
                 self.reload()
         played = c.is_local and self.viewer.let_go(set(ids))
-        self._change(lambda: c.restore_assets(ids) if restore else c.trash_assets(ids), lambda _: left(ids), refused)
+        def put() -> None:
+            if lock:
+                c.update_assets(ids, visibility="locked")
+            else:
+                c.restore_assets(ids) if restore else c.trash_assets(ids)
+
+        def done(_) -> None:
+            left(ids)
+            if lock:
+                self.thumbs.forget(ids)        # nor are they to be found on this PC
+                self.toast(many(len(ids), "Bildet er i den låste mappen.", "{n} bilder er i den låste mappen."))
+        self._change(put, done, refused)
 
     # ---- viewer and slideshow
     def _open_viewer(self) -> None:
@@ -3432,7 +3619,7 @@ class Window(QMainWindow):
         if self._online and not self.conf["read_only"]:
             return True
         self.toast(tr("Skrivebeskyttet: klikk på hengelåsen for å laste opp bilder.") if self._online else
-                   tr("Velg Immich øverst til venstre for å laste opp.") if self.local else tr("Koble til Immich først."))
+                   tr("Velg Immich øverst til venstre for å laste opp.") if self.local else tr("Koble til Immich først.")) if self.has_immich else None
         return False
 
     def _open_album(self) -> tuple[str, str] | None:
@@ -3698,6 +3885,7 @@ class Window(QMainWindow):
         film.stop()
         try:
             self.updates.close(CLOSE_WAIT_MS)
+            self._leave_locked()
             self.recognition.close()
             self.sizes.set_client(None)
             self.uploads.abandon()

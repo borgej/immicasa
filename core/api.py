@@ -63,6 +63,14 @@ def _refused(status: int, detail: str = "") -> ImmichError:
     return ImmichError(f"{text} ({detail or f'HTTP {status}'}).", status)
 
 
+def answers(server: str) -> bool:
+    """Whether there is an Immich server there now. Anyone may ask that, so no key is sent."""
+    try:
+        return httpx.get(server + "/api/server/ping", timeout=config.CONTACT_WAIT_S).json().get("res") == "pong"
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 def _json(r: httpx.Response) -> Any:
     try:
         return r.json()
@@ -171,6 +179,19 @@ class ImmichClient:
         with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
             models = list(pool.map(lambda make: ask(type="camera-model", make=make), makes))
         return [{"make": make, "model": model, "count": None} for make, some in zip(makes, models) for model in some or [""]]
+
+    def suggestions(self, kind: str, **about: str) -> list[str]:
+        """The places or cameras there are. about: only those within this one."""
+        return [x for x in self._get("/search/suggestions", type=kind, includeNull=True, **about) if x]
+
+    def storage(self) -> tuple[int, int | None] | None:
+        """Used, and how much there is room for: that which belongs to the user, or the disk for whoever runs the server."""
+        me = self.me()
+        if me.get("quotaSizeInBytes") is None and me.get("isAdmin"):
+            disk = self._get("/server/storage")
+            return disk["diskUseRaw"], disk["diskSizeRaw"]
+        used = me.get("quotaUsageInBytes")
+        return None if used is None else (used, me.get("quotaSizeInBytes"))
 
     def markers(self) -> list[dict]: return self._get("/map/markers")
     def located(self) -> list[tuple[str, float, float, str]]:

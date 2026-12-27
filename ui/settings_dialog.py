@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, 
-                               QVBoxLayout)
+from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from core import opener
-from core.language import CHOICES, decimal, tr
-from core.config import GAMMA_SHOWN
+from core.language import CHOICES, decimal, many, tr
+from core import config as C
+from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
 from ui.glass import Dialog
-from ui.theme import Button, Check, Choice, Slider
+from ui.theme import Button, Check, Choice, Slider, icon
 
 AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
 WHEELS = (("step", tr("Blar mellom bilder")), ("zoom", tr("Zoomer inn og ut")))
@@ -35,6 +36,56 @@ class KeyField(QKeySequenceEdit):
             super().keyPressEvent(e)
 
 
+class Tuner(QWidget):
+    """A slider with its value in words."""
+
+    def __init__(self, name: str, hint: str, span: tuple[int, int], words, usual, value):
+        super().__init__()
+        self._words, self._usual, self._part = words, usual, isinstance(usual, float)       # a part of one is shown in hundredths
+        self.slider = Slider(Qt.Orientation.Horizontal, minimum=span[0], maximum=span[1])
+        self.slider.setAccessibleName(name.replace("&", ""))
+        self.slider.setAccessibleDescription(hint)
+        self.said = QLabel()
+        self.said.setMinimumWidth(TUNER_WORDS)
+        self.setToolTip(hint)
+        self.setFocusProxy(self.slider)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
+        lay.addWidget(self.slider, 1)
+        lay.addWidget(self.said)
+        self.slider.valueChanged.connect(lambda n: self.said.setText(words(n)))
+        self._put(value)
+
+    def _put(self, value) -> None:
+        self.slider.setValue(round(value * 100) if self._part else value)
+        self.said.setText(self._words(self.slider.value()))
+
+    def reset(self) -> None:
+        self._put(self._usual)
+
+    @property
+    def value(self):
+        return self.slider.value() / 100 if self._part else self.slider.value()
+
+
+percent = lambda n: tr("{n} %", n=n)
+SURE = tr("Lavere finner flere ansikter, også utydelige og fra siden, men tar oftere feil av andre ting.")
+SMALL = tr("Hvor bredt et ansikt må være når bildet er 1440 punkter på den lengste siden. Lavere finner flere i bakgrunnen.")
+TUNED = {
+    "faces_sure": (tr("Hvor sikkert det må være"), SURE, C.FACE_SURE_RANGE, percent, C.FACE_SURE),
+    "faces_small": (tr("Minste ansikt"), SMALL, C.FACE_SMALL_RANGE, lambda n: tr("{n} punkter", n=n), C.FACE_SMALL),
+    "faces_film_sure": (tr("Hvor sikkert det må være"), SURE, C.FACE_SURE_RANGE, percent, C.FACE_SURE),
+    "faces_film_small": (tr("Minste ansikt"), SMALL, C.FACE_SMALL_RANGE, lambda n: tr("{n} punkter", n=n), C.FACE_SMALL),
+    "faces_film_every": (tr("Se på videoen hvert"), tr("Oftere finner flere av dem som bare er med et øyeblikk, men tar lengre tid."), C.FACE_GAP_RANGE,
+                         lambda n: many(n, "sekund", "{n}. sekund"), C.FACE_FILM_GAP_S),
+    "faces_film_most": (tr("Høyst så mange steder"), tr("I lange videoer blir det lengre mellom stedene, så det ikke blir flere enn dette."), C.FACE_PLACES_RANGE,
+                        str, C.FACE_FILM_MOST),
+    "faces_same": (tr("Likhet for samme person"), tr("Høyere blander sjeldnere to personer, men lar flere ansikter stå uten navn."), C.FACE_SAME_RANGE,
+                   percent, C.FACE_SAME),
+    "faces_group": (tr("Bilder før en ny person"), tr("Så mange like ansikter må til før noen uten navn vises blant personene."), C.FACE_GROUP_RANGE, str, C.FACE_GROUP)}
+PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")),
+         ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 
 
@@ -44,7 +95,20 @@ class SettingsDialog(Dialog):
     def __init__(self, parent, conf: dict):
         super().__init__(parent)
         self.setWindowTitle(tr("Innstillinger"))
-        self.setMinimumWidth(960)
+        self._was = {name: conf[name] for name in TUNED}
+        self.wish = ""                          # what to do about the Immich server when the rest is saved: "connect" or "forget"
+        server = conf["server"]
+        self.b_server = QPushButton(tr("Bytt Immi&ch-server …") if server else tr("Legg til Immi&ch-server …"))
+        self.b_server.clicked.connect(lambda: self._about_server("connect"))
+        self.b_forget = QPushButton(tr("Fjern server …"))
+        self.b_forget.clicked.connect(lambda: self._about_server("forget"))
+        self.b_forget.setVisible(bool(server))
+        servers = QHBoxLayout()
+        servers.setSpacing(8)
+        servers.addWidget(self.b_server)
+        servers.addWidget(self.b_forget)
+        servers.addStretch()
+        self.setMinimumWidth(SETTINGS_WIDTH)
         self.previous_key, self.next_key = self._key(conf["key_previous"]), self._key(conf["key_next"])
         self.previous_key.setAccessibleName(tr("Ekstra tast for forrige bilde"))
         self.next_key.setAccessibleName(tr("Ekstra tast for neste bilde"))
@@ -69,11 +133,20 @@ class SettingsDialog(Dialog):
         self.people_by.set_glyphs("photos", "letters")
         self.people_by.setAccessibleName(tr("Rekkefølgen på personer"))
         self.faces = Check(tr("F&inn ansikter i bildene"), checked=bool(conf["faces"]))
-        self.faces_closely = Check(tr("Let mer gr&undig i videoer (tar lengre tid)"), checked=conf["faces_closely"])
-        self.faces_closely.setToolTip(tr("Ser på et bilde i sekundet i stedet for hvert tredje, og finner flere av dem som bare er med et øyeblikk. Gjelder videoer på PC-en."))
-        self.faces_closely.setEnabled(self.faces.isChecked())
-        self.faces.toggled.connect(self.faces_closely.setEnabled)
+        self.tuned = {name: Tuner(*about, conf[name]) for name, about in TUNED.items()}
+        self.again = Check(tr("Let gjennom alt &på nytt når jeg lagrer"))
+        usual = Button("reset", tr("Van&lige verdier"), kind="plain")
+        usual.clicked.connect(lambda: [t.reset() for t in self.tuned.values()])
+        by_name = lambda *names: tuple((TUNED[n][0], self.tuned[n]) for n in names)
+        for w in (*self.tuned.values(), self.again, usual):
+            w.setEnabled(self.faces.isChecked())
+            self.faces.toggled.connect(w.setEnabled)
+        last = QHBoxLayout()
+        last.addWidget(self.again)
+        last.addStretch()
+        last.addWidget(usual)
         self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
+        self.faces_immich.setVisible(bool(server))
         self.faces_immich.setEnabled(self.faces.isChecked() and bool(conf["server"]))
         self.faces.toggled.connect(lambda on: self.faces_immich.setEnabled(on and bool(conf["server"])))
         self.glass = self._choice(GLASSES, conf["glass"])
@@ -116,33 +189,54 @@ class SettingsDialog(Dialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(10)
-        columns = QHBoxLayout()                 # side by side, or it would be too tall for a small screen
-        columns.setSpacing(40)
-        sides = [QVBoxLayout(), QVBoxLayout()]
-        for side in sides:
+        self.pages = QStackedWidget()
+        self.index = QListWidget()              # what the settings are about, at the left
+        self.index.setAccessibleName(tr("Innstillinger"))
+        self.index.setFixedWidth(SETTINGS_INDEX)
+        self.index.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.index.setProperty("index", True)
+        columns = QHBoxLayout()
+        columns.setSpacing(28)
+        columns.addWidget(self.index)
+        columns.addWidget(self.pages, 1)
+        lay.addLayout(columns, 1)
+        sides = {}
+        for name, glyph, words in PAGES:
+            page = QWidget()
+            sides[name] = side = QVBoxLayout(page)
+            side.setContentsMargins(0, 0, 0, 0)
             side.setSpacing(8)
-            columns.addLayout(side, 1)
-        lay.addLayout(columns)
+            self.pages.addWidget(page)
+            self.index.addItem(QListWidgetItem(icon(glyph), words))
+            self.index.item(self.index.count() - 1).setSizeHint(QSize(0, SETTINGS_ROW))
+        self.index.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.index.setCurrentRow(0)
         for column, title, note, rows in (
-                (0, tr("Bla mellom bilder"), tr("Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver."),
+                ("show", tr("Bla mellom bilder"), tr("Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver."),
                  ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
-                (1, tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
+                ("show", tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
                  "zoomer alltid."),
                  ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area), (tr("&Rulling med hjulet"), self.wheel))),
-                (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
+                ("general", tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
-                (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
-                (0, tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
-                (0, tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
-                 ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_closely), ("", self.faces_immich))),
-                (1, tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
-                 "andre typer i en .xmp-fil ved siden av. Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til."),
+                ("general", tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                ("general", tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
+                ("people", tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
+                 ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_immich))),
+                ("people", tr("Bilder"), "", by_name("faces_sure", "faces_small")),
+                ("people", tr("Videoer"), "", by_name("faces_film_sure", "faces_film_small", "faces_film_every", "faces_film_most")),
+                ("people", tr("Hvem er hvem"), tr("Navn du har gitt, blir stående uansett hva du velger her."),
+                 (*by_name("faces_same", "faces_group"), ("", last))),
+                ("files", tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
+                 "andre typer i en .xmp-fil ved siden av.") + (" " + tr("Immich ser på en endret fil som et nytt bilde hvis du laster den opp en gang til.") if server else ""),
                  (("", self.in_files),)),
-                (1, tr("Video"), "", (("", self.autoplay), ("", self.loop))),
-                (1, tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
-                (1, tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
+                ("immich", "Immich", tr("Koblet til {server}.", server=server) if server else tr("Har du en Immich-server, kan du se og ordne bildene der også."),
+                 (("", servers),)),
+                ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
+                ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
+                ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
-                *([(0, tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
+                *([("show", tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
                     (("", self.second_screen),))] if len(QGuiApplication.screens()) > 1 else [])):
             lay_in = sides[column]
             head = QLabel(title)
@@ -157,15 +251,17 @@ class SettingsDialog(Dialog):
                     form.addRow("", field) if len(rows) > 2 else form.addRow(field)
                     continue
                 name = QLabel(label)
-                name.setFixedWidth(130)         # the fields line up across the groups
+                name.setFixedWidth(FIELD_NAMES[column == "people"])         # the fields line up across the groups
                 name.setBuddy(self.gamma if field is light else field)
                 form.addRow(name, field)
+                if isinstance(field, Tuner):
+                    name.setToolTip(field.toolTip())
             lay_in.addWidget(head)
             if note:
                 lay_in.addWidget(text)
             lay_in.addLayout(form)
             lay_in.addSpacing(4)
-        for side in sides:
+        for side in sides.values():
             side.addStretch()
         lay.addWidget(self.problem)
         lay.addLayout(buttons)
@@ -204,12 +300,22 @@ class SettingsDialog(Dialog):
         self.problem.setText(tr("«{key}» er allerede i bruk i appen. Velg en annen tast.", key=taken[0]) if taken else
                              tr("Forrige og neste kan ikke ha samme tast.") if keys[0] and keys[0] == keys[1] else "")
         self.problem.setVisible(bool(self.problem.text()))
-        self.ok.setEnabled(not self.problem.text())
+        for b in (self.ok, self.b_server, self.b_forget):       # they save the rest as well
+            b.setEnabled(not self.problem.text())
+
+    @property
+    def retuned(self) -> set[str]:
+        """Those that are not as they were."""
+        return {n for n, t in self.tuned.items() if t.value != self._was[n]}
+
+    def _about_server(self, wish: str) -> None:
+        self.wish = wish
+        self.accept()
 
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
-                "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_closely": self.faces_closely.isChecked(), "second_screen": self.second_screen.isChecked(),
+                "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

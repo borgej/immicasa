@@ -24,7 +24,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in the text in the pictures. On the PC, hits while you type.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - The same picture elsewhere: exact copies, other versions of it, and those very much like it.
 - A map from OpenStreetMap with your pictures where they were taken.
@@ -39,7 +39,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 **Organise**
 
 - Stars, albums, captions, and labels in levels (`Holiday/Italy`). Labels from Picasa, Lightroom, digiKam and Windows are read from the files.
-- People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, choose their main picture, and see the pictures where several are together.
+- People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, choose their main picture, and see the pictures where several are together. Set how thoroughly faces are looked for in pictures and in videos.
 - Correct when and where pictures were taken, one or many at a time, without changing the files.
 - Rename many files and move them to other folders, with undo.
 - Clean up duplicates, both those on the PC and those Immich has found, with the best picture suggested.
@@ -48,10 +48,13 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - Upload by dragging in files or folders. Pictures that are there already are not uploaded again, and labels, captions, places and dates come along.
 - “Is it in Immich?” shows which pictures on the PC are missing on the server, and uploads them if you like.
+- The locked folder in Immich, opened with your login and PIN code. Nothing from it is stored on the PC.
+- A mark on the Immich button shows whether the server answers, and the side list how much storage is used.
 - Export as JPEG, PNG, WebP or TIFF, in another size or with a largest file size, with or without the camera data and the place.
 
 **The app itself**
 
+- Works just as well without Immich: then there is nothing about Immich to see. Add a server in the settings when you want one.
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
 - English and Norwegian, and shortcuts for nearly everything.
 - Tells you when there is a new version, and updates itself if you like.
@@ -89,7 +92,7 @@ Choose several pictures to put them together in a collage:
 - The files on the PC are only changed when you save an edit on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database. If you choose to, captions and labels are written in the files as well, without compressing the picture again.
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
-- The API key is kept in Windows Credential Manager, never in a file.
+- The API key is kept in Windows Credential Manager, never in a file. The password and PIN code for the locked folder are not kept at all.
 - The app talks to your Immich server. When it starts it also asks GitHub whether there is a newer version. GitHub is only told which version you have, and you can turn it off in the settings. The map fetches its pieces from OpenStreetMap. When you turn on face recognition, a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The model (InsightFace buffalo_l) is for non-commercial use only. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
 ## Getting started
@@ -106,7 +109,7 @@ venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python main.py
 ```
 
-At the first start you choose folders on the PC, or connect to Immich with the address of the server and an API key. You make the key in Immich, under your account settings.
+At the first start you choose folders on the PC, and connect to Immich if you have a server, with the address of the server and an API key. You make the key in Immich, under your account settings.
 
 Some formats, such as HEIC and RAW, need support in Windows itself.
 
@@ -132,8 +135,6 @@ The order may change, and there are no dates.
 
 **Next**
 
-- **More ways to search in Immich:** people, labels, place, camera, dates, stars and more in one search.
-- **The locked folder in Immich,** opened with your PIN code, and how much storage is used.
 - **Animations and videos** made of several pictures: GIF and MP4.
 - **Scanning of old paper photos:** find every picture on the scanner glass, straighten and cut them out, suggest which way is up, refresh faded colours in a copy, and give the whole pile a date and a theme. Negatives and slides are to be looked into.
 - **Text size** that follows the setting in Windows.
@@ -141,7 +142,6 @@ The order may change, and there are no dates.
 **Later**
 
 - **Clearer video:** less noise and higher resolution for poor old videos, as an experiment.
-- **Small tools,** such as sending pictures by e-mail.
 
 **Ideas that are not decided**
 

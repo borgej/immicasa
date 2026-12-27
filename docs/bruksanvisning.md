@@ -3,7 +3,7 @@
 *In English: [user guide](user-guide.md)*
 
 En Windows-app for bildene på PC-en og i [Immich](https://immich.app), med arbeidsflyten fra gamle Picasa.
-Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke laget av eller knyttet til Immich eller Google.
+Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-server er bare **Lokale filer** der, og ingenting om Immich i menyene; legg til en i innstillingene når du vil. Appen er ikke laget av eller knyttet til Immich eller Google.
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
 - **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
@@ -18,6 +18,9 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
+- **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, stjerner og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
+- **Lagring:** nederst i sidelisten for Immich ser du hvor mye som er brukt.
+- **Er serveren der?** Immich-knappen har en grønn hake når serveren svarer, og et oransje utropstegn når den ikke gjør det. Pek på den for å lese hvorfor. Appen ser etter på nytt hvert minutt, og fortsetter av seg selv når serveren er tilbake.
 - **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
 - **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet lagres på bildene eller som nye kopier, det velger du i listen **Lagre**. Animerte bilder kan bare lagres som kopi, og blir stillbilder. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
@@ -55,7 +58,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 
 1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
 2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
-3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Slå på **Let mer grundig i videoer** i innstillingene for å se på et bilde i sekundet. Det tar lengre tid, men finner flere av dem som bare er med et øyeblikk. Vil du ha et annet bilde av en person, klikker du personen, høyreklikker et bilde der ansiktet er bra og velger **Bruk som hovedbilde for** personen. Det virker også i Immich.
+3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Se nedenfor hvordan du endrer dette. Vil du ha et annet bilde av en person, klikker du personen, høyreklikker et bilde der ansiktet er bra og velger **Bruk som hovedbilde for** personen. Det virker også i Immich.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
 - Er to ansikter samme person, velger du begge og trykker **Slå sammen …**, eller gir dem samme navn.
@@ -63,6 +66,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 - Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
 - De som har navn i Immich, kan også kjennes igjen i lokale filer. Ansiktene deres vises i listen du velger fra. Navn i halvfet er med i lokale bilder, og de andre er merket «Immich». Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.
 - Navnene ligger i ImmiCasa på denne PC-en, ikke i bildefilene.
+- **Finjustering:** i innstillingene, under **Personer**, velger du for bilder og videoer hver for seg hvor sikker appen må være på at noe er et ansikt, og hvor lite det kan være. For videoer også hvor ofte den skal se etter, og på høyst hvor mange steder. **Likhet for samme person** avgjør hvem som settes sammen. Velg **Let gjennom alt på nytt når jeg lagrer** for å bruke de nye valgene på det som alt er sett på. Navn du har gitt, blir stående. **Vanlige verdier** tar deg tilbake.
 - Slå det av i innstillingene. Du blir spurt om det som ble lastet ned skal fjernes. Navnene blir liggende.
 
 ## Laste opp til Immich
@@ -72,6 +76,12 @@ Slipper du dem på et album i sidelisten, eller mens et album er åpent, legges 
 
 Enkeltbilder lastes opp med en gang. For mapper spør appen først. Panelet nede i hjørnet viser om hvert bilde er
 lastet opp, finnes fra før eller feilet. Klikk et bilde for å åpne det. Filene på PC-en blir aldri endret eller flyttet.
+
+## Låst mappe i Immich
+
+Bilder i den låste mappen vises ikke andre steder i Immich. For å legge noen der velger du dem, høyreklikker og velger **Flytt til låst mappe**. Immich tar dem ut av albumene. Hengelåsen øverst må være åpen.
+
+Klikk **Låst mappe** i sidelisten for å se dem. Immich lar ikke en API-nøkkel åpne mappen, så du logger inn med e-post og passord, og PIN-koden du har laget i Immich. Passordet og PIN-koden lagres ikke. Innloggingen glemmes når appen lukkes, og PIN-koden må skrives hver gang. Bildene vises i et eget vindu, og ingenting derfra lagres på PC-en. **Flytt ut av mappen** legger de valgte bildene tilbake blant de andre. Mappen låses igjen når du lukker vinduet.
 
 ## Eksportere
 
@@ -226,8 +236,10 @@ Fjerner du *alle* etikettene fra et bilde, kan Immich likevel lese dem som ligge
 
 ## Innstillinger
 
-I menyen øverst til høyre (Ctrl+,) velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
+Innstillingene (Ctrl+, eller menyen øverst til høyre) har fem sider: **Generelt**, **Visning**, **Personer**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+
+Under **Immich** legger du til, bytter eller fjerner serveren. Fjerner du den, slettes API-nøkkelen fra denne PC-en, og ingenting endres på serveren.
 
 **Språk** står på *Som Windows* til å begynne med: norsk når Windows er på norsk, og ellers engelsk. Du kan også velge ett av dem. Det gjelder fra neste gang du åpner appen.
 

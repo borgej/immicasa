@@ -53,7 +53,7 @@ def knowing(w) -> None:
 
 
 def test_places_and_cameras_in_immich(win):  # noqa: F811
-    assert not rows(win, "Steder") and win.mode.count() == 2
+    assert not rows(win, "Steder") and win.mode.count() == 3
     knowing(win)
     assert rows(win, "Steder") == [("Norge", 4, [("Tromsø", 3, []), ("Oslo", 1, [])]), ("Spania", 2, [("Alta", 2, [])]), ("Havet", 1, [])]
     assert rows(win, "Kamera") == [("Apple", None, [("iPhone 13", None, [])]), ("Canon", None, [("EOS 5D", None, []), ("EOS R6", None, [])])]
@@ -88,13 +88,13 @@ def test_one_that_is_refused_does_not_take_the_others_along(win):  # noqa: F811
     win.fake.__class__ = NoMap
     win.reload(tree_only=True)
     win.until(lambda: rows(win, "Kamera"))
-    assert not rows(win, "Steder") and win.mode.count() == 3
+    assert not rows(win, "Steder") and win.mode.count() == 4
 
 
 def test_what_is_written_in_the_pictures(win):  # noqa: F811
     knowing(win)
-    assert win.mode.count() == 3
-    win.mode.setCurrentIndex(2)
+    assert win.mode.count() == 4
+    win.mode.setCurrentIndex(3)
     win.search.setText("kvittering")
     win._search()
     win.until(lambda: any(f.get("ocr") == "kvittering" for f in win.fake.filters))
@@ -103,7 +103,7 @@ def test_what_is_written_in_the_pictures(win):  # noqa: F811
     win._search()
     win.until(lambda: any(f.get("ocr") == "rød" for f in win.fake.filters))
     win._use(win.client)
-    assert win.mode.count() == 2 and win.mode.currentIndex() == 1
+    assert win.mode.count() == 3 and win.mode.currentIndex() == 1
 
 
 def test_cameras_on_this_pc(local):  # noqa: F811

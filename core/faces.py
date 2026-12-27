@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime RE
 # sorted: it has been compared with the others. Without a person after that, it is a stranger so far.
 # joined: persons who turned out to be another one, by the id they had here or in Immich.
 # cover: the user wants the person shown with this one.
-# looked: the pictures that have been searched for faces, as they were then. closely: at many places in a video. mtime -1: it is to be done again.
+# looked: the pictures that have been searched for faces, as they were then. closely: no longer used. mtime -1: it is to be done again.
 # Faces that must not be lost with the file: the user has said something about them, or about the person
 KEPT = "(said OR gone OR person IN (SELECT id FROM persons WHERE name != '' OR hidden))"
 FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at", "home", "cover"
@@ -201,7 +201,7 @@ class Faces:
                 "faces": one("SELECT COUNT(*) FROM faces WHERE NOT gone"),
                 "loose": one("SELECT COUNT(*) FROM faces WHERE person IS NULL AND NOT gone AND NOT sorted AND print IS NOT NULL")}
 
-    def set_faces(self, asset_id: str, size: int, mtime: float, found: list[tuple], closely: bool = False) -> None:
+    def set_faces(self, asset_id: str, size: int, mtime: float, found: list[tuple]) -> None:
         """found: (place, how sure, print) of all faces in the picture as it was then. In a video also where in it, in ms."""
         with self.write() as db:
             r = db.execute("SELECT size, mtime FROM files WHERE id = ?", (asset_id,)).fetchone()
@@ -225,7 +225,7 @@ class Faces:
             # So do those with a person when a second search of the same video finds nobody at all: then it could not be read.
             db.executemany("DELETE FROM faces WHERE id = ?", [(i,) for i, f in old.items() if not f["said"] and not f["gone"]
                                                               and not (again and not found and f["person"])])
-            db.execute("INSERT OR REPLACE INTO looked VALUES (?, ?, ?, ?)", (asset_id, size, mtime, closely))
+            db.execute("INSERT OR REPLACE INTO looked (file, size, mtime) VALUES (?, ?, ?)", (asset_id, size, mtime))
             if old:
                 self._no_empty(db)
 
@@ -304,10 +304,10 @@ class Faces:
         return {r[0] for r in self.db.execute("SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NOT NULL UNION "
                                              "SELECT was FROM joined WHERE was NOT IN (SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NULL)")}
 
-    def look_again_in_videos(self) -> None:
-        """More closely this time. The faces stay until then, and what the user has said stays for good."""
+    def renew_faces(self) -> None:
+        """With other settings. The faces stay until then, and what the user has said stays for good."""
         with self.write() as db:
-            db.execute("UPDATE looked SET mtime = -1 WHERE NOT closely AND file IN (SELECT id FROM files WHERE NOT image)")
+            db.execute("UPDATE looked SET mtime = -1")
 
     def forget_faces(self) -> None:
         """All that was found by itself. What the user has said stays: the names, and who they put them on."""

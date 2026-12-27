@@ -3,7 +3,7 @@
 *På norsk: [bruksanvisning](bruksanvisning.md)*
 
 A Windows app for the pictures on your PC and in [Immich](https://immich.app), with the way of working from the old Picasa.
-Switch between **Locally** and **Immich** at the top left. The app is not made by or connected to Immich or Google.
+Switch between **Locally** and **Immich** at the top left. Without an Immich server there is only **Locally**, and nothing about Immich in the menus; add one in the settings when you want to. The app is not made by or connected to Immich or Google.
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
 - **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
@@ -18,6 +18,9 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
   At the bottom you see the name, time and size of one selected picture, or the number and total size of several.
 - **Search:** in Immich by content (“children on the beach”) or file name. On the PC the hits come while you type, from file names, folders, labels and captions. Esc takes you back.
+- **Filters in Immich:** press **Filters** beside the search field to choose people, labels, country, region, town, camera, lens, dates, stars and more. They can be used with words or alone, and the number on the button shows how many are in use.
+- **Storage:** at the bottom of the side list for Immich you see how much is used.
+- **Is the server there?** The Immich button has a green tick when the server answers, and an orange exclamation mark when it does not. Point at it to read why. The app looks again every minute, and goes on by itself when the server is back.
 - **Colours:** open the list **All colours** above the pictures (Ctrl+Shift+F) and choose a colour. The number on the right shows how many pictures have it. It can be combined with folders, albums, labels and searches. You can also type “colour:blue” or “colour:black-and-white” in the search field.
 - **The window:** size and place are remembered. The version is in the title bar.
 - **Edit many:** select pictures and press **Edit** at the bottom (Ctrl+E) to rotate, correct light and colour or put an effect on all of them. You see samples before you save. Rotation in Immich is saved on the picture and can be undone with Ctrl+Z. Everything else is saved on the pictures or as new copies, as you choose in the list **Save**. Animated pictures can only be saved as copies, and become still pictures. Ctrl+Shift+C in the picture view copies the edit from one picture, so that it can be used on others.
@@ -55,7 +58,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 
 1. Click **People** in the side list and then **Turn on …**. About 220 MB is downloaded the first time: the model InsightFace buffalo_l from huggingface.co, which is for **non-commercial use only**, and two libraries from pypi.org.
 2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
-3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each. Turn on **Look more closely in videos** in the settings to look at one picture a second. It takes longer, but finds more of those who are only there for a moment. If you want another picture of a person, click the person, right-click a picture where the face is good and choose **Use as main picture for** the person. It works in Immich too.
+3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each. See below for how to change this. If you want another picture of a person, click the person, right-click a picture where the face is good and choose **Use as main picture for** the person. It works in Immich too.
 
 - Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
 - If two faces are the same person, choose both and press **Join them …**, or give them the same name.
@@ -63,6 +66,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 - When you drag a frame around a face or name one, those it looks like are at the top, also for pictures in Immich.
 - Those who have a name in Immich can be known in local files too. Their faces are shown in the list you choose from. Names in bold are in your local pictures, and the others are marked “Immich”. ImmiCasa then only reads names and faces from the server. Turn this off in the settings if you do not want it.
 - The names are kept in ImmiCasa on this PC, not in the picture files.
+- **Tuning:** in the settings, under **People**, you choose for pictures and videos separately how sure the app must be that something is a face, and how small it may be. For videos also how often to look, and at how many places at most. **Likeness for the same person** decides who are put together. Choose **Look through everything again when I save** to use the new choices on what has been looked through already. Names you have given stay. **Usual values** takes you back.
 - Turn it off in the settings. You are asked whether to remove what was downloaded. The names stay.
 
 ## Uploading to Immich
@@ -72,6 +76,12 @@ If you drop them on an album in the side list, or while an album is open, they a
 
 Single pictures are uploaded at once. For folders the app asks first. The panel in the corner shows whether each picture was
 uploaded, was already there or failed. Click a picture to open it. The files on the PC are never changed or moved.
+
+## The locked folder in Immich
+
+Pictures in the locked folder are not shown anywhere else in Immich. To put some there, choose them, right-click and choose **Move to locked folder**. Immich takes them out of the albums. The padlock at the top must be open.
+
+Click **Locked folder** in the side list to see them. Immich does not let an API key open the folder, so you log in with your e-mail and password, and the PIN code you made in Immich. The password and the PIN code are not stored. The login is forgotten when the app closes, and the PIN code is asked for each time. The pictures are shown in a window of their own, and nothing from it is stored on the PC. **Move out of the folder** puts the chosen pictures back among the others. The folder is locked again when you close the window.
 
 ## Exporting
 
@@ -228,8 +238,10 @@ If you remove *all* the labels from a picture, Immich may still read those that 
 
 ## Settings
 
-In the menu at the top right (Ctrl+,) you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
+The settings (Ctrl+, or the menu at the top right) have five pages: **General**, **Viewing**, **People**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
 wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
+
+Under **Immich** you add, change or remove the server. Removing it deletes the API key from this PC, and changes nothing on the server.
 
 **Language** is *Same as Windows* to begin with: Norwegian when Windows is in Norwegian, and English otherwise. You can also choose one of them. It applies from the next time you open the app.
 

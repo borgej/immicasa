@@ -7,11 +7,12 @@ import os
 import time
 from pathlib import Path
 
-from core.config import CELL_DEFAULT, SAVE_TRIES
+from core.config import CELL_DEFAULT, SAVE_TRIES, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_GROUP, FACE_SAME, FACE_SMALL, FACE_SURE
 
 DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
-            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_closely": False, "window": "",
+            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
+            "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
             "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False}
 
 
@@ -52,6 +53,8 @@ def load() -> dict:
     def fits(value, default) -> bool:           # a damaged value must not keep the app from starting
         return type(value) is type(default) or (type(default) is float and type(value) is int)
     values = {k: stored[k] if k in stored and fits(stored[k], v) else v for k, v in DEFAULTS.items()}
+    if stored.get("faces_closely") and "faces_film_every" not in stored:       # what it was called until 0.37
+        values |= {"faces_film_every": 1, "faces_film_most": 600}
     _known[str(data_dir())] = dict(values)
     return values
 
