@@ -566,11 +566,12 @@ def test_dialogs_have_a_letter_for_each_choice(win):  # noqa: F811
     from PySide6.QtWidgets import QAbstractButton, QLabel
     from ui.dialogs import LabelDialog, PersonDialog
     from ui.folders import FolderDialog, Welcome
+    from ui.export import ExportDialog
     from ui.settings_dialog import SettingsDialog
     open_local(win)
     items = win.box.loaded_assets()
     for d in (BatchDialog(win, win.client, win.tasks, items, ("a.jpg", Tone(look="sepia"))), RenameDialog(win, [(win.paths[0], "")]),
-              SettingsDialog(win, win.conf), LabelDialog(win, 2, ["Ferie"], []), PersonDialog(win, [], win.thumbs),
+              SettingsDialog(win, win.conf), ExportDialog(win, win.client, win.tasks, items), LabelDialog(win, 2, ["Ferie"], []), PersonDialog(win, [], win.thumbs),
               window_module.ConnectDialog("", win), Welcome(win), FolderDialog(win, {}, win.tasks)):
         d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         d.show()

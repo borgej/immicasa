@@ -7,12 +7,15 @@ import hashlib
 import mimetypes
 import os
 import re
+from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event
 from typing import BinaryIO
 
+from core import config
 from core.language import tr
 from core.api import ImmichError
 from core.labels import sidecar
@@ -36,32 +39,66 @@ def free_path(folder: Path, name: str) -> Path:
     return path
 
 
-def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Event) -> tuple[int, list[str]]:
+def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Event, make=None) -> tuple[int, list[str]]:
+    """make(info) gives the new file and its ending, or None when the file itself is to be copied. A few are made ahead."""
     done, errors = 0, []
-    for n, asset_id in enumerate(ids):
+    pool, ahead = ThreadPoolExecutor(config.BATCH_WORKERS) if make else None, deque()
+    if make:
+        make.stopped = cancel.is_set
+
+    def prepared(asset_id: str):
         if cancel.is_set():
-            break
-        name = asset_id
+            return None
+        info = client.asset(asset_id)
         try:
-            info = client.asset(asset_id)
-            name = safe_name(info["originalFileName"])
-            progress(n, len(ids), name)
-            if info.get("isEdited"):            # Immich renders edited pictures to a new file
-                name = Path(name).stem + (client.edited_suffix(asset_id) or Path(name).suffix)
-            path = free_path(folder, name)
-            tmp = path.with_name(path.name + ".part")
-            try:
-                if client.download(asset_id, tmp, cancel):
-                    os.replace(tmp, path)
-                    with contextlib.suppress(OSError, ValueError, OverflowError):   # Windows refuses some very old dates
-                        taken = datetime.fromisoformat(info["fileCreatedAt"].replace("Z", "+00:00")).timestamp()
-                        os.utime(path, (taken, taken))
-                    done += 1
-            finally:
-                tmp.unlink(missing_ok=True)
-        except Exception as exc:                # one bad file must not stop the rest
-            errors.append(f"{name}: {explain(exc)}")
+            return info, make(info)
+        except InterruptedError:
+            return None
+        except Exception as exc:                # told with the name of the file
+            return info, exc
+    try:
+        for n, asset_id in enumerate(ids):
+            if cancel.is_set():
+                break
+            while pool and len(ahead) < min(config.BATCH_WORKERS + 1, len(ids) - n):
+                ahead.append(pool.submit(prepared, ids[n + len(ahead)]))
+            got, why = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel, ahead.popleft() if pool else None)
+            done += got
+            errors += why
+    finally:
+        if pool:
+            pool.shutdown(cancel_futures=True)
     return done, errors
+
+
+def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tuple[bool, list[str]]:
+    name = asset_id
+    try:
+        info, new = made.result() or (None, None) if made else (client.asset(asset_id), None)
+        if info is None:                    # stopped
+            return False, []
+        name = safe_name(info["originalFileName"])
+        tell(name)
+        if isinstance(new, Exception):
+            raise new
+        if new:
+            name = Path(name).stem + new[1]
+        elif info.get("isEdited"):            # Immich renders edited pictures to a new file
+            name = Path(name).stem + (client.edited_suffix(asset_id) or Path(name).suffix)
+        path = free_path(folder, name)
+        tmp = path.with_name(path.name + ".part")
+        try:
+            if tmp.write_bytes(new[0]) if new else client.download(asset_id, tmp, cancel):
+                os.replace(tmp, path)
+                with contextlib.suppress(OSError, ValueError, OverflowError):   # Windows refuses some very old dates
+                    taken = datetime.fromisoformat(info["fileCreatedAt"].replace("Z", "+00:00")).timestamp()
+                    os.utime(path, (taken, taken))
+                return True, []
+        finally:
+            tmp.unlink(missing_ok=True)
+    except Exception as exc:                # one bad file must not stop the rest
+        return False, [f"{name}: {explain(exc)}"]
+    return False, []
 
 
 def find_media(paths: list[str], extensions: set[str]) -> list[Path]:

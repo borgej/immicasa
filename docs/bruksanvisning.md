@@ -73,6 +73,16 @@ Slipper du dem på et album i sidelisten, eller mens et album er åpent, legges 
 Enkeltbilder lastes opp med en gang. For mapper spør appen først. Panelet nede i hjørnet viser om hvert bilde er
 lastet opp, finnes fra før eller feilet. Klikk et bilde for å åpne det. Filene på PC-en blir aldri endret eller flyttet.
 
+## Eksportere
+
+**Eksporter** (Ctrl+Shift+S) lagrer kopier i en mappe du velger. Originalene er urørt. Velg filtype (som originalen, JPEG, PNG, WebP eller TIFF),
+hvor stort bildet skal være, og kvaliteten. I stedet for kvalitet kan du velge hvor stor hver fil får være, for eksempel under 2 MB. ImmiCasa
+lager noen av bildene på forhånd og viser omtrent hvor mye plass de tar.
+
+Fjern haken ved **Ta med kameradata og sted** når du vil dele et bilde uten å vise hvor det er tatt. Opplysningene følger bare med fra JPEG til
+JPEG og fra PNG til PNG, og de utelates hvis de alene fyller mye av den største filstørrelsen. «Som originalen» kopierer filen med alt som står i
+den. Det samme gjelder videoer og animasjoner, uansett hva du velger.
+
 ## Åpne bilder fra Utforsker
 
 Slå på **Tilby ImmiCasa når jeg åpner bilder i Utforsker** i innstillingene. ImmiCasa legger ut en kopi av seg selv som starter raskt (omtrent

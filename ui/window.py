@@ -7,6 +7,7 @@ import errno
 import os
 import threading
 import time
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from collections.abc import Callable
@@ -37,6 +38,8 @@ from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
+from ui.convert import Maker, Shape
+from ui.export import ExportDialog
 from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage, small_print
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
@@ -3187,9 +3190,19 @@ class Window(QMainWindow):
         ids, c = [a.id for a in items or self.tray()], self.client
         if not ids or not c:
             return
+        shape = Shape()
+        if any(a.is_image for a in items or self.tray()):       # videos are only copied
+            dialog = ExportDialog(self, c, self.tasks, items or self.tray(), Shape.kept(self.conf["export"]))
+            yes, shape = dialog.exec(), dialog.shape
+            dialog.deleteLater()
+            if not yes:
+                return
+            self.conf["export"] = asdict(shape)
+            self._save_soon.start()
         folder = QFileDialog.getExistingDirectory(self, tr("Velg mappe for kopiene"))
         if folder:
-            self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x),
+            make = Maker(c, shape) if shape.kind else None
+            self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make),
                            lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
 
     def make_collage(self) -> None:

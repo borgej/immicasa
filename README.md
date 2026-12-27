@@ -20,6 +20,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
+- **Export** as JPEG, PNG, WebP or TIFF, in another size, or with a largest file size, with or without the camera data and the place.
 - **Open pictures from Explorer** in a window of their own that starts quickly, also from folders outside the library.
 - **Clean up duplicates**, both those Immich has found and those on the PC, with the best picture suggested.
 
@@ -93,7 +94,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Export to more formats, and scanning of old paper photos.
+Scanning of old paper photos, and animations and videos made of several pictures.
 
 ## Photographs
 

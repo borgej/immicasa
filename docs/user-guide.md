@@ -73,6 +73,16 @@ If you drop them on an album in the side list, or while an album is open, they a
 Single pictures are uploaded at once. For folders the app asks first. The panel in the corner shows whether each picture was
 uploaded, was already there or failed. Click a picture to open it. The files on the PC are never changed or moved.
 
+## Exporting
+
+**Export** (Ctrl+Shift+S) saves copies in a folder you choose. The originals are untouched. Choose the file type (same as the original, JPEG,
+PNG, WebP or TIFF), how large the picture is to be, and the quality. Instead of the quality you can choose how large each file may be, for
+example under 2 MB. ImmiCasa makes a few of the pictures in advance and shows about how much room they take.
+
+Clear **Include camera data and place** to share a picture without showing where it was taken. The information only follows from JPEG
+to JPEG and from PNG to PNG, and is left out if it takes much of the largest file size by itself. “Same as the original” copies the file with
+everything in it. So are videos and animations, whatever you choose.
+
 ## Opening pictures from Explorer
 
 Turn on **Offer ImmiCasa when I open pictures in Explorer** in the settings. ImmiCasa puts out a copy of itself that starts quickly (about
