@@ -11,7 +11,7 @@ from core.config import CELL_DEFAULT, SAVE_TRIES, FACE_FILM_GAP_S, FACE_FILM_MOS
 
 DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
-            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
+            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
             "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
             "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_names": "Skjermbilde*; Screenshot*"}
 

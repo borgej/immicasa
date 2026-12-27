@@ -7,9 +7,10 @@ from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from core import opener
+from core import opener, parts
 from core.language import CHOICES, decimal, many, tr
 from core import config as C
+from core.library import file_size
 from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
 from ui.glass import Dialog
 from ui.theme import Button, Check, Choice, Slider, icon
@@ -150,6 +151,16 @@ class SettingsDialog(Dialog):
         last.addWidget(usual)
         self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
         self.faces_immich.setVisible(bool(server))
+        self.content = Check(tr("Finn bilder ut fra hva som er i dem"), checked=conf["content"])
+        self.model = Choice()
+        for name, said in (("antelopev2", tr("Mest nøyaktig, størst")), ("buffalo_l", tr("Vanlig")), ("buffalo_m", tr("Raskere, overser flere små ansikter")),
+                           ("buffalo_s", tr("Raskest, kjenner igjen færre"))):
+            self.model.addItem(f"{said} ({name}, {file_size(parts.size(parts.of(name)) - parts.size(parts.LIBS))})", name)
+        self.model.setCurrentIndex(max(0, self.model.findData(conf["faces_model"] if conf["faces_model"] in parts.MODELS else parts.USUAL)))
+        self._model = self.model.currentData()
+        self.model.setAccessibleName(tr("Modell"))
+        self.model.setEnabled(self.faces.isChecked())
+        self.faces.toggled.connect(self.model.setEnabled)
         self.faces_immich.setEnabled(self.faces.isChecked() and bool(conf["server"]))
         self.faces.toggled.connect(lambda on: self.faces_immich.setEnabled(on and bool(conf["server"])))
         self.glass = self._choice(GLASSES, conf["glass"])
@@ -226,6 +237,8 @@ class SettingsDialog(Dialog):
                 ("general", tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
                 ("people", tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
                  ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_immich))),
+                ("people", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder og videoer ses gjennom på nytt. Navnene blir stående. Modellene er bare for ikke-kommersiell bruk."),
+                 (("", self.model),)),
                 ("people", tr("Bilder"), "", by_name("faces_sure", "faces_small")),
                 ("people", tr("Videoer"), "", by_name("faces_film_sure", "faces_film_small", "faces_film_every", "faces_film_most")),
                 ("people", tr("Hvem er hvem"), tr("Navn du har gitt, blir stående uansett hva du velger her."),
@@ -238,6 +251,8 @@ class SettingsDialog(Dialog):
                 ("show", tr("Skjul bilder etter filnavn"), tr("For eksempel skjermbilder. * står for hva som helst, og ; skiller navnene. De vises fortsatt i mapper og album, og når du søker. "
                  "Ctrl+Shift+H slår det av og på."), (("", self.hide_names), ("", self.hide_on))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
+                ("general", tr("Smart søk i lokale filer"), tr("Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en."),
+                 (("", self.content),)),
                 ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
@@ -317,10 +332,14 @@ class SettingsDialog(Dialog):
         self.wish = wish
         self.accept()
 
+    @property
+    def other_model(self) -> bool:
+        return self.model.currentData() != self._model
+
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
-                "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
+                "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

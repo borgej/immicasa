@@ -41,7 +41,8 @@ def fields(wanted: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---- the pictures on the PC
-ANY, NAME, FOLDER, LABEL, CAPTION, PERSON = PLACES_TO_LOOK = "", "name", "folder", "label", "caption", "person"
+ANY, NAME, FOLDER, LABEL, CAPTION, PERSON = "", "name", "folder", "label", "caption", "person"
+CONTENT = "content"                             # what is in the picture: see ui/seeing.py
 
 
 @lru_cache(256)

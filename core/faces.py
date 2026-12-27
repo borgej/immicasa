@@ -26,6 +26,7 @@ CREATE INDEX IF NOT EXISTS faces_of_person ON faces (person);
 CREATE TABLE IF NOT EXISTS moved (file TEXT PRIMARY KEY, how TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS joined (was TEXT PRIMARY KEY, person TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, closely INTEGER DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS printed (model TEXT PRIMARY KEY, done INTEGER) WITHOUT ROWID;
 """
 # persons. immich: the same person there; print: the face from there, so that they are known before the first picture is named.
 # face: the picture of them there, for as long as they are in no picture here.
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime RE
 # moved: how places in the original became places in the file it was saved as, x = ax + by + c and y = dx + ey + f.
 # gone = 2: it was cropped away. home: where it was before the picture was saved over, for when the original is brought back.
 # sorted: it has been compared with the others. Without a person after that, it is a stranger so far.
+# printed: one row, the model that has made the prints. Those from another one cannot be compared with them. done: the faces of
+# persons have got new ones.
 # joined: persons who turned out to be another one, by the id they had here or in Immich.
 # cover: the user wants the person shown with this one.
 # looked: the pictures that have been searched for faces, as they were then. closely: no longer used. mtime -1: it is to be done again.
@@ -216,6 +219,7 @@ class Faces:
                 if near is not None and _match(place, print_, near, at) > 0:
                     del old[near["id"]]
                     if near["cover"] and at is not None:
+                        db.execute("UPDATE faces SET print = COALESCE(print, ?) WHERE id = ?", (print_, near["id"]))
                         continue                # the moment the user chose
                     db.execute("UPDATE faces SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, sure = ?, print = ?, at = ? WHERE id = ?",
                                (*place, sure, print_, at, near["id"]))
@@ -309,6 +313,37 @@ class Faces:
         """With other settings. The faces stay until then, and what the user has said stays for good."""
         with self.write() as db:
             db.execute("UPDATE looked SET mtime = -1")
+
+    def printed_by(self, model: str) -> bool:
+        """The prints are to be from this model. True while the faces of the persons are waiting for new ones."""
+        with self.write() as db:
+            before = db.execute("SELECT model, done FROM printed").fetchone() or ("buffalo_l", 1)
+            if before[0] != model:
+                db.execute("DELETE FROM printed")
+                db.execute("INSERT INTO printed VALUES (?, 0)", (model,))
+                db.execute("UPDATE faces SET print = NULL, sorted = CASE WHEN person IS NULL THEN 0 ELSE sorted END")
+                db.execute("UPDATE persons SET print = NULL")
+                db.execute("UPDATE looked SET mtime = -1")
+                aside = [(r["id"], json.loads(r["faces"] or "[]")) for r in db.execute("SELECT rowid AS id, faces FROM lost")]
+                n = FIELDS.index("print")
+                db.executemany("UPDATE lost SET faces = ? WHERE rowid = ?", [
+                    (json.dumps([[*f[:n], None, *f[n + 1:]] for f in faces]), i) for i, faces in aside if faces])
+            return before[0] != model or not before[1]
+
+    def without_print(self, most: int) -> list[tuple]:
+        """Some faces of each person that somebody has named, as (id, file, place, moment): the clearest, file by file."""
+        rows = self.db.execute("SELECT * FROM (SELECT faces.id, file, x0, y0, x1, y1, at, ROW_NUMBER() OVER (PARTITION BY person ORDER BY said DESC, sure DESC) AS n "
+                               "FROM faces JOIN persons ON persons.id = person JOIN files ON files.id = file "
+                               "WHERE faces.print IS NULL AND NOT gone AND (persons.name != '' OR hidden)) WHERE n <= ? ORDER BY file, at", (most,))
+        return [(r["id"], r["file"], (r["x0"], r["y0"], r["x1"], r["y1"]), r["at"]) for r in rows]
+
+    def set_print(self, face: int, print_: bytes) -> None:
+        with self.write() as db:
+            db.execute("UPDATE faces SET print = ? WHERE id = ? AND print IS NULL", (print_, face))
+
+    def all_printed(self) -> None:
+        with self.write() as db:
+            db.execute("UPDATE printed SET done = 1")
 
     def forget_faces(self) -> None:
         """All that was found by itself. What the user has said stays: the names, and who they put them on."""
@@ -413,7 +448,7 @@ def _match(place, print_: bytes, face, at: int | None = None) -> float:
     alike = likeness(print_, face["print"]) if print_ and face["print"] else None
     if alike is not None and alike >= FACE_SAME:
         return 1 + alike
-    if at is not None:                          # another moment, so the place says nothing
+    if at is not None and at != face["at"]:     # another moment, so the place says nothing
         return 0
     shared = _shared(place, face)
     return shared if shared > FACE_OVERLAP and (alike is None or not face["said"]) else 0

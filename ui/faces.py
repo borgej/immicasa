@@ -17,9 +17,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
-from core.engine import Engine, Stopped
+from core.engine import Broken, Engine, Stopped
 from core.faces import likeness
 from core.language import many, number, tr
 from core.library import file_size, pictures
@@ -71,6 +71,25 @@ def moments(length: int, every: int = FACE_FILM_GAP_S, most: int = FACE_FILM_MOS
     return [round(gap * (n + .5)) for n in range(int(length / gap))] or [length // 2]
 
 
+def bring(folder: Path, wanted: tuple, mark: str, cancel, say) -> bool:
+    """What is needed, from the net. say(bytes so far), now and then. False if it was cancelled."""
+    folder.mkdir(parents=True, exist_ok=True)
+    needs = parts.room(parts.missing(folder, wanted))
+    if shutil.disk_usage(folder).free < needs:
+        raise ValueError(tr("Det er ikke nok plass på disken. Det trengs {size}.", size=file_size(needs)))
+    told = 0.0
+
+    def tell(n: int) -> None:
+        nonlocal told
+        if time.monotonic() - told > 0.2:
+            told = time.monotonic()
+            say(n)
+    try:
+        return parts.fetch(folder, tell, cancel.is_set, parts=wanted, mark=mark)
+    except parts.Damaged as exc:
+        raise ValueError(tr("Nedlastingen ble skadet på veien. Prøv en gang til.")) from exc
+
+
 class Recognition(QObject):
     """All of it, as the window sees it."""
     changed = Signal()                          # `state` or `facts`
@@ -83,6 +102,7 @@ class Recognition(QObject):
         self.conf, self.folder = conf, settings.data_dir() / "faces"
         self.state, self.facts, self.fetched = OFF, {"left": 0, "seen": 0, "faces": 0, "loose": 0}, 0
         self.engine: Engine | None = None
+        self.size = 0                           # of all that is being fetched
         self._catalog = self._friends = None
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
@@ -92,8 +112,27 @@ class Recognition(QObject):
         self._said.connect(self._pass_on)
 
     @property
+    def model(self) -> str:
+        return self.conf["faces_model"] if self.conf["faces_model"] in parts.MODELS else parts.USUAL
+
+    @property
+    def same(self) -> float:
+        """How alike two faces must be to be the same person."""
+        return self.conf["faces_same"] - parts.LOWER.get(self.model, 0)
+
+    @property
+    def wanted(self) -> tuple:
+        return parts.of(self.model)
+
+    @property
     def ready(self) -> bool:
-        return parts.ready(self.folder)
+        return parts.ready(self.folder, parts.stamp(self.model))
+
+    def another_model(self) -> None:
+        """It was chosen in the settings. The names stay, and every picture is looked through with the new one."""
+        self._end(False)
+        self._met = False
+        self.start(self._catalog, self._friends)
 
     @property
     def running(self) -> bool:
@@ -115,6 +154,10 @@ class Recognition(QObject):
     def turn_off(self, remove: bool) -> None:
         """The names, and who is in which picture, stay."""
         self._keep(faces="", faces_paused=False)
+        self._end(remove)
+        self._now(OFF)
+
+    def _end(self, remove: bool) -> None:
         self.stop()
         before, engine, self.engine = self._thread, self.engine, None
 
@@ -127,7 +170,6 @@ class Recognition(QObject):
                 parts.remove(self.folder)
         self._thread = threading.Thread(target=end, daemon=True)        # the next start waits for it
         self._thread.start()
-        self._now(OFF)
 
     def go_on(self) -> None:
         """All of the pictures, or on with it after a pause."""
@@ -226,20 +268,8 @@ class Recognition(QObject):
             self.failed.emit(value)
 
     def _fetch(self, cancel) -> bool:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(self.folder).free < parts.ROOM:
-            raise ValueError(tr("Det er ikke nok plass på disken. Det trengs {size}.", size=file_size(parts.ROOM)))
-        told = 0.0
-
-        def tell(n: int) -> None:
-            nonlocal told
-            if time.monotonic() - told > 0.2:
-                told = time.monotonic()
-                self._say(cancel, "fetched", n)
-        try:
-            return parts.fetch(self.folder, tell, cancel.is_set)
-        except parts.Damaged as exc:
-            raise ValueError(tr("Nedlastingen ble skadet på veien. Prøv en gang til.")) from exc
+        self.size = parts.size(parts.missing(self.folder, self.wanted))
+        return bring(self.folder, self.wanted, parts.stamp(self.model), cancel, lambda n: self._say(cancel, "fetched", n))
 
     def _running_engine(self) -> Engine:
         if self.engine is None:
@@ -250,9 +280,11 @@ class Recognition(QObject):
         """How it ended: DONE, or ASKING when the user is to say whether to go on."""
         self._say(cancel, "facts", catalog.face_facts())        # the next steps may take a while
         engine = self._running_engine()
+        engine.ask("ready")                     # if that fails, no picture is to blame
+        if catalog.printed_by(self.model):
+            self._print_again(cancel, engine, catalog)
         if friends and not self._met:
             self._meet(cancel, engine, catalog, friends)
-        engine.ask("ready")                     # if that fails, no picture is to blame
         passed: set[str] = set()                # pictures that could not be opened now
         away: set[str] = set()                  # and folders that are not there
         crashed: Counter = Counter()
@@ -286,7 +318,7 @@ class Recognition(QObject):
                     if data is False:
                         passed.add(row[0])
                         continue
-                    conf, age = dict(self.conf), self._age      # they may be changed meanwhile
+                    conf, age = self.conf | {"faces_same": self.same}, self._age      # they may be changed meanwhile
                     try:
                         faces = (self._in_video(cancel, engine, data, conf) if isinstance(data, str) else
                                  engine.ask("look", *data, conf["faces_sure"], conf["faces_small"]) if data else [])
@@ -329,6 +361,28 @@ class Recognition(QObject):
         return ASKING if trying and facts["left"] > len(passed) else DONE
 
     @staticmethod
+    def _print_again(cancel, engine: Engine, catalog) -> None:
+        """Another model: those who have a name must be known to it before the pictures are looked through."""
+        drawn = None, None, None
+        for face, file, box, at in catalog.without_print(FACE_AGAIN):
+            if cancel.is_set():
+                return
+            try:
+                if drawn[:2] != (file, at):
+                    path = catalog.path(file)
+                    if os.stat(path).st_file_attributes & IN_CLOUD:
+                        continue
+                    there = [(0, None)] if at is None else film.pictures_at(path, lambda _length, at=at: [at])
+                    drawn = file, at, pixels(path) if at is None else pixels_of(there[0][1]) if there else None
+                if drawn[2] and (print_ := engine.ask("read", *drawn[2], box)):
+                    catalog.set_print(face, print_)
+            except (Stopped, Broken):
+                raise
+            except Exception:                   # it is not there now, or nobody can draw it: the others will do
+                continue
+        catalog.all_printed()
+
+    @staticmethod
     def _in_video(cancel, engine: Engine, path: str, conf: dict) -> list[tuple]:
         """Everyone who is in it, once each, from where they are seen best."""
         places: list[int] = []
@@ -367,9 +421,9 @@ class Recognition(QObject):
         try:
             asked = loose if again else loose[:fresh]
             which, much = engine.ask("nearest", b"".join(p for _i, p in asked), b"".join(p for _i, p in known))
-            belong = {face: known[w][0] for (face, _p), w, m in zip(asked, which, much) if m >= self.conf["faces_same"]}
+            belong = {face: known[w][0] for (face, _p), w, m in zip(asked, which, much) if m >= self.same}
             rest = [(n, face, p) for n, (face, p) in enumerate(loose) if face not in belong]
-            alike = engine.ask("groups", b"".join(p for _n, _f, p in rest), sum(n < fresh for n, _f, _p in rest), self.conf["faces_same"], self.conf["faces_group"])
+            alike = engine.ask("groups", b"".join(p for _n, _f, p in rest), sum(n < fresh for n, _f, _p in rest), self.same, self.conf["faces_group"])
         except Stopped:
             self._again = again
             raise
@@ -420,7 +474,7 @@ class Recognition(QObject):
         which, much = engine.ask("nearest", b"".join(p for _i, p in faces), b"".join(p for _i, p in known))
         votes: dict[str, Counter] = {}
         for (stranger, _p), w, m in zip(faces, which, much):
-            votes.setdefault(stranger, Counter())[known[w][0] if m >= self.conf["faces_same"] else ""] += 1
+            votes.setdefault(stranger, Counter())[known[w][0] if m >= self.same else ""] += 1
         best = {s: v.most_common(1)[0] for s, v in votes.items()}
         return catalog.join_strangers({s: who for s, (who, n) in best.items() if who and n * 2 > votes[s].total()})
 
@@ -438,7 +492,7 @@ class Recognition(QObject):
         for (person, _p), much in zip(known, engine.ask("nearest", b"".join(p for _i, p in known), print_)[1]):
             best[person] = max(much, best.get(person, 0))
         names = {p["id"]: p["name"] for p in catalog.everyone()}
-        near = sorted((p for p, much in best.items() if much >= FACE_HINT and p in names), key=lambda p: -best[p])
+        near = sorted((p for p, much in best.items() if much >= FACE_HINT - parts.LOWER.get(self.model, 0) and p in names), key=lambda p: -best[p])
         return print_, [(p, names[p]) for p in near[:3]]
 
 
@@ -446,7 +500,7 @@ def words(r: Recognition) -> tuple[str, str]:
     """What is going on, and how far it has come."""
     left, seen = r.facts["left"], r.facts["seen"]
     if r.state == FETCHING:
-        return tr("Laster ned ansiktsgjenkjenning"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(parts.SIZE))
+        return tr("Laster ned ansiktsgjenkjenning"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(r.size))
     if r.state == WORKING:
         return tr("Finner ansikter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
     if r.state == ASKING:
@@ -459,9 +513,9 @@ def words(r: Recognition) -> tuple[str, str]:
 class FaceStrip(QWidget):
     """Below the list of sources while faces are being looked for, or when the user is to say whether to go on."""
 
-    def __init__(self, work: Recognition):
+    def __init__(self, work, told=words):
         super().__init__()
-        self.work = work
+        self.work, self._told = work, told      # or the same for what is in the pictures
         self.text, self.more = ShortLabel(), ShortLabel()
         self.more.setFont(font(12))
         for label in (self.text, self.more):    # from the left, and as wide as there is room for
@@ -488,7 +542,7 @@ class FaceStrip(QWidget):
 
     def tell(self, local: bool) -> None:
         state = self.work.state
-        text, more = words(self.work)
+        text, more = self._told(self.work)
         self.text.setText(text)
         self.more.setText(more)
         busy = state in (FETCHING, WORKING)
@@ -507,6 +561,7 @@ class StartDialog(Dialog):
         self.setWindowTitle(tr("Ansiktsgjenkjenning"))
         self.setFixedWidth(520)
         self._marks: list[tuple[QLabel, str]] = []
+        model = conf["faces_model"] if conf["faces_model"] in parts.MODELS else parts.USUAL
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(14)
@@ -516,8 +571,8 @@ class StartDialog(Dialog):
         for glyph, head, text in (
                 ("people", tr("Samler ansikter som ligner"), tr("Du gir dem navn, og ImmiCasa kjenner dem igjen i nye bilder.")),
                 ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ansiktene sendes ikke til noen. Du kan sette arbeidet på pause når du vil.")),
-                *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(parts.SIZE)), tr("Modellen InsightFace buffalo_l fra huggingface.co, "
-                   "som er bare for ikke-kommersiell bruk, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))]),
+                *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(parts.size(parts.of(model)))), tr("Modellen InsightFace {model} fra huggingface.co, "
+                   "som er bare for ikke-kommersiell bruk, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene.", model=model))]),
                 ("photos", tr("Prøver på {n} først", n=pictures(FACE_TRY)), tr("Så ser du om det er nyttig før resten av bildene blir gått gjennom."))):
             row = QHBoxLayout()
             row.setSpacing(16)

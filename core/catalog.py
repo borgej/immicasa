@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS moving (
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS seen (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, v BLOB);
 CREATE TABLE IF NOT EXISTS apart (a TEXT, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sums (file TEXT PRIMARY KEY, version TEXT, sum TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
@@ -608,6 +609,32 @@ class Catalog(Faces):
             now = {i: _version(r) for _bits, i, _v in found
                    if (r := db.execute("SELECT size, mtime FROM files WHERE id = ?", (i,)).fetchone())}
             db.executemany("UPDATE files SET colours = ? WHERE id = ?", [(bits, i) for bits, i, v in found if now.get(i) == v])
+
+    # ---- what is in the pictures (core/look.py)
+    _UNSEEN = "FROM files LEFT JOIN seen ON file = id AND seen.size = files.size AND seen.mtime = files.mtime WHERE whole AND v IS NULL"
+
+    def seen_facts(self) -> dict[str, int]:
+        left = self.db.execute(f"SELECT COUNT(*) {self._UNSEEN}").fetchone()[0]
+        return {"left": left, "seen": self.db.execute("SELECT COUNT(*) FROM files WHERE whole").fetchone()[0] - left}
+
+    def without_sight(self, most: int, but: set[str], away: set[str]) -> list[tuple[str, int, float, str]]:
+        """Some pictures nobody has looked at yet, as (id, size, time, version), the newest first."""
+        rows = self.db.execute(f"SELECT id, files.size, files.mtime {self._UNSEEN} AND id NOT IN (SELECT value FROM json_each(?)) "
+                               "AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE folder = value OR substr(folder, 1, length(value) + 1) = value || '\\') "
+                               "ORDER BY month DESC LIMIT ?", (json.dumps(list(but)), json.dumps([a.rstrip("\\") for a in away]), most)).fetchall()
+        return [(r["id"], r["size"], r["mtime"], _version(r)) for r in rows]
+
+    def set_sight(self, found: list[tuple[str, int, float, bytes]]) -> None:
+        """What each has become, as numbers; empty for one that cannot be drawn."""
+        if found:
+            with self.write() as db:
+                db.executemany("INSERT OR REPLACE INTO seen (file, size, mtime, v) VALUES (?, ?, ?, ?)", found)
+                db.execute("DELETE FROM seen WHERE file NOT IN (SELECT id FROM files)")
+
+    def those(self, **filters) -> list[str]:
+        """The ones that the filters let through."""
+        where, values = self._where(filters)
+        return [r[0] for r in self.db.execute(f"SELECT id FROM files WHERE {where}", values)]
 
     # ---- the same picture elsewhere (core/alike.py)
     def of_size(self, size: int) -> list[tuple[str, str]]:

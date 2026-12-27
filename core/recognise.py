@@ -1,7 +1,7 @@
 """Finds the faces in a picture and says how alike two of them are. Qt-free, and only used in a process of its own (see ui/faces.py):
 numpy and onnxruntime are large, and the work must not slow down the windows.
 
-The two models are InsightFace buffalo_l, the same as Immich uses. A face becomes 512 numbers, its print. The product of two
+The two models are from InsightFace, the same as Immich uses. A face becomes 512 numbers, its print. The product of two
 prints is 1 for the same picture, usually above 0.5 for the same person and near 0 for others.
 """
 
@@ -195,7 +195,7 @@ still_here = lambda: None                       # said between the parts of a lo
 
 # ---- the process
 def serve(pipe, folder: str, libraries: str, threads: int) -> None:
-    """Answers questions until the app is gone. (name, arguments) in, (True, answer) or (False, why) out."""
+    from core.engine import answer
     recogniser = None
 
     def models() -> Recogniser:
@@ -213,17 +213,4 @@ def serve(pipe, folder: str, libraries: str, threads: int) -> None:
     can = {"look": look, "read": read, "nearest": nearest, "groups": groups, "ready": lambda: bool(models())}
     global still_here
     still_here = lambda: pipe.send((None, None))
-    pipe.send((True, "here"))
-    while True:
-        try:
-            name, given = pipe.recv()
-        except (EOFError, OSError):
-            return
-        try:
-            answer = True, can[name](*given)
-        except Exception as exc:                # one picture must not stop the rest
-            answer = False, f"{type(exc).__name__}: {exc}"
-        try:
-            pipe.send(answer)
-        except OSError:
-            return
+    answer(pipe, can)

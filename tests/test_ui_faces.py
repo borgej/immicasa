@@ -62,7 +62,7 @@ class Eyes:
 @pytest.fixture
 def lib(win, monkeypatch):  # noqa: F811
     monkeypatch.setattr(faces_module, "Engine", Eyes)
-    monkeypatch.setattr(faces_module.parts, "ready", lambda folder: True)
+    monkeypatch.setattr(faces_module.parts, "ready", lambda *_a: True)
     monkeypatch.setattr(Eyes, "wait", 0.0)
     monkeypatch.setattr(Eyes, "broken", 0)
     for n in range(4):
@@ -546,3 +546,24 @@ def test_what_was_looked_at_with_the_old_choices_is_looked_at_again(lib, monkeyp
     turn_on(lib)
     facts = lib.catalog.face_facts()
     assert facts["left"] == 0 and len(looks) == facts["seen"] + 1
+
+
+def test_another_model_looks_at_everything_and_keeps_the_names(lib, monkeypatch):
+    turn_on = lib.recognition
+    lib.conf["faces"] = "on"
+    turn_on.start(lib.catalog, None)
+    lib.until(lambda: turn_on.state == DONE)
+    person = lib.catalog.known_faces()[0][0]
+    lib.catalog.name_person(person, "Anna")
+    before = sorted(r[0] for r in lib.catalog.db.execute("SELECT file FROM faces WHERE person = ?", (person,)))
+    from ui.settings_dialog import SettingsDialog
+
+    def answer(self):
+        self.model.setCurrentIndex(self.model.findData("buffalo_s"))
+        assert self.other_model
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", answer)
+    lib.open_settings()
+    assert lib.conf["faces_model"] == "buffalo_s" and turn_on.same == pytest.approx(lib.conf["faces_same"] - .1)
+    lib.until(lambda: turn_on.state == DONE and lib.catalog.db.execute("SELECT model, done FROM printed").fetchone()["done"] == 1)
+    assert sorted(r[0] for r in lib.catalog.db.execute("SELECT file FROM faces WHERE person = ? AND print IS NOT NULL", (person,))) == before

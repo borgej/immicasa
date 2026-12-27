@@ -379,3 +379,22 @@ def test_the_chosen_face_comes_back_with_its_file(lib):
         assert db.execute("SELECT person, cover FROM faces").fetchone()[:] == (ane, 0)
     lib.move_face(lib.faces(i)[0]["id"], lib.create_person("Bo"))
     assert not lib.db.execute("SELECT 1 FROM faces WHERE cover").fetchone()
+
+
+def test_another_model_makes_new_prints_and_the_names_stay(lib):
+    a, b = look(lib, 0, (LEFT, who(1))), look(lib, 1, (RIGHT, who(2)))
+    face = lib.db.execute("SELECT id FROM faces WHERE file = ?", (a,)).fetchone()[0]
+    with lib.write() as db:
+        db.execute("INSERT INTO persons (id, name, print) VALUES ('p', 'Anna', ?)", (who(1),))
+        db.execute("UPDATE faces SET person = 'p', said = 1 WHERE id = ?", (face,))
+    assert not lib.printed_by("buffalo_l") and len(lib.known_faces()) == 2
+    assert lib.printed_by("buffalo_s") and lib.known_faces() == [] and len(lib.without_faces()) == 4
+    assert lib.printed_by("buffalo_s")                          # still not done
+    assert lib.without_print(5) == [(face, a, LEFT, None)]
+    lib.set_print(face, who(7))
+    lib.all_printed()
+    assert not lib.printed_by("buffalo_s") and lib.known_faces() == [("p", who(7))]
+    look(lib, 0, (LEFT, who(7, .1)))
+    look(lib, 1, (RIGHT, who(8)))
+    assert tuple(lib.db.execute("SELECT person, said FROM faces WHERE file = ?", (a,)).fetchone()) == ("p", 1)
+    assert [r[0] for r in lib.db.execute("SELECT COUNT(*) FROM faces")] == [2] and b

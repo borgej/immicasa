@@ -59,7 +59,8 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
-from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, count, patterns, told
+from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, count, patterns, told
+from ui.seeing import ContentDialog, Seeing, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
 from ui.storage import Storage
 from core.locked import Locked
@@ -307,6 +308,9 @@ class Window(QMainWindow):
         self.recognition.changed.connect(self._faces_changed)
         self.recognition.found.connect(self._persons_changed)
         self.recognition.failed.connect(self._faces_stopped)
+        self.seeing = Seeing(self.conf, self)
+        self.seeing.changed.connect(lambda: self.content_strip.tell(self.local))
+        self.seeing.failed.connect(lambda exc: self.toast(tr("Smart søk stoppet: {why}", why=explain(exc))))
         self._writing_words = self._more_words = False
         self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
         self._closing = threading.Event()
@@ -336,6 +340,7 @@ class Window(QMainWindow):
         self._faces_soon = QTimer(self, singleShot=True, interval=FACES_WAIT_MS)
         # While only some are tried, the search waits until it is known how many there are
         self._faces_soon.timeout.connect(lambda: self.conf["faces"] == "on" and self._look_for_faces())
+        self._faces_soon.timeout.connect(self._look_for_content)
         self.activity = ActivityLine(self)
         self.tasks.busy.connect(self.activity.set_busy)
         self._build()
@@ -368,12 +373,12 @@ class Window(QMainWindow):
         self.mode.setMinimumWidth(136)
         self.mode.setAccessibleName(tr("Søk etter"))
         self.where = Choice()                   # the same for the pictures on the PC
-        for said, place in ((tr("Alt"), ANY), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
+        for said, place in ((tr("Alt"), ANY), (tr("Innhold"), CONTENT), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
             self.where.addItem(said, place)
-        self.where.set_glyphs("search", "file", "folder", "tag", "letters", "people")
+        self.where.set_glyphs("search", "photos", "file", "folder", "tag", "letters", "people")
         self.where.setMinimumWidth(136)
         self.where.setAccessibleName(tr("Søk i"))
-        self.where.activated.connect(lambda _i: self._look_up())
+        self.where.activated.connect(lambda _i: self._look_where())
         self.act_ro = QAction(tr("Skrivebeskyttet"), self, checkable=True, checked=self.conf["read_only"])
         self.act_ro.triggered.connect(self._toggle_read_only)
         self.b_lock = Button("lock", tr("Skrivebeskyttet"), slot=self.act_ro.trigger)
@@ -446,6 +451,8 @@ class Window(QMainWindow):
         column.addWidget(self.storage)
         self.face_strip = FaceStrip(self.recognition)
         column.addWidget(self.face_strip)
+        self.content_strip = FaceStrip(self.seeing, content_words)
+        column.addWidget(self.content_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
         self.tree.menu_wanted.connect(self._source_menu)
         self.tree.itemClicked.connect(self._clicked_again)
@@ -1228,6 +1235,54 @@ class Window(QMainWindow):
         if self.local:
             self.recognition.start(self.catalog, self._friends)
 
+    def _look_for_content(self) -> None:
+        """One at a time: while faces are being found, this waits."""
+        busy = self.recognition.state in (FETCHING, WORKING)
+        if busy and self.seeing.state == WORKING:
+            self.seeing.stop()
+            self.seeing.state = DONE            # it goes on by itself afterwards
+        if self.local and self.catalog and self.conf["content"] and not busy and not self.seeing.running:
+            self.seeing.start(self.catalog, self.thumbs)
+        self.content_strip.tell(self.local)
+
+    def start_content(self) -> bool:
+        if not parts.usable():
+            self.toast(tr("Smart søk virker bare i den ferdige appen, eller med Python 3.13."))
+            return False
+        dialog = ContentDialog(self, self.seeing.ready)
+        if yes := bool(dialog.exec()):
+            self.seeing._catalog, self.seeing._thumbs = self.catalog, self.thumbs
+            self.seeing.turn_on()
+        dialog.deleteLater()
+        return yes
+
+    def _use_content(self, on: bool) -> None:
+        """The switch in the settings."""
+        if on and not self.conf["content"]:
+            self.start_content()
+        elif not on and self.conf["content"]:
+            self.seeing.turn_off(self.seeing.ready and ask(
+                self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
+                "Det som er sett i bildene, blir liggende.", size=file_size(parts.room(parts.CONTENT))), tr("Fjern"), tr("&Behold")))
+            if self.where.currentData() == CONTENT:
+                if self._on_hits():
+                    self._drop_search()
+                self.where.setCurrentIndex(0)
+                self.search.setPlaceholderText(self._hint())
+
+    def _look_where(self) -> None:
+        """Another place to search in was chosen."""
+        if self.where.currentData() == CONTENT:
+            if not self.conf["content"] and not self.start_content():
+                self.where.setCurrentIndex(0)
+            elif self.seeing.ready:
+                self.tasks.run(self.seeing.warm, lambda _r: None, lambda _e: None, quiet=True)
+        self.search.setPlaceholderText(self._hint())
+        self._look_up()
+
+    def _hint(self) -> str:
+        return tr("Søk etter motiv, for eksempel barn på stranden") if not self.local or self.where.currentData() == CONTENT else tr("Søk etter filnavn, mappe, etikett eller person")
+
     def _friends(self) -> ImmichClient | None:
         """For reading who has a name in Immich. Runs in the background, also when only the pictures on the PC are in use."""
         server = self.conf["server"]
@@ -1237,6 +1292,7 @@ class Window(QMainWindow):
     def _faces_changed(self) -> None:
         work = self.recognition
         self.face_strip.tell(self.local)
+        self._look_for_content()
         text = tr("ImmiCasa kan finne ansiktene i bildene dine og samle dem person for person. Alt skjer på denne PC-en.")
         self.people.tell(*{
             OFF: (text, tr("Slå på …"), tr("Hvem er på bildene?")),
@@ -1374,7 +1430,7 @@ class Window(QMainWindow):
         elif not on and self.conf["faces"]:
             self.recognition.turn_off(self.recognition.ready and ask(
                 self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
-                "Navnene, og hvem som er på bildene, blir liggende.", size=file_size(parts.ROOM)), tr("Fjern"), tr("&Behold")))
+                "Navnene, og hvem som er på bildene, blir liggende.", size=file_size(parts.room(self.recognition.wanted))), tr("Fjern"), tr("&Behold")))
 
     def _sort_people(self, by: str) -> None:
         self.conf["people_by"] = by
@@ -1398,6 +1454,9 @@ class Window(QMainWindow):
             self.people.sort_by(self.conf["people_by"])
             self._hide_as_chosen(hidden)
             self._use_faces(dialog.faces.isChecked())
+            self._use_content(dialog.content.isChecked())
+            if self.conf["faces"] and dialog.other_model:
+                self.recognition.another_model()
             if self.catalog and self.conf["faces"] and dialog.faces.isChecked() and (dialog.again.isChecked() or dialog.retuned & {"faces_same", "faces_group"}):
                 catalog, again = self.catalog, dialog.again.isChecked()
                 self.recognition.compare_again()
@@ -1761,8 +1820,7 @@ class Window(QMainWindow):
                 self.order.addItem(label, by)
             self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
         self.order.setCurrentIndex(max(0, self.order.findData(self.conf["sort"])))
-        self.search.setPlaceholderText(tr("Søk etter filnavn, mappe, etikett eller person") if local else
-                                       tr("Søk etter motiv, for eksempel barn på stranden"))
+        self.search.setPlaceholderText(self._hint())
         if not local:
             self.search_strip.hide()
         self._faces_changed()
@@ -2623,7 +2681,7 @@ class Window(QMainWindow):
         if not self.local or not self.client:
             return
         if self.search.text().strip() or self.wanted:
-            return self._pause.start()
+            return None if self.where.currentData() == CONTENT else self._pause.start()     # half a word means something else
         self._pause.stop()
         self._leave_hits()
 
@@ -2635,17 +2693,24 @@ class Window(QMainWindow):
         self._pause.stop()
         text, c, more = self.search.text().strip(), self.client, self._on_hits()
         where, wanted = self.where.currentData(), self.wanted
+        if where == CONTENT and c is not self.catalog:         # some loose pictures, which nobody has looked at
+            where = ANY
         if not (text or wanted) or not self.local or not c or (more and (text, where, wanted, self._as_shown["kind"]) == self._make.asked):
             return
+        content = where == CONTENT and bool(text)
+        if content and not self.conf["content"] and not self.start_content():
+            return
+        if content and not self.seeing.ready:
+            return self.toast(tr("Smart søk lastes ned. Du kan søke når det er ferdig."))
         before = None if more and self._back else self._way_back()
 
         back = before or self._back             # it clears the words as well
-        make = Hits(text, lambda: search_view(c, text, False, wanted=wanted, where=where, **self._as_shown), where, wanted, self._as_shown["kind"])
+        make = Hits(text, (lambda: self.seeing.view(c, text, wanted, **self._as_shown)) if content else lambda: search_view(c, text, False, wanted=wanted, where=where, **self._as_shown), where, wanted, self._as_shown["kind"])
         if make.coloured:
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
-        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=True)
+        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=not content)
         self._back = back
         self.b_back.show()
 
@@ -3942,6 +4007,7 @@ class Window(QMainWindow):
         self.counting.stop(wait=2)
         self._faces_soon.stop()
         self.recognition.stop()
+        self.seeing.stop()
         if any([page.busy(self._close_again) for page in self.twins.values()]):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
@@ -3960,6 +4026,7 @@ class Window(QMainWindow):
             self.updates.close(CLOSE_WAIT_MS)
             self._leave_locked()
             self.recognition.close()
+            self.seeing.close()
             self.sizes.set_client(None)
             self.uploads.abandon()
             self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)

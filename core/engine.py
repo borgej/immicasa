@@ -1,4 +1,4 @@
-"""The other process, where faces are found. It has numpy and onnxruntime; the app itself does not. Qt-free."""
+"""The other process, where faces are found, or what is in the pictures. It has numpy and onnxruntime; the app itself does not. Qt-free."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class Stopped(OSError):
     """The other process went away."""
 
 
-def _begin(pipe, folder: str, libraries: str, threads: int) -> None:
+def _begin(pipe, folder: str, libraries: str, threads: int, what: str) -> None:
     kernel = ctypes.windll.kernel32
     kernel.GetCurrentProcess.restype = ctypes.c_void_p
     kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), BELOW_NORMAL)
@@ -28,11 +28,32 @@ def _begin(pipe, folder: str, libraries: str, threads: int) -> None:
     if libraries:
         sys.path.insert(0, libraries)
     try:
-        from core import recognise
+        if what == "look":
+            from core import look as work
+        else:
+            from core import recognise as work
     except Exception as exc:
         pipe.send((False, f"{type(exc).__name__}: {exc}"))
         return
-    recognise.serve(pipe, folder, libraries, threads)
+    work.serve(pipe, folder, libraries, threads)
+
+
+def answer(pipe, can: dict) -> None:
+    """Answers questions until the app is gone. (name, arguments) in, (True, answer) or (False, why) out."""
+    pipe.send((True, "here"))
+    while True:
+        try:
+            name, given = pipe.recv()
+        except (EOFError, OSError):
+            return
+        try:
+            said = True, can[name](*given)
+        except Exception as exc:                # one picture must not stop the rest
+            said = False, f"{type(exc).__name__}: {exc}"
+        try:
+            pipe.send(said)
+        except OSError:
+            return
 
 
 class Broken(RuntimeError):
@@ -42,7 +63,8 @@ class Broken(RuntimeError):
 class Engine:
     """Any thread may ask; one is answered at a time. The process is started when it is needed, and closed when it has nothing to do."""
 
-    def __init__(self, models: Path, libraries: Path | None):
+    def __init__(self, models: Path, libraries: Path | None, what: str = "faces", idle: float = FACE_IDLE_S):
+        self._what, self._idle = what, idle
         self._models, self._libraries = str(models), str(libraries or "")
         self._lock, self._gone = threading.Lock(), False
         self._process = self._pipe = None
@@ -68,7 +90,7 @@ class Engine:
         context = multiprocessing.get_context("spawn")
         self._pipe, theirs = context.Pipe()
         process = context.Process(target=_begin, daemon=True, args=(
-            theirs, self._models, self._libraries, max(1, min(FACE_THREADS, (os.cpu_count() or 1) // 3))))
+            theirs, self._models, self._libraries, max(1, min(FACE_THREADS, (os.cpu_count() or 1) // 3)), self._what))
         try:
             process.start()
             self._process = process
@@ -100,7 +122,7 @@ class Engine:
             with self._lock:
                 if self._process is not process:
                     return
-                if time.monotonic() - self._used > FACE_IDLE_S:
+                if time.monotonic() - self._used > self._idle:
                     return self._end()
 
     def _end(self) -> None:

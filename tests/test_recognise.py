@@ -110,3 +110,19 @@ def test_fetching_goes_on_where_it_stopped_and_checks_what_came(tmp_path):
     with pytest.raises(parts.Damaged):
         go()
     assert not parts.ready(folder) and not list(folder.glob("*.part"))
+
+
+@numpy
+@pytest.mark.parametrize("model", ["antelopev2", "buffalo_m", "buffalo_s"])
+def test_the_other_models_find_faces_too(app, model):  # noqa: F811
+    from PySide6.QtGui import QImage
+    from ui.faces import pixels_of
+    folder = HERE / "modell" / model
+    if not (folder / "detection.onnx").exists() or not PEOPLE.exists():
+        pytest.skip("the model is not here")
+    e = Engine(folder, None)
+    try:
+        found = e.ask("look", *pixels_of(QImage(str(PEOPLE / "Sally_Ride_0.jpg"))), .5, 24)
+        assert found and len(found[0][2]) == 2048
+    finally:
+        e.close()
