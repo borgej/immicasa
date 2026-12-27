@@ -23,7 +23,7 @@ from shiboken6 import isValid
 
 from core.language import many, tr, number
 from core.atlas import Atlas
-from core import alike, colours, config, credentials, parts, present, settings, transfer
+from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
 from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
@@ -244,6 +244,7 @@ class Window(QMainWindow):
         self.client: ImmichClient | Catalog | None = None       # the library that is showing
         self._server = ("", "")                         # address and key of self.immich
         self.immich: ImmichClient | None = None         # kept while the PC's own pictures are showing
+        self.alone = False                      # see look_at
         self.catalog: Catalog | None = None             # the same the other way round
         self._connecting = self._opening = False        # to the server, and the library on the PC
         self._when_open: dict[str, Callable] = {}       # what to do when that library is open: "show" it, "ask" about folders
@@ -1230,9 +1231,23 @@ class Window(QMainWindow):
                 self.catalog.look_again_in_videos()
                 self.recognition.start(self.catalog, self._friends)
             self._use_faces(dialog.faces.isChecked())
+            if dialog.opener.isChecked() != dialog.offered:
+                self._offer(dialog.opener.isChecked())
         else:
             self._show_gamma(before)
         dialog.deleteLater()
+
+    def _offer(self, on: bool) -> None:
+        """Whether Windows is to know ImmiCasa as an app for pictures. Which one it uses, only the user can choose, and only there."""
+        def done(_) -> None:
+            if on:
+                os.startfile("ms-settings:defaultapps?registeredAppUser=ImmiCasa")
+                self.toast(tr("Klart. Velg ImmiCasa for bilder og video i vinduet fra Windows."))
+            else:
+                self.toast(tr("Windows tilbyr ikke lenger ImmiCasa for bilder og video."))
+        if on:
+            self.toast(tr("Gjør klar …"))
+        self.tasks.run(opener.turn_on if on else opener.unregister, done, self._failed)
 
     def _words_in_files(self, on: bool) -> None:
         """The user has said whether captions and labels are to be put in the files."""
@@ -1337,6 +1352,73 @@ class Window(QMainWindow):
                 self._show_source()
         except Exception as exc:                # an empty window with a reason is better than none
             self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), lambda: self.open_source(source))
+
+    # ---- one picture, opened from Explorer
+    def look_at(self, path: str) -> None:
+        """Only this one, and the rest of its folder. There is no library behind it, and closing the picture closes the window."""
+        path = os.path.abspath(path)
+        self.alone, self._pages_on = True, threading.Event()
+        self.viewer.stand_alone()
+        self.pages.setCurrentWidget(self.viewer)
+        self.setWindowTitle(f"{os.path.basename(path)} – ImmiCasa")
+
+        def work():
+            c = loose.open_for(path, settings.data_dir() / "library.db", shell.draw, shell.recycle)
+            loose.tidy()
+            return c, loose.folder_view(c, os.path.dirname(path)), c.at(path)
+
+        def done(found) -> None:
+            c, view, ident = found
+            c.in_files = self.conf["in_files"]
+            self.client, self._online = c, False
+            if not c.is_loose:
+                self.catalog = c
+            for part in (self.thumbs, self.sizes):
+                part.set_client(c)
+            self.viewer.set_client(c, c)
+            self._refresh_actions()
+            self._place(view, ident)
+            if c.is_loose:
+                self._look_again()
+
+        def failed(exc) -> None:
+            Message.warning(self, "ImmiCasa", tr("Kan ikke vise {name}: {why}", name=os.path.basename(path), why=explain(exc)))
+            self.close()
+        self.tasks.run(work, done, failed)
+
+    def _place(self, view: View, ident: str | None) -> None:
+        self._show(view)
+        pos = self.box.find(ident) if ident else None
+        if pos:
+            self.box.go_to(pos)
+            self._open_viewer()
+
+    def _look_again(self) -> None:
+        """The folder as it is now, around the picture that is shown."""
+        c, stop, began = self.client, self._pages_on, self._edition
+
+        def work():
+            if c.is_loose:
+                c.read(stop)
+            now = self.viewer.asset
+            return loose.folder_view(c, c.folder if c.is_loose else os.path.dirname(c.path(now.id)))
+
+        def done(view) -> None:
+            if c is not self.client or stop.is_set():
+                return
+            self._up_to_date(view, began)
+            shown = self.viewer.asset
+            if shown and self.viewer.unsaved and not any(a.id == shown.id for s in view.sections for a in s.assets):
+                return                          # it is gone, but what the user has done with it is not
+            self._show(view)
+            if shown and self.box.find(shown.id):
+                self.box.go_to(self.box.find(shown.id))
+                self.viewer.moved()
+            elif view.total:
+                self.viewer.open((0, 0))
+            else:
+                self.close()
+        self.tasks.run(work, done, lambda _exc: None, quiet=True)
 
     def _could_not(self, why: str, again) -> None:
         """Nothing could be opened. again: what F5 does."""
@@ -1452,7 +1534,7 @@ class Window(QMainWindow):
     # ---- colours
     def filter_colours(self) -> None:
         """Opens the list of colours."""
-        if self.middle.currentWidget() is not self.library:
+        if self.alone or self.middle.currentWidget() is not self.library:
             return
         if self.pages.currentWidget() is self.viewer:
             if not self.viewer.may_close(self.filter_colours):
@@ -1652,7 +1734,7 @@ class Window(QMainWindow):
                 return self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), again)
         self._cameras_known = False             # there may be a new one
         self.reload()
-        if self.local:
+        if self.local and not self.alone:
             self.find_pictures(everything=True)
 
     def _searching(self, seen: int, changed: int, folder: str) -> None:
@@ -1853,6 +1935,8 @@ class Window(QMainWindow):
         if not c:
             return
         self.thumbs.forget_failures()
+        if self.alone:
+            return None if tree_only else self._look_again()
         if not tree_only:
             self.sizes.forget()
             self._want_sizes()
@@ -2521,7 +2605,15 @@ class Window(QMainWindow):
         return list({id(a): a for a in (*listed, *self.held.values(), *self.box.selected.values(), *self.strip.items,
                                         self.viewer.asset) if a}.values())
 
+    def _only_looking(self) -> bool:
+        """This folder is not in the library, so there is nowhere to keep it."""
+        if loose_one := bool(self.client and getattr(self.client, "is_loose", False)):
+            self.toast(tr("Mappen er ikke med i biblioteket, så dette kan ikke huskes."))
+        return loose_one
+
     def star(self, items: list[Asset] | None = None) -> None:
+        if self._only_looking():
+            return
         items, c = items or self.tray(), self.client
         if not items or not c or (self.box.view_data and self.box.view_data.trash):
             return
@@ -2540,6 +2632,8 @@ class Window(QMainWindow):
         self._change(lambda: c.update_assets([a.id for a in items], isFavorite=on), done)
 
     def label(self, items: list[Asset] | None = None) -> None:
+        if self._only_looking():
+            return
         items, c = items or self.tray(), self.client
         if not items or not c or (self.box.view_data and self.box.view_data.trash):
             return
@@ -2671,6 +2765,9 @@ class Window(QMainWindow):
         self.setWindowTitle(f"{name} – ImmiCasa" if name and looking else NAMED)
 
     def _close_viewer(self) -> None:
+        if self.alone:
+            self.close()
+            return
         self.pages.setCurrentIndex(0)
         self.box.setFocus()
         self._want_sizes()
@@ -3447,10 +3544,13 @@ class Window(QMainWindow):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
         place = self.viewer.full.before if self.viewer.full.on else self.saveGeometry()
-        self.conf["window"] = bytes(place.toBase64()).decode()
+        if not self.alone:                      # that is where the library is
+            self.conf["window"] = bytes(place.toBase64()).decode()
         self._when_open.clear()                 # no questions from a window that is gone
         self.hide()                             # nobody has to look at it while the last ones finish
         self._connects += 1                     # and nothing more is opened
+        if self.alone:
+            self._pages_on.set()
         self._closing.set()                     # the rest of the words wait for the next time
         film.stop()
         try:
@@ -3458,15 +3558,16 @@ class Window(QMainWindow):
             self.sizes.set_client(None)
             self.uploads.abandon()
             self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)
-            for tasks in (self.viewer.details, self.viewer.ahead._quiet, self.sizes.tasks):
-                tasks.pool.waitForDone(CLOSE_WAIT_MS)
-            self.tasks.pool.waitForDone(CLOSE_WAIT_MS)       # a change on its way must arrive
+            idle = [tasks.pool.waitForDone(CLOSE_WAIT_MS) for tasks in (self.viewer.details, self.viewer.ahead._quiet, self.sizes.tasks,
+                                                                        self.tasks)]       # the last: a change on its way must arrive
             settings.save(self.conf)
             self.viewer.stop()
             if self.relay:
                 self.relay.close()
-            self.thumbs.stop()
+            idle.append(self.thumbs.stop())
             self.map.pieces.stop()
             self.atlas.close()
+            if self.alone and self.client and self.client.is_loose and all(idle):      # or somebody reads it still, and `tidy` takes it
+                self.client.end()
         finally:
             e.accept()                          # or the app would run on where nobody sees it

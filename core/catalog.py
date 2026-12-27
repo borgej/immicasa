@@ -103,6 +103,7 @@ MARKED = ("(id IN (SELECT file FROM marks) OR id IN (SELECT file FROM album_file
 class Catalog(Faces):
     read_only = False                           # nothing here touches the user's own files
     is_local = True
+    is_loose = False                            # see core/loose.py
     in_files = False                            # captions and labels are to be put in the files as well
 
     def __init__(self, database: Path, draw: Callable[[str, str], bytes], recycle: Callable[[str], bool]):

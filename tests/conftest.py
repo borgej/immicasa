@@ -27,3 +27,11 @@ def no_real_maps(monkeypatch):
     from core import config
     monkeypatch.setattr(config, "MAP_TILES", "http://127.0.0.1:9/{z}/{x}/{y}.png")
     monkeypatch.setattr(config, "MAP_SEARCH", "http://127.0.0.1:9/search")
+
+
+@pytest.fixture(autouse=True)
+def no_real_registry(monkeypatch):
+    """Windows is never told anything by a test. tests/test_opener.py has a key of its own."""
+    from core import opener
+    for name in ("HOME", "LISTED", "CLASSES"):
+        monkeypatch.setattr(opener, name, rf"Software\ImmiCasa-no-test\{name}")

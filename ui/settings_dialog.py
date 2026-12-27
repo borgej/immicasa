@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QPushButton, 
                                QVBoxLayout)
 
+from core import opener
 from core.language import CHOICES, decimal, tr
 from core.config import GAMMA_SHOWN
 from ui.glass import Dialog
@@ -57,6 +58,9 @@ class SettingsDialog(Dialog):
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
+        self.offered = opener.registered()
+        self.opener = Check(tr("Tilby ImmiCasa når &jeg åpner bilder i Utforsker"), checked=self.offered)
+        self.opener.setEnabled(opener.packed() or self.offered)        # there is no program to offer when it runs from the source
         self.people_by = self._choice((("count", tr("Flest bilder")), ("name", tr("Navn"))), conf["people_by"])
         self.people_by.set_glyphs("photos", "letters")
         self.people_by.setAccessibleName(tr("Rekkefølgen på personer"))
@@ -131,6 +135,8 @@ class SettingsDialog(Dialog):
                  (("", self.in_files),)),
                 (1, tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 (1, tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
+                (1, tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
+                 (("", self.opener),)),
                 *([(0, tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
                     (("", self.second_screen),))] if len(QGuiApplication.screens()) > 1 else [])):
             lay_in = sides[column]

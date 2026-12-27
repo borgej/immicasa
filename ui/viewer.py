@@ -863,7 +863,9 @@ class Viewer(QWidget):
             for b in buttons:
                 row.addWidget(b)
             return row
-        back = button("back", tr("&Biblioteket"), self.leave, tr("Tilbake til biblioteket"))
+        self.loose = False
+        self.alone = False                      # opened from Explorer, with no library behind it
+        back = self.b_leave = button("back", tr("&Biblioteket"), self.leave, tr("Tilbake til biblioteket"))
         self.b_crop = button("crop", "", self._crop_start, tr("Beskjær"))
         self.b_left = button("turn_left", "", lambda: self._apply(self.edits.turned(270)), tr("Roter mot venstre (Ctrl+Shift+R)"))
         self.b_right = button("turn", "", lambda: self._apply(self.edits.turned(90)), tr("Roter mot høyre (Ctrl+R)"))
@@ -1528,6 +1530,15 @@ class Viewer(QWidget):
         self.client, self.relay = client, relay
         self.ahead.set_client(client)
         self._new_people = {}
+        self.loose = bool(client and getattr(client, "is_loose", False))       # nothing that has to be remembered about it
+        for w in (self.b_star, self.b_label, self.people_title, self.faces, self.b_person, self.caption_box):
+            w.setHidden(self.loose)
+
+    def stand_alone(self) -> None:
+        self.alone = True
+        self.b_leave.setText(tr("Lu&kk"))
+        self.b_leave.set_glyph("close")
+        self.b_leave.setToolTip(tr("Lukk (Esc)"))
 
     def open(self, pos: tuple[int, int]) -> None:
         self.pos = pos
@@ -1780,6 +1791,8 @@ class Viewer(QWidget):
             self.player.pause() if playing else self.player.play()
 
     def _follow(self, link: tuple) -> None:
+        if self.alone:
+            return self.notice.emit(tr("Dette finner du i biblioteket. Åpne ImmiCasa for å lete videre."))
         if self._may_leave():
             if link[0] != "spot":               # that may be refused, and then this goes on
                 self.stop()
@@ -2711,7 +2724,7 @@ class Viewer(QWidget):
                           else tr("Bildet lagres. Du kan redigere videre når det er ferdig.") if self.storing else "")
         self.hint.setVisible(bool(self.hint.text()))
         self.caption.setReadOnly(not self.writable)
-        self.caption_box.setVisible(self.writable or bool(self.caption.text()))
+        self.caption_box.setVisible(not self.loose and (self.writable or bool(self.caption.text())))
         self.b_star.setEnabled(self.writable and self.asset is not None and not self.in_trash)
         self.b_trash.setEnabled(self.writable and self.asset is not None)
         self.b_play.setVisible(video)
@@ -2954,7 +2967,7 @@ class Viewer(QWidget):
             add("pc", tr("&Vis i Utforsker"), wish("show"))
             add("file", tr("E&genskaper"), wish("properties"))
             menu.addSeparator()
-        for glyph, text, kind in (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Sa&mme dag hvert år"), "yearly")):
+        for glyph, text, kind in () if self.alone else (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Sa&mme dag hvert år"), "yearly")):
             add(glyph, text, lambda k=kind: self._follow((k, asset, "")))
         menu.exec(e.globalPos())
         menu.deleteLater()

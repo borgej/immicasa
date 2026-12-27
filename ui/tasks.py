@@ -138,12 +138,13 @@ class Thumbnails(QObject):
         with self._cond:
             self._failed.clear()
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         with self._cond:
             self._stop = True
             self._cond.notify_all()
         for t in self._threads:
             t.join(0.3)
+        return not any(t.is_alive() for t in self._threads)
 
     def _work(self) -> None:
         while True:

@@ -10,5 +10,7 @@ a = Analysis(["main.py"], datas=[("ImmiCasa.ico", "."), ("ui/norsk.qm", "ui"), (
                             "unittest", "uuid", "zipfile"],
              excludes=["numpy", "onnxruntime", "tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtWebEngineCore", "PySide6.QtPdf"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, name=f"ImmiCasa-{version}", icon="ImmiCasa.ico",
+# The same app without its libraries. It is unpacked beside them when the user opens pictures from Explorer (core/opener.py)
+quick = EXE(pyz, a.scripts, exclude_binaries=True, name="quick", icon="ImmiCasa.ico", console=False, upx=False)
+exe = EXE(pyz, a.scripts, a.binaries, a.datas + [("quick.exe", quick.name, "DATA")], name=f"ImmiCasa-{version}", icon="ImmiCasa.ico",
           console=os.environ.get("IMMICHASA_CONSOLE") == "1", upx=False)

@@ -73,6 +73,15 @@ Slipper du dem på et album i sidelisten, eller mens et album er åpent, legges 
 Enkeltbilder lastes opp med en gang. For mapper spør appen først. Panelet nede i hjørnet viser om hvert bilde er
 lastet opp, finnes fra før eller feilet. Klikk et bilde for å åpne det. Filene på PC-en blir aldri endret eller flyttet.
 
+## Åpne bilder fra Utforsker
+
+Slå på **Tilby ImmiCasa når jeg åpner bilder i Utforsker** i innstillingene. ImmiCasa legger ut en kopi av seg selv som starter raskt (omtrent
+150 MB), og Windows åpner vinduet der du velger ImmiCasa for filtypene du vil.
+
+Et dobbeltklikk viser bildet i et eget vindu. Piltastene blar i resten av mappen, i samme rekkefølge som navnene i Utforsker, og **Esc** lukker
+vinduet. Du kan zoome, redigere, gi nytt navn og slette som ellers. Er mappen med i biblioteket, virker også stjerner, etiketter og bildetekst.
+Ellers er de skjult, siden det ikke er noe sted å huske dem.
+
 ## Rydde duplikater
 
 **Duplikater** i sidelisten finnes både for Immich og for lokale filer. For Immich vises gruppene Immich selv har funnet. For lokale filer

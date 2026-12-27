@@ -16,6 +16,7 @@ import ui.facefilm as film_module
 from core import config
 from core.facefilm import laid, seen, spread
 from core.library import Asset
+from ui.tasks import Tasks
 from test_ui import app  # noqa: F401 (a fixture)
 from test_ui_faces import answer, lib, names, turn_on  # noqa: F401 (a fixture)
 from test_ui_local import win  # noqa: F401 (a fixture)
@@ -68,20 +69,19 @@ def test_what_the_picture_does_not_reach_is_filled(app):  # noqa: F811
     assert drawn(picture("#a03030"), FACE, Look(), (320, 180), "Mai 2024") != drawn(picture("#a03030"), FACE, Look(), (320, 180))
 
 
-def in_thread(work):
-    """As in the app: the film is written in the background."""
-    got = []
+_tasks = None
 
-    def run():
-        try:
-            got.append(work())
-        except Exception as exc:
-            got.append(exc)
-    t = threading.Thread(target=run)
-    t.start()
+
+def in_thread(work):
+    """As in the app: the film is written by a thread that lives on. One that ends right after a film may never get to its end:
+    now and then what Windows and Qt clean up after it stands still, and everything with it."""
+    global _tasks
     from PySide6.QtCore import QCoreApplication
+    _tasks = _tasks or Tasks()
+    got = []
+    _tasks.run(work, got.append, got.append, quiet=True)
     until = time.monotonic() + 30
-    while t.is_alive() and time.monotonic() < until:
+    while not got and time.monotonic() < until:
         QCoreApplication.processEvents()
         time.sleep(.005)
     assert got

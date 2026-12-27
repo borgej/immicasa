@@ -73,6 +73,15 @@ If you drop them on an album in the side list, or while an album is open, they a
 Single pictures are uploaded at once. For folders the app asks first. The panel in the corner shows whether each picture was
 uploaded, was already there or failed. Click a picture to open it. The files on the PC are never changed or moved.
 
+## Opening pictures from Explorer
+
+Turn on **Offer ImmiCasa when I open pictures in Explorer** in the settings. ImmiCasa puts out a copy of itself that starts quickly (about
+150 MB), and Windows opens the window where you choose ImmiCasa for the kinds of files you want.
+
+A double-click shows the picture in a window of its own. The arrow keys go through the rest of the folder, sorted by name as in Explorer, and
+**Esc** closes the window. You can zoom, edit, rename and delete as usual. If the folder is in the library, stars, labels and captions work
+too. Otherwise they are hidden, as there is nowhere to keep them.
+
 ## Cleaning up duplicates
 
 **Duplicates** is in the side list both for Immich and for local files. For Immich it shows the groups Immich itself has found. For local
