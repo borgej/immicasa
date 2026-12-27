@@ -2461,3 +2461,15 @@ def test_the_picture_a_person_in_immich_is_shown_with(win, monkeypatch):
     win.show_person_with()
     win.until(lambda: len(renewed) == 2)
     assert win.fake.writes == [("PATCH", "/people/a", {"featureFaceAssetId": chosen})] and renewed == ["a", "a"]
+
+
+def test_the_face_is_shown_before_the_name(win):
+    assert win.portrait.isHidden()
+    win._open_person("a", "Anne")
+    win.until(lambda: win._person_shown() == "a" and win.portrait._face is not None)
+    assert win.portrait.isVisible() and win.portrait.x() < win.view_title.x()
+    old = win.portrait._face
+    win.thumbs.renew_face("a")
+    win.until(lambda: win.portrait._face is not old)
+    win._fetch_view(lambda: window_module.timeline_view(win.client, "Alle"), "Alle")
+    win.until(lambda: win.portrait.isHidden() and win.box.view_data and win.box.view_data.total and win.view_title.text() == "Alle")

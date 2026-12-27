@@ -98,6 +98,7 @@ EXPORT_WORDY = 0.5              # what the camera wrote is left out when it take
 EXPORT_SAMPLES = 3              # pictures that are made to see how much they take up
 EXPORT_WAIT_MS = 250            # after the last change, before they are made
 EXPORT_WORDS, EXPORT_WIDTH = 92, 500
+PORTRAIT = 36                   # pixels, the face before the name above the pictures
 LOOSE_WAIT_S = 5                # for the library, when another window is writing in it
 LOOSE_DAYS = 1                  # so old, what is left of a folder that was only looked at is thrown away
 FACE_CUT_MS = 2500, 10_000       # when to ask Immich for the new face of a person: it is not cut out at once

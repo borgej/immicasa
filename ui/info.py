@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplicatio
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.language import decimal, tr
-from core.config import FACE, FACT_WIDTH
+from core.config import FACE, FACT_WIDTH, PORTRAIT
 from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
@@ -280,6 +280,40 @@ class _FaceRow(QWidget):
 
     def leaveEvent(self, _e) -> None:
         self.panel.hovered.emit(None)
+
+
+class Portrait(QWidget):
+    """The face of the person whose pictures are shown, before the name."""
+
+    def __init__(self, thumbs):
+        super().__init__()
+        self.thumbs, self.whose = thumbs, None
+        self._face: QPixmap | None = None
+        self.setFixedSize(PORTRAIT, PORTRAIT)
+        self.hide()
+        thumbs.ready.connect(self._ready)
+
+    def show_person(self, ident: str | None) -> None:
+        if ident != self.whose:
+            self.whose, self._face = ident, None
+        self.setVisible(bool(ident))
+        if ident:
+            self.thumbs.want([("person-" + ident, "person", ident)], replace=False)
+            self._ready("person-" + ident)
+
+    def _ready(self, key: str) -> None:
+        if self.whose and key == "person-" + self.whose and (pm := self.thumbs.get(key)):
+            self._face = round_pixmap(pm, PORTRAIT)     # kept: the memory for thumbnails may let go of it
+            self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        if self._face:
+            return p.drawPixmap(0, 0, self._face)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(theme().placeholder)
+        p.drawEllipse(self.rect())
 
 
 class People(QWidget):

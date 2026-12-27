@@ -39,6 +39,7 @@ from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
 from ui.convert import Maker, Shape
+from ui.info import Portrait
 from ui.export import ExportDialog
 from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
 from ui.duplicates import DuplicatesPage, small_print
@@ -451,7 +452,9 @@ class Window(QMainWindow):
         head.setContentsMargins(20, 5, 12, 5)
         head.addStrut(HEAD)
         head.setSpacing(10)
+        self.portrait = Portrait(self.thumbs)
         head.addWidget(self.b_back)
+        head.addWidget(self.portrait)
         head.addWidget(self.view_title)
         head.addWidget(self.view_count)
         head.addStretch()
@@ -2314,6 +2317,7 @@ class Window(QMainWindow):
         self.box.set_view(None, message)
         self.timeline.show_sections([])
         self.view_title.setText(title)
+        self.portrait.show_person(None)
         self.view_count.setText("")
 
     def _nothing(self) -> str:
@@ -2408,6 +2412,7 @@ class Window(QMainWindow):
         if view.sections:
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
+        self.portrait.show_person(self._person_shown())
         self.order.setEnabled(not view.ranked)
         only = view.filters.get("only")
         sent = isinstance(self._make, Comparing) and self._make.sent
@@ -3449,7 +3454,7 @@ class Window(QMainWindow):
         room = self.bar.inside().width()
         if room <= 0:
             return
-        holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.order.isHidden(),
+        holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.portrait.isHidden(), self.order.isHidden(),
                  self.kind.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden(),
                  self.b_missing.isHidden())
         if holds != self._holds:                # what was needed before says nothing about this

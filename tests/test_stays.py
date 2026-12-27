@@ -33,14 +33,16 @@ TROMSO = "filter", {"city": "Tromsø"}, "Tromsø"
 
 
 def quiet(w, s=.12):
-    """Nothing is under way any more."""
-    since = [time.time()]
+    """Nothing is under way any more. The window must have had its turn some times too: on a busy computer the time passes
+    while what has arrived still waits to be shown, and that may start more."""
+    since, turns = [time.time()], [0]
 
     def still():
-        busy = w._pause.isActive() or any(t.pool.activeThreadCount() for t in (
+        busy = w._pause.isActive() or w.box._settle.isActive() or w.box._arrived.isActive() or any(t.pool.activeThreadCount() for t in (
             w.tasks, w.viewer.details, w.viewer.ahead._quiet, w.sizes.tasks, w.uploads.tasks))
-        since[0] = time.time() if busy else since[0]
-        return time.time() - since[0] > s
+        since[0], turns[0] = (time.time(), 0) if busy else (since[0], turns[0] + 1)
+        return time.time() - since[0] > s and turns[0] > 8
+    w.box.viewport().update()               # Windows may be slow to ask for it, and months are fetched when they are drawn
     w.until(still)
 
 
