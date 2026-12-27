@@ -20,7 +20,7 @@ FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke fo
         ("actual", tr("Faktisk størrelse (100 %)")), ("width", tr("Hele bredden")),
         ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
 TAKEN = {"Left", "Right", "PgUp", "PgDown", "Esc", "Space", "Del", "Return", "Enter", "Tab", "Shift+Tab", "Home", "End",
-         "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+D",
+         "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+Shift+H", "Ctrl+D",
          "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+4", "Ctrl+,"}
 
 
@@ -121,6 +121,9 @@ class SettingsDialog(Dialog):
         self.crisp.setToolTip(tr("Viser hvert punkt i bildet som en firkant i stedet for å glatte det ut"))
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
+        self.hide_names = QLineEdit(conf["hide_names"], placeholderText="Screenshot*")
+        self.hide_names.setAccessibleName(tr("Navn som skjules"))
+        self.hide_on = Check(tr("Skjul dem nå"), checked=conf["hide"])
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
         self.updates = Check(tr("Se etter n&y versjon når appen starter"), checked=conf["updates"])
         self.updates_auto = Check(tr("Oppdater uten &å spørre"), checked=conf["updates_auto"])
@@ -232,6 +235,8 @@ class SettingsDialog(Dialog):
                  (("", self.in_files),)),
                 ("immich", "Immich", tr("Koblet til {server}.", server=server) if server else tr("Har du en Immich-server, kan du se og ordne bildene der også."),
                  (("", servers),)),
+                ("show", tr("Skjul bilder etter filnavn"), tr("For eksempel skjermbilder. * står for hva som helst, og ; skiller navnene. De vises fortsatt i mapper og album, og når du søker. "
+                 "Ctrl+Shift+H slår det av og på."), (("", self.hide_names), ("", self.hide_on))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
@@ -315,7 +320,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

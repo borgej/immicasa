@@ -4,6 +4,7 @@ from core.people import together
 
 
 class Server:
+    hidden = ()
     is_local = False
 
     def __init__(self):

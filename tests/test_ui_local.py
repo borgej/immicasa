@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QIcon, QImage
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -1118,3 +1118,32 @@ def test_a_face_that_was_read_before_it_was_changed_is_read_again(app, tmp_path)
     thumbs._store("person-a", small, 1)
     assert thumbs.get("b") is not None and thumbs.get("person-a") is not None
     thumbs.stop()
+
+
+def test_a_second_row_with_ctrl_and_shift_keeps_the_first(win):
+    from PySide6.QtTest import QTest
+    open_local(win)
+    for n in range(8):
+        picture(win.pictures / "Rekke" / f"IMG_20240601_1200{n:02}.jpg", "#3366aa")
+    win.refresh()
+    win.until(lambda: len(win.box.loaded_assets()) == 12 and not win.finder.running)
+    box = win.box
+    every = box.loaded_assets()
+    ctrl, shift = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+    place = {a.id: (si, i) for si, s in enumerate(box._sections()) for i, a in enumerate(s.assets)}
+
+    def click(n, how):
+        at = place[every[n].id]
+        box._reveal(at)
+        QTest.mouseClick(box.viewport(), Qt.MouseButton.LeftButton, how, box._cell_rect(*at).center() - QPoint(0, box.verticalScrollBar().value()))
+    chosen = lambda: [n for n, a in enumerate(every) if a.id in box.selected]
+    click(0, ctrl)
+    click(2, ctrl | shift)
+    assert chosen() == [0, 1, 2]
+    click(5, ctrl)
+    click(7, ctrl | shift)
+    assert chosen() == [0, 1, 2, 5, 6, 7]
+    QTest.keyClick(box, Qt.Key.Key_Right, ctrl | shift)
+    assert chosen() == [0, 1, 2, 5, 6, 7, 8]
+    click(6, shift)                                             # only Shift: this row and nothing else
+    assert chosen() == [5, 6]

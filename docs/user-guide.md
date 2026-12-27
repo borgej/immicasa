@@ -18,6 +18,9 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Picture tray:** select pictures, press **Hold**, look for more and gather them. The tray turns up at the bottom when you have selected something. Click the tick in the corner of a picture to select more, the heading for a whole month, or **Select all**.
   At the bottom you see the name, time and size of one selected picture, or the number and total size of several.
 - **Search:** in Immich by content (“children on the beach”) or file name. On the PC the hits come while you type, from file names, folders, labels and captions. Esc takes you back.
+- **Search on the PC:** choose beside the search field whether to look everywhere or only in file names, folders, labels, captions or people. * stands for anything and ? for one character: `IMG_2024*`. Then the whole name must fit. Under **Filters** you choose when the picture was taken, when the file was changed, star and type. That works without words too.
+- **Hide pictures by file name:** Ctrl+Shift+H hides screenshots, for example, among the other pictures, on the PC and in Immich, and shows them again. You choose the names in **Settings**, **Viewing**. An eye with a line through it above the pictures shows that something is hidden. They are still shown in folders and albums, and when you search.
+- **Select several:** Ctrl+click selects one more, Shift+click selects all up to there, and Ctrl+Shift+click adds another row to what you have selected.
 - **Filters in Immich:** press **Filters** beside the search field to choose people, labels, country, region, town, camera, lens, dates, stars and more. They can be used with words or alone, and the number on the button shows how many are in use.
 - **Storage:** at the bottom of the side list for Immich you see how much is used.
 - **Is the server there?** The Immich button has a green tick when the server answers, and an orange exclamation mark when it does not. Point at it to read why. The app looks again every minute, and goes on by itself when the server is back.
@@ -278,6 +281,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | T | Labels on the picture or the selected pictures |
 | Ctrl+A | Select all the pictures in the view, or none |
 | Ctrl+H / Ctrl+D | Hold the selection / clear the selection |
+| Ctrl+Shift+H | Hide or show pictures by file name |
 | Ctrl+R / Ctrl+Shift+R | Rotate right / left |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | I | Show or hide the panel about the picture |

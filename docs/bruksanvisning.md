@@ -18,6 +18,9 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Bildeskuff:** velg bilder, trykk **Hold**, let videre og samle flere. Skuffen dukker opp nederst når du har valgt noe. Klikk haken i hjørnet av et bilde for å velge flere, overskriften for en hel måned, eller **Velg alle**.
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
+- **Søk på PC-en:** velg ved siden av søkefeltet om det skal letes overalt eller bare i filnavn, mappe, etikett, bildetekst eller person. * står for hva som helst og ? for ett tegn: `IMG_2024*`. Da må hele navnet passe. Under **Filtre** velger du når bildet er tatt, når filen er endret, stjerne og type. Det kan brukes uten ord også.
+- **Skjul bilder etter filnavn:** Ctrl+Shift+H skjuler for eksempel skjermbilder blant de andre bildene, både på PC-en og i Immich, og viser dem igjen. Du velger navnene i **Innstillinger**, **Visning**. Et øye med strek over bildene viser at noe er skjult. De vises fortsatt i mapper og album, og når du søker.
+- **Velge flere:** Ctrl+klikk velger ett til, Shift+klikk velger alle fram dit, og Ctrl+Shift+klikk legger en ny rekke til det du alt har valgt.
 - **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, stjerner og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
 - **Lagring:** nederst i sidelisten for Immich ser du hvor mye som er brukt.
 - **Er serveren der?** Immich-knappen har en grønn hake når serveren svarer, og et oransje utropstegn når den ikke gjør det. Pek på den for å lese hvorfor. Appen ser etter på nytt hvert minutt, og fortsetter av seg selv når serveren er tilbake.
@@ -276,6 +279,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | T | Etiketter på bildet eller de valgte bildene |
 | Ctrl+A | Velg alle bildene i visningen, eller ingen |
 | Ctrl+H / Ctrl+D | Hold utvalget / opphev utvalget |
+| Ctrl+Shift+H | Skjul eller vis bilder etter filnavn |
 | Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre |
 | Ctrl+Z / Ctrl+Y | Angre / gjør om |
 | I | Vis eller skjul panelet om bildet |

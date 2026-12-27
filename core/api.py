@@ -213,6 +213,8 @@ class ImmichClient:
                 return out
             page += 1
 
+    hidden: tuple[str, ...] = ()                # names that are left out of the timeline: see core/library.py
+
     def search(self, query: str, smart: bool = True, page: int = 1, size: int = config.SEARCH_PAGE, **filters: Any) -> dict:
         body = {"page": page, "size": size, **filters}
         if smart:

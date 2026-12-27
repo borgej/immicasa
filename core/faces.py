@@ -14,6 +14,7 @@ from operator import mul
 
 from core.config import FACE_OVERLAP, FACE_SAME
 from core.people import key, tidy
+from core.wanted import fits
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS persons (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', hidden INTEGER DEFAULT 0, immich TEXT, print BLOB, face BLOB);
@@ -390,7 +391,7 @@ class Faces:
 
     def _faces_named(self, word: str) -> tuple[str, list[str]]:
         """SQL for pictures of someone with this in the name."""
-        who = [p["id"] for p in self.everyone() if word in key(p["name"])]
+        who = [p["id"] for p in self.everyone() if fits(word, key(p["name"]))]
         return f"id IN (SELECT file FROM faces WHERE NOT gone AND person IN ({', '.join('?' * len(who))}))", who
 
 

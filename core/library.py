@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import re
 from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from functools import wraps
 
 from core import language
 from core.language import decimal, many, tr
-from core.wanted import fields, told
+from core.wanted import fields, local_fields, named, told
 from core import colours, config
 from core.api import ImmichError
 
@@ -94,7 +95,7 @@ def chosen_view(client, title: str, ids: list[str], known: dict[str, Asset] | No
     else:
         known = {} if known is None else known
         if sum(i not in known for i in ids) > config.MAP_ASK:
-            known.update({a.id: a for some in load_all(timeline_view(client, title)) for a in some})
+            known.update({a.id: a for some in load_all(_timeline(client, title)) for a in some})
 
         def one(ident: str) -> Asset | None:
             try:
@@ -199,6 +200,62 @@ def _by_colour(make):
 def timeline_view(client, title: str, album_id: str | None = None, trash: bool = False, by: str = NEWEST, kind: str = "",
                   **filters) -> View:
     """by: the order. kind: "image" or "video" for only those. Immich itself only knows the order by date."""
+    # Names that the user has hidden are only left out among all the others, and not where they were put or looked for.
+    hidden = () if trash or album_id or "where" in filters or filters.get("folder") or filters.get("isFavorite") else client.hidden
+    if client.is_local and hidden:
+        filters["hidden"] = hidden
+    view = _timeline(client, title, album_id, trash, by, kind, filters)
+    if client.is_local or not hidden:
+        return view
+    return _without_hidden(client, view, view.filters, kind)
+
+
+def _without_hidden(client, view: View, filters: dict, kind: str) -> View:
+    """The view without the pictures whose names the user does not want to see. The timeline in Immich knows no names, but its search does."""
+    asked, found = _for_search(filters) | ({"type": kind.upper()} if kind else {}) | ({"withStacked": True} if filters.get("withStacked") else {}), {}
+    mine = client.me()["id"]
+    for pattern in client.hidden:
+        part = max(re.split(r"[*?]", pattern), key=len)         # Immich looks for this anywhere in the name; the rest is seen to here
+        page: int | None = 1
+        while page:
+            result = client.search(part, False, page, config.KIND_PAGE, **asked)
+            found |= {d["id"]: d for d in result["items"] if d["ownerId"] == mine and named(pattern, d.get("originalFileName") or "")}
+            page = int(result["nextPage"]) if result.get("nextPage") else None
+    if not found:
+        return view
+    months, load = {}, view.load
+    for d in found.values():
+        if (d.get("stack") or {}).get("primaryAssetId", d["id"]) != d["id"]:
+            continue                            # below another one in a stack, and not counted in the timeline
+        months.setdefault(d["localDateTime"][:7], []).append(d)
+    seen = lambda assets: [a for a in assets if a.id not in found]
+    kept = []
+    for s in view.sections:
+        if s.assets is None and (gone := len(months.get(s.bucket[:7], ()))):
+            if gone >= s.count:                 # the search may know of more than the timeline shows
+                s.assets = load(s)
+            else:
+                s.count -= gone
+        if s.assets is not None:
+            s.assets = seen(s.assets)
+            s.count = len(s.assets)
+        if s.count:
+            kept.append(s)
+    view.sections = kept
+    if load:
+        view.load = lambda s: seen(load(s))
+    return view
+
+
+def _for_search(filters: dict) -> dict:
+    """The filters of the timeline, as the search in Immich has them."""
+    names = {"albumId": "albumIds", "personId": "personIds", "tagId": "tagIds"}
+    return {names[k]: [v] for k, v in filters.items() if k in names} | {
+        k: v for k, v in filters.items() if k in ("isFavorite", "visibility", "personIds") and v is not None}
+
+
+def _timeline(client, title: str, album_id: str | None = None, trash: bool = False, by: str = NEWEST, kind: str = "", filters: dict | None = None) -> View:
+    filters = dict(filters or {})
     if trash:
         filters["isTrashed"] = True
     elif album_id:
@@ -238,9 +295,7 @@ def _with_all(client, view: View, persons: list[str], by: str, kind: str) -> Vie
 def _one_kind(client, view: View, filters: dict, by: str, kind: str) -> View:
     """Only pictures or only videos in Immich. Its timeline cannot tell them apart, but its search can. The videos
     are few, so all of them are listed; the pictures are what is left of the timeline."""
-    names = {"albumId": "albumIds", "personId": "personIds", "tagId": "tagIds"}
-    asked = {names[k]: [v] for k, v in filters.items() if k in names}
-    asked |= {k: v for k, v in filters.items() if k in ("isFavorite", "visibility") and v is not None}
+    asked = _for_search(filters)
     if filters.get("isTrashed"):
         asked |= {"withDeleted": True, "trashedAfter": "1970-01-01T00:00:00.000Z"}
     if by == OLDEST:
@@ -396,11 +451,12 @@ def one_view(client, title: str, asset_id: str) -> View:
 
 @_by_colour
 def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMIT, by: str = NEWEST, kind: str = "",
-                written: bool = False, described: bool = False, wanted: dict | None = None, **filters) -> View:
+                written: bool = False, described: bool = False, wanted: dict | None = None, where: str = "", **filters) -> View:
     """written: what is written in the pictures, such as on a sign. Only Immich has read them. described: in the captions.
-    wanted: see core/wanted.py, for Immich."""
+    wanted: see core/wanted.py. where: only in the names, the folders and so on, for the PC."""
     if client.is_local:                 # every hit, month by month
-        return timeline_view(client, tr("Søk: {query}", query=query), by=by, kind=kind, query=query, **filters)
+        title = tr("Søk: {query}", query=", ".join(filter(None, (query, told(wanted or {})))))
+        return timeline_view(client, title, by=by, kind=kind, query=query, where=where, **filters | local_fields(wanted or {}))
     assets: list[Asset] = []
     page: int | None = 1
     while page and len(assets) < limit:

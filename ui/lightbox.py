@@ -694,10 +694,12 @@ class Lightbox(QAbstractScrollArea):
         self.viewport().update()
         self.selection_changed.emit()
 
-    def _select_range(self, a: tuple[int, int], b: tuple[int, int]) -> None:
+    def _select_range(self, a: tuple[int, int], b: tuple[int, int], add: bool = False) -> None:
+        """add: with Ctrl as well, what is chosen from before stays."""
         lo, hi = sorted((a, b))
         missing = False
-        self.selected.clear()
+        if not add:
+            self.selected.clear()
         for si in range(lo[0], hi[0] + 1):
             s = self._sections()[si]
             if s.assets is None:
@@ -743,7 +745,7 @@ class Lightbox(QAbstractScrollArea):
         if a:
             self._cursor = (si, i)
             if shift and self._anchor:
-                self._select_range(self._anchor, self._cursor)
+                self._select_range(self._anchor, self._cursor, ctrl or self._on_check(si, i, pos))
             elif ctrl or self._on_check(si, i, pos):
                 if self.selected.pop(a.id, None) is None:
                     self.selected[a.id] = a
@@ -807,7 +809,7 @@ class Lightbox(QAbstractScrollArea):
         K = Qt.Key
         step = {K.Key_Left: -1, K.Key_Right: 1, K.Key_Up: "up", K.Key_Down: "down"}.get(e.key())
         if step is not None and self._sections():
-            self._move(step, bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+            self._move(step, bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier), bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier))
         elif e.key() in (K.Key_Return, K.Key_Enter) and self._cursor:
             a = self._asset(*self._cursor)
             if a:
@@ -818,7 +820,7 @@ class Lightbox(QAbstractScrollArea):
         else:
             super().keyPressEvent(e)
 
-    def _move(self, step: int | str, extend: bool) -> None:
+    def _move(self, step: int | str, extend: bool, add: bool = False) -> None:
         if self._cursor is None:
             y = self._y()
             seen = list(self._cells(y, y + self.viewport().height() - sum(self.pads)))
@@ -833,7 +835,7 @@ class Lightbox(QAbstractScrollArea):
         self._reveal(self._cursor)
         a = self._asset(si, i)
         if extend and self._anchor:
-            self._select_range(self._anchor, self._cursor)
+            self._select_range(self._anchor, self._cursor, add)
         elif a:
             self.selected.clear()
             self.selected[a.id] = a

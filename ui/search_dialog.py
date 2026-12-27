@@ -1,4 +1,4 @@
-"""Everything Immich can search in, in one window."""
+"""All that can be searched in, in one window: one for Immich, and one for the PC."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDateEdit, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
-from core.config import PICK_HEIGHT, SEARCH_WIDTH
+from core.config import LOCAL_SEARCH_WIDTH, PICK_HEIGHT, SEARCH_WIDTH
 from core.labels import rank
 from core.language import tr
 from core.wanted import CAMERA, NO_STARS, PLACES
@@ -99,6 +99,99 @@ class Pick(QWidget):
         self._fill()
 
 
+def span(first: str, last: str, about: str) -> list[tuple[Check, QDateEdit]]:
+    """From and to, each only when it is ticked."""
+    days = []
+    for day, said in ((first, tr("Fra")), (last, tr("Til"))):
+        on = Check(said, checked=bool(day))
+        on.setAccessibleName(f"{about}: {said}")
+        date = QDateEdit(QDate.fromString(day, "yyyy-MM-dd") if day else QDate.currentDate(), calendarPopup=True, displayFormat=tr("dd.MM.yyyy"))
+        date.setAccessibleName(f"{about}: {said}")
+        date.setEnabled(on.isChecked())
+        on.toggled.connect(date.setEnabled)
+        days.append((on, date))
+    return days
+
+
+def chosen_span(days: list[tuple[Check, QDateEdit]]) -> list[str]:
+    said = [d.date().toString("yyyy-MM-dd") if on.isChecked() else "" for on, d in days]
+    return sorted(said) if all(said) else said  # the other way round is only a slip
+
+
+class LocalSearch(Dialog):
+    """The same for the pictures on the PC. The answer is in `words`, `mode`, `kind` and `wanted`."""
+
+    def __init__(self, parent, words: str, modes: list[str], mode: int, kind: str, wanted: dict):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Søk i lokale filer"))
+        self.setMinimumWidth(LOCAL_SEARCH_WIDTH)
+        title = QLabel(tr("Søk i lokale filer"))
+        title.setProperty("title", True)
+        self.field = QLineEdit(words, clearButtonEnabled=True, placeholderText=tr("Kan stå tomt"))
+        self.field.setAccessibleName(tr("Søk etter"))
+        self.modes = Choice()
+        self.modes.addItems(modes)
+        self.modes.setCurrentIndex(mode)
+        self.modes.setAccessibleName(tr("Søk i"))
+        note = QLabel(tr("* står for hva som helst, og ? for ett tegn, som i IMG_2024*. Da må hele navnet passe."), wordWrap=True)
+        note.setProperty("muted", True)
+        self.taken = span(wanted.get("from", ""), wanted.get("to", ""), tr("Tatt"))
+        self.changed = span(wanted.get("changed_from", ""), wanted.get("changed_to", ""), tr("Filen er endret"))
+        self.kinds = SearchDialog._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
+        self.star = Check(tr("Bare med stjerne"), checked=bool(wanted.get("favorite")))
+        self.ok, row = buttons(self, tr("&Søk"))
+        reset = QPushButton(tr("&Nullstill"), autoDefault=False)
+        reset.clicked.connect(self._reset)
+        row.insertWidget(0, reset)
+        first = QHBoxLayout()
+        first.setSpacing(8)
+        first.addWidget(self.field, 1)
+        first.addWidget(self.modes)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(6)
+        lay.addWidget(title)
+        lay.addSpacing(6)
+        lay.addLayout(first)
+        lay.addWidget(note)
+        for name, w in ((tr("Tatt"), SearchDialog._row(*(w for pair in self.taken for w in pair))),
+                        (tr("Filen er endret"), SearchDialog._row(*(w for pair in self.changed for w in pair))),
+                        (tr("Vis bare"), SearchDialog._row(self.kinds, self.star))):
+            head = QLabel(name)
+            head.setProperty("heading", True)
+            lay.addSpacing(10)
+            lay.addWidget(head)
+            lay.addWidget(w)
+        lay.addSpacing(14)
+        lay.addLayout(row)
+        self.field.setFocus()
+
+    def _reset(self) -> None:
+        self.field.clear()
+        for on in (*(d[0] for d in self.taken + self.changed), self.star):
+            on.setChecked(False)
+        for box in (self.modes, self.kinds):
+            box.setCurrentIndex(0)
+
+    @property
+    def words(self) -> str:
+        return self.field.text().strip()
+
+    @property
+    def mode(self) -> int:
+        return self.modes.currentIndex()
+
+    @property
+    def kind(self) -> str:
+        return self.kinds.currentData()
+
+    @property
+    def wanted(self) -> dict:
+        (first, last), (since, until) = chosen_span(self.taken), chosen_span(self.changed)
+        said = {"from": first, "to": last, "changed_from": since, "changed_to": until, "favorite": self.star.isChecked()}
+        return {k: v for k, v in said.items() if v}
+
+
 class SearchDialog(Dialog):
     """The answer is in `words`, `mode`, `kind` and `wanted`."""
 
@@ -129,14 +222,7 @@ class SearchDialog(Dialog):
             box.said = said
             self._offer(name, [], wanted.get(name, ""))
             box.activated.connect(lambda _i, n=name: self._narrow(n))
-        self.days = []
-        for day, said in ((wanted.get("from"), tr("Fra")), (wanted.get("to"), tr("Til"))):
-            on = Check(said, checked=bool(day))
-            date = QDateEdit(QDate.fromString(day, "yyyy-MM-dd") if day else QDate.currentDate(), calendarPopup=True, displayFormat=tr("dd.MM.yyyy"))
-            date.setAccessibleName(said)
-            date.setEnabled(on.isChecked())
-            on.toggled.connect(date.setEnabled)
-            self.days.append((on, date))
+        self.days = span(wanted.get("from", ""), wanted.get("to", ""), tr("Dato"))
         self.stars = self._choice(((tr("Alle"), 0), (tr("Uten stjerner"), NO_STARS), *(("★" * n, n) for n in range(1, 6))), wanted.get("stars", 0),
                                   tr("Stjerner"))
         self.kinds = self._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
@@ -276,9 +362,7 @@ class SearchDialog(Dialog):
 
     @property
     def wanted(self) -> dict:
-        days = [d.date().toString("yyyy-MM-dd") if on.isChecked() else "" for on, d in self.days]
-        if all(days):
-            days.sort()                         # the other way round is only a slip
+        days = chosen_span(self.days)
         said = {"people": self.people.chosen, "labels": {} if self.no_label.isChecked() else self.labels.chosen, "no_label": self.no_label.isChecked(),
                 "from": days[0], "to": days[1], "stars": self.stars.currentData(),
                 **{n: b.currentData() for n, b in self.lists.items()}, **{n: b.isChecked() for n, b in self.marks.items()}}

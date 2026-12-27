@@ -30,6 +30,7 @@ from core.faces import KEPT, SCHEMA as FACES, Faces
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES, cache_key
 from core.shared import Shared
 from core.transfer import free_path, safe_name
+from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, foldered, like, named, wild
 
 ALWAYS, ONCE, NEVER = "always", "once", "never"
 IN_CLOUD = 0x400000 | 0x1000                    # a file attribute in Windows: reading the file would download it
@@ -184,6 +185,8 @@ class Catalog(Faces):
             db.row_factory = sqlite3.Row
             db.create_function("natural", 1, _natural_kept, deterministic=True)
             db.create_function("initial", 1, initial, deterministic=True)
+            for how in (named, foldered, fits):
+                db.create_function(how.__name__, 2, how, deterministic=True)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
         return db
@@ -484,6 +487,12 @@ class Catalog(Faces):
             elif name == "day":
                 sql.append("substr(taken, 1, 10) = ?")
                 values.append(value)
+            elif name == "between":             # days, both included
+                sql.append("substr(taken, 1, 10) BETWEEN ? AND ?")
+                values += value
+            elif name == "changed":             # the file, in seconds
+                sql.append("mtime >= ? AND mtime < ?")
+                values += value
             elif name == "yearly":              # '12-26', whatever the year
                 sql.append("substr(taken, 6, 5) = ?")
                 values.append(value)
@@ -501,7 +510,13 @@ class Catalog(Faces):
                 sql.append("0")
             elif name == "query" and value.split():         # every word, in the file's own words or in a label
                 known = [t["value"] for t in self.tags()]
+                where = f.get("where") or ANY
                 for word in value.casefold().split():
+                    if where or wild(word):
+                        part, more = self._word_in(word, where, known)
+                        sql.append(part)
+                        values += more
+                        continue
                     if bit := colours.word(word):
                         sql.append("colours & ?")
                         values.append(bit)
@@ -511,12 +526,43 @@ class Catalog(Faces):
                     faces, who = self._faces_named(word)
                     sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})) OR {faces})")
                     values += [word, *labels, *who]
+        for word in f.get("hidden") or ():
+            if word.isascii():
+                sql.append("name NOT LIKE ? ESCAPE '\\' AND name NOT LIKE ? ESCAPE '\\'")
+                values += [like(word), like(word) + ".%"]       # with and without the ending, as in a search
+            else:                               # LIKE does not know that Ø and ø are the same
+                sql.append("NOT named(?, name)")
+                values.append(word)
         return " AND ".join(sql), values
+
+    hidden: tuple[str, ...] = ()                # names that are left out of the timeline: see core/library.py
+
+    def _word_in(self, word: str, where: str, known: list[str]) -> tuple[str, list]:
+        """The word in one kind of place, or, with * or ?, in any of them."""
+        sql, values = [], []
+        if where in (ANY, BY_NAME):
+            sql.append("named(?, name)")
+            values.append(word)
+        if where in (ANY, FOLDER):
+            sql.append("foldered(?, folder)")
+            values.append(word)
+        if where in (ANY, CAPTION):
+            sql.append("fits(?, COALESCE((SELECT note FROM marks WHERE marks.file = files.id), caption))")
+            values.append(word)
+        if where in (ANY, LABEL):
+            labels = [t for t in known if fits(word, t, *(t.split("/") if wild(word) else ()))]
+            sql.append(f"id IN (SELECT file FROM tags WHERE tag IN ({', '.join('?' * len(labels))}))")
+            values += labels
+        if where in (ANY, PERSON):
+            faces, who = self._faces_named(word)
+            sql.append(faces)
+            values += who
+        return f"({' OR '.join(sql)})", values
 
     def buckets(self, by: str = NEWEST, **filters) -> list[dict]:
         where, values = self._where(filters)
         # Most of the filters must read every row, and that is ten times as fast straight through as by way of the months.
-        straight = "NOT INDEXED" if any(filters.get(f) for f in ("query", "colour", "kind", "folder")) else ""
+        straight = "NOT INDEXED" if any(filters.get(f) for f in ("hidden", "query", "colour", "kind", "folder", "between", "changed")) else ""
         rows = self.db.execute(f"SELECT {PARTS[by]} part, COUNT(*) FROM files {straight} WHERE {where} GROUP BY part",
                                values).fetchall()
         rows.sort(key=lambda r: natural(r[0]), reverse=by in (NEWEST, NAME_DOWN))

@@ -59,8 +59,8 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
-from core.wanted import count
-from ui.search_dialog import SearchDialog
+from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, count, patterns, told
+from ui.search_dialog import LocalSearch, SearchDialog
 from ui.storage import Storage
 from core.locked import Locked
 from ui.locked import Door, LockedWindow
@@ -99,8 +99,16 @@ class Comparing:
 class Hits:
     """What fetches the hits on the PC, and the words they were found with."""
 
-    def __init__(self, words: str, make):
-        self.words, self._make = words, make
+    def __init__(self, words: str, make, where: str = "", wanted: dict | None = None, kind: str = ""):
+        self.words, self._make, self.where, self.wanted, self.kind = words, make, where, wanted or {}, kind
+
+    @property
+    def asked(self) -> tuple:
+        return self.words, self.where, self.wanted, self.kind
+
+    @property
+    def coloured(self) -> bool:
+        return not self.where and any(map(colours.word, self.words.split()))
 
     def __call__(self) -> View:
         return self._make()
@@ -359,6 +367,13 @@ class Window(QMainWindow):
         self.mode.set_glyphs(*MODE_GLYPHS[:WRITTEN])
         self.mode.setMinimumWidth(136)
         self.mode.setAccessibleName(tr("Søk etter"))
+        self.where = Choice()                   # the same for the pictures on the PC
+        for said, place in ((tr("Alt"), ANY), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
+            self.where.addItem(said, place)
+        self.where.set_glyphs("search", "file", "folder", "tag", "letters", "people")
+        self.where.setMinimumWidth(136)
+        self.where.setAccessibleName(tr("Søk i"))
+        self.where.activated.connect(lambda _i: self._look_up())
         self.act_ro = QAction(tr("Skrivebeskyttet"), self, checkable=True, checked=self.conf["read_only"])
         self.act_ro.triggered.connect(self._toggle_read_only)
         self.b_lock = Button("lock", tr("Skrivebeskyttet"), slot=self.act_ro.trigger)
@@ -380,6 +395,9 @@ class Window(QMainWindow):
             act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
             act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
             looks.addAction(mark(act, glyph))
+        self.act_hide = QAction(tr("S&kjul bilder etter filnavn\tCtrl+Shift+H"), self, checkable=True)
+        self.act_hide.triggered.connect(lambda _c=False: self.hide_names())
+        menu.addAction(mark(self.act_hide, "hide"))
         mark(menu.addAction(tr("&Innstillinger …\tCtrl+,"), self.open_settings), "settings")
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
@@ -396,6 +414,7 @@ class Window(QMainWindow):
         top.addWidget(self.switch)
         top.addWidget(self.search, 4)         # the empty space gives way first
         top.addWidget(self.mode)
+        top.addWidget(self.where)
         self.wanted: dict = {}                  # who, where, when and so on, beside the words
         self.b_filters = Button("filter", tr("Fil&tre"), tr("Søk etter personer, sted, dato og mer"), self.ask_wanted, "plain")
         top.addWidget(self.b_filters)
@@ -484,6 +503,9 @@ class Window(QMainWindow):
         head.addWidget(self.view_title)
         head.addWidget(self.view_count)
         head.addStretch()
+        self.b_hidden = Button("hide", tip=tr("Noen bilder er skjult etter filnavnet. Klikk for å vise dem (Ctrl+Shift+H)"), slot=self.hide_names)
+        self.b_hidden.setAccessibleName(tr("Vis de skjulte bildene"))
+        head.addWidget(self.b_hidden)
         head.addWidget(self.order)
         head.addWidget(self.kind)
         head.addWidget(self.colours)
@@ -552,6 +574,7 @@ class Window(QMainWindow):
         ll.addLayout(self.beside)
         self.bar = bar = Glass(library, self.box.behind)
         self._tight, self._needs, self._holds = 0, {}, None        # see _fit_head
+        self._show_hidden()
         bar.installEventFilter(self)
         bl = QVBoxLayout(bar)
         bl.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
@@ -1075,7 +1098,7 @@ class Window(QMainWindow):
         place, was_all = self.box.place(), view is not None and view is self._all
         title = view.title if view else self.view_title.text()
         spec, old, back, arranged, edition = self._spec, self._make, self._back, self._as_shown, self._edition
-        words = getattr(old, "words", "")
+        words, where = getattr(old, "words", ""), getattr(old, "where", self.where.currentData())
 
         def reopen(_view=None) -> None:
             if asset:
@@ -1086,6 +1109,7 @@ class Window(QMainWindow):
         def go_back():
             self._pause.stop()
             self.search.setText(words)
+            self.where.setCurrentIndex(self.where.findData(where))
             self._want(getattr(old, "wanted", {}))
             if page is not self.library:
                 self._select_source(spec)
@@ -1358,7 +1382,7 @@ class Window(QMainWindow):
         self._order_people()
 
     def open_settings(self) -> None:
-        dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
+        dialog, before, hidden = SettingsDialog(self, self.conf), self.conf["gamma"], self._hidden()
         before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         if dialog.exec():
@@ -1372,6 +1396,7 @@ class Window(QMainWindow):
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
+            self._hide_as_chosen(hidden)
             self._use_faces(dialog.faces.isChecked())
             if self.catalog and self.conf["faces"] and dialog.faces.isChecked() and (dialog.again.isChecked() or dialog.retuned & {"faces_same", "faces_group"}):
                 catalog, again = self.catalog, dialog.again.isChecked()
@@ -1465,7 +1490,7 @@ class Window(QMainWindow):
         self.box.refresh_thumbs()
 
     def _shortcuts(self) -> None:
-        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold),
+        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self.search.setFocus), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_names),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
                            ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings)):
@@ -1721,8 +1746,10 @@ class Window(QMainWindow):
         self.switch.offer_immich(there)
         self.act_server.setVisible(there)
         self.switch.show_source("local" if local and self.client or local and self._opening else "immich" if self.client or self._connecting else "")
-        for w in (self.b_lock, self.b_import, self.mode, self.b_filters):
+        for w in (self.b_lock, self.b_import, self.mode):
             w.setVisible(not local)
+        self.where.setVisible(local)
+        self.b_filters.setToolTip(tr("Søk etter dato, stjerne, type og med * og ?") if local else tr("Søk etter personer, sted, dato og mer"))
         if local:
             self.storage.hide()
         self.b_folders.setVisible(local)
@@ -1765,6 +1792,43 @@ class Window(QMainWindow):
         elif self._make:
             self._again()
         elif self.client:
+            self._open_all()
+
+    def _hidden(self) -> tuple[str, ...]:
+        return patterns(self.conf["hide_names"]) if self.conf["hide"] else ()
+
+    def _show_hidden(self) -> None:
+        on = bool(self._hidden())
+        self.act_hide.setChecked(on)
+        self.b_hidden.setVisible(on)
+
+    def hide_names(self) -> None:
+        """Those with the names in the settings, such as screenshots: out of sight, or back again."""
+        if not self.conf["hide"] and not patterns(self.conf["hide_names"]):
+            self.act_hide.setChecked(False)
+            self.toast(tr("Skriv først hvilke filnavn det gjelder, i Innstillinger under Visning."))
+            return
+        before, self.conf["hide"] = self._hidden(), not self.conf["hide"]
+        settings.save(self.conf)
+        self._hide_as_chosen(before)
+        self.toast(tr("Skjuler {names}. De vises fortsatt i mapper og album, og når du søker.", names=self.conf["hide_names"]) if self.conf["hide"] else
+                   tr("Viser alle bildene igjen."))
+
+    def _hide_as_chosen(self, before: tuple[str, ...]) -> None:
+        self._show_hidden()
+        now = self._hidden()
+        if now == before:
+            return
+        for c in (self.client, self.catalog, self.immich):
+            if c and not getattr(c, "is_loose", False):
+                c.hidden = now
+        self._stale, self._entire = True, None
+        self._edition += 1                      # nor is what one can go back to as it was
+        if not self.client or self.alone or self.middle.currentWidget() is not self.library:
+            return
+        if self._make:
+            self._again(calm=True)
+        else:
             self._open_all()
 
     def _again(self, make=None, place: Place | None = None, calm: bool = False, stay: bool = False) -> None:
@@ -1821,7 +1885,7 @@ class Window(QMainWindow):
 
     def _by_colour(self) -> bool:
         """Whether what is shown was chosen by colour, in the list or with a word in the search."""
-        return bool(self.colours.colour or self.local and self._on_hits() and any(map(colours.word, self._make.words.split())))
+        return bool(self.colours.colour or self.local and self._on_hits() and self._make.coloured)
 
     def _colours_left(self, left: int) -> None:
         self._seeking = left > 0
@@ -1913,6 +1977,7 @@ class Window(QMainWindow):
         if self.catalog is None:
             self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
             self.catalog.in_files = self.conf["in_files"]
+            self.catalog.hidden = self._hidden()
         return self.catalog
 
     def open_local(self) -> None:
@@ -2068,6 +2133,7 @@ class Window(QMainWindow):
 
     def connect_to(self, server: str, key: str, remember: bool = False) -> None:
         client = ImmichClient(server, key, self.conf["read_only"])
+        client.hidden = self._hidden()
         self._connecting = True
         self._leave(tr("Kobler til …"))
         self._connects += 1
@@ -2132,6 +2198,7 @@ class Window(QMainWindow):
     def _use(self, client) -> None:
         """Show this library."""
         self.client, self._online = client, not client.is_local
+        client.hidden = self._hidden()          # it may have been turned on or off while this one was connecting
         self.map.set_client(client)
         if client.is_local and self.duplicates.client is not client:
             self.duplicates.set_client(client)
@@ -2484,11 +2551,11 @@ class Window(QMainWindow):
 
     def _search(self) -> None:
         """Enter. On the PC the hits are there already, and the keyboard moves on to them."""
-        text, c, wanted = self.search.text().strip(), self.client, {} if self.local else self.wanted
+        text, c, wanted = self.search.text().strip(), self.client, self.wanted
         if not c or not text and not wanted:
             return
         written, described = (not self.local and self.mode.currentIndex() == n for n in (WRITTEN, DESCRIBED))
-        if text.casefold() in COLOUR_WORDS and not written and not described:
+        if text.casefold() in COLOUR_WORDS and not written and not described and not (self.local and self.where.currentData()):
             return self._open_colours()
         if self.local:
             self._look_up()
@@ -2515,14 +2582,16 @@ class Window(QMainWindow):
         self.b_filters.setText(tr("Fil&tre ({n})", n=n) if n else tr("Fil&tre"))
 
     def ask_wanted(self) -> None:
-        """All that Immich can search in."""
-        if self.local or not self.client:
+        """All that can be searched in."""
+        if not self.client:
             return
-        dialog = SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
+        modes = self.where if self.local else self.mode
+        dialog = LocalSearch(self, self.search.text().strip(), [modes.itemText(i) for i in range(modes.count())], modes.currentIndex(),
+                             self.kind.currentData() or "", self.wanted) if self.local else SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
                               self.mode.currentIndex(), self.kind.currentData() or "", self.wanted, self.viewer.people)
         if dialog.exec():
             self.search.setText(dialog.words)
-            self.mode.setCurrentIndex(dialog.mode)
+            modes.setCurrentIndex(dialog.mode)
             if dialog.kind != (self.kind.currentData() or ""):
                 self.kind.blockSignals(True)    # the search below shows it, and not the pictures that are here now
                 self.kind.setCurrentIndex(max(0, self.kind.findData(dialog.kind)))
@@ -2553,7 +2622,7 @@ class Window(QMainWindow):
         """Pictures on the PC are found while the user types. Immich gets the words with Enter, since each search costs it work."""
         if not self.local or not self.client:
             return
-        if self.search.text().strip():
+        if self.search.text().strip() or self.wanted:
             return self._pause.start()
         self._pause.stop()
         self._leave_hits()
@@ -2565,16 +2634,18 @@ class Window(QMainWindow):
         """The first letters open the hits beside what was shown; the next ones only change them."""
         self._pause.stop()
         text, c, more = self.search.text().strip(), self.client, self._on_hits()
-        if not text or not self.local or not c or (more and text == self._make.words):
+        where, wanted = self.where.currentData(), self.wanted
+        if not (text or wanted) or not self.local or not c or (more and (text, where, wanted, self._as_shown["kind"]) == self._make.asked):
             return
         before = None if more and self._back else self._way_back()
 
         back = before or self._back             # it clears the words as well
-        if any(map(colours.word, text.split())):
+        make = Hits(text, lambda: search_view(c, text, False, wanted=wanted, where=where, **self._as_shown), where, wanted, self._as_shown["kind"])
+        if make.coloured:
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
-        self._fetch_view(Hits(text, lambda: search_view(c, text, False, **self._as_shown)), tr("Søk: {query}", query=text), calm=True)
+        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=True)
         self._back = back
         self.b_back.show()
 
@@ -2585,9 +2656,11 @@ class Window(QMainWindow):
 
     def _drop_search(self) -> None:
         """Esc: out of the search first, then out of the field."""
-        if not self.search.text():
+        if not self.search.text() and not (self.local and self.wanted):
             return self.box.setFocus()
         self.search.clear()
+        if self.local:
+            self._want({})
         self._typed()
 
     def _turn_page(self) -> None:
@@ -3764,7 +3837,7 @@ class Window(QMainWindow):
         if room <= 0:
             return
         holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.portrait.isHidden(), self.order.isHidden(),
-                 self.kind.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden(),
+                 self.kind.isHidden(), self.b_hidden.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden(),
                  self.b_missing.isHidden())
         if holds != self._holds:                # what was needed before says nothing about this
             self._holds = holds

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time
+import re
+from datetime import datetime, time, timedelta
+from functools import lru_cache
 from typing import Any
 
 from core.language import many, tr
@@ -38,14 +40,74 @@ def fields(wanted: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# ---- the pictures on the PC
+ANY, NAME, FOLDER, LABEL, CAPTION, PERSON = PLACES_TO_LOOK = "", "name", "folder", "label", "caption", "person"
+
+
+@lru_cache(256)
+def _pattern(word: str) -> re.Pattern:
+    return re.compile("".join({"*": ".*", "?": "."}.get(c) or re.escape(c) for c in word), re.DOTALL)
+
+
+def wild(word: str) -> bool:
+    return "*" in word or "?" in word
+
+
+def fits(word: str, *texts: str | None) -> bool:
+    """Whether the word, in small letters, is in one of them. With * or ? it must be the whole of one: * is anything, ? is one character."""
+    known = [t.casefold() for t in texts if t]
+    return any(map(_pattern(word).fullmatch, known)) if wild(word) else any(word in t for t in known)
+
+
+def named(word: str, name: str) -> bool:
+    return fits(word, name, name.rpartition(".")[0])
+
+
+def patterns(said: str) -> tuple[str, ...]:
+    """What the user has written in the settings, with ; between: names of files that are not shown among all the others."""
+    return tuple(dict.fromkeys(p for p in (p.strip().casefold() for p in said.split(";")) if p.strip("*? ")))
+
+
+def like(word: str) -> str:
+    """For LIKE in SQLite, with \\ before what is to be taken as it is. Far quicker than asking Python about every file."""
+    sql = "".join({"*": "%", "?": "_"}.get(c) or ("\\" + c if c in "%_\\" else c) for c in word)
+    return sql if wild(word) else f"%{sql}%"
+
+
+@lru_cache(4096)
+def foldered(word: str, folder: str) -> bool:
+    return fits(word, folder, *(folder.split("\\") if wild(word) else ()))
+
+
+def _midnight(day: str, later: int = 0) -> float:
+    at = datetime.fromisoformat(day) + timedelta(days=later)
+    return at.timestamp() if at.year > 1970 else 0.0             # Windows does not know the time zone before that
+
+
+def local_fields(wanted: dict[str, Any]) -> dict[str, Any]:
+    """The same as filters for the library on the PC."""
+    out: dict[str, Any] = {"isFavorite": True} if wanted.get("favorite") else {}
+    if wanted.get("from") or wanted.get("to"):
+        out["between"] = wanted.get("from") or "", wanted.get("to") or "9999"
+    if wanted.get("changed_from") or wanted.get("changed_to"):
+        out["changed"] = (_midnight(wanted["changed_from"]) if wanted.get("changed_from") else 0.0,
+                          _midnight(wanted["changed_to"], 1) if wanted.get("changed_to") else float("inf"))
+    return out
+
+
+def _span(first: str | None, last: str | None) -> str:
+    days = [f"{d[8:]}.{d[5:7]}.{d[:4]}" if d else "" for d in (first, last)]
+    return "–".join(days) if any(days) else ""
+
+
 def told(wanted: dict[str, Any]) -> str:
     """In the words of the user, for the heading above the pictures."""
-    days = [f"{d[8:]}.{d[5:7]}.{d[:4]}" if d else "" for d in (wanted.get("from"), wanted.get("to"))]
+    changed = _span(wanted.get("changed_from"), wanted.get("changed_to"))
     stars = wanted.get("stars")
     parts = [*(wanted.get("people") or {}).values(), *([tr("uten etiketter")] if wanted.get("no_label") else (wanted.get("labels") or {}).values()),
              next((wanted[k] for k in reversed(PLACES) if wanted.get(k)), ""),
              " ".join(wanted[k] for k in ("make", "model") if wanted.get(k)), wanted.get("lensModel", ""),
-             "–".join(days) if any(days) else "",
+             _span(wanted.get("from"), wanted.get("to")), tr("endret {when}", when=changed) if changed else "",
              "" if not stars else tr("uten stjerner") if stars == NO_STARS else many(stars, "1 stjerne", "{n} stjerner"),
              tr("favoritter") if wanted.get("favorite") else "", tr("ikke i album") if wanted.get("no_album") else "",
              tr("i arkivet") if wanted.get("archive") else ""]
@@ -55,4 +117,4 @@ def told(wanted: dict[str, Any]) -> str:
 def count(wanted: dict[str, Any]) -> int:
     """How many kinds of things are asked for."""
     return sum(bool(wanted.get(k)) for k in ("people", "stars", "favorite", "no_album", "archive")) + sum(
-        any(wanted.get(k) for k in some) for some in (PLACES, CAMERA, ("from", "to"), ("labels", "no_label")))
+        any(wanted.get(k) for k in some) for some in (PLACES, CAMERA, ("from", "to"), ("changed_from", "changed_to"), ("labels", "no_label")))
