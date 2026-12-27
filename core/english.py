@@ -1443,5 +1443,10 @@ WORDS: dict[str, str] = {
     "Innholdssøk venter": "Content search waiting",
     "Velg «Innhold» ved siden av søkefeltet for å søke etter det som er i bildene.": "Choose “Content” beside the search field to search by what is in the pictures.",
     "{seen} av {all} er sett gjennom så langt.": "{seen} of {all} have been looked at so far.",
+    "Dra ut bilder": "Drag pictures out",
+    "Hentet {done} av 1 fil.": "Fetched {done} of 1 file.",
+    "Hentet {done} av {n} filer.": "Fetched {done} of {n} files.",
+    "1 fil finnes ikke lenger og ble ikke med.": "1 file is not there any more and was left out.",
+    "{n} filer finnes ikke lenger og ble ikke med.": "{n} files are not there any more and were left out.",
     "Datoen er som før.": "The date is as it was.",
 }

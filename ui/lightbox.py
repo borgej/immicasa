@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QAbstractScrollArea
+from PySide6.QtWidgets import QAbstractScrollArea, QApplication
 
 from core.language import tr, number
 from core.config import (ARRIVED_MS, CARD, CARD_ABOVE, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
@@ -39,6 +39,7 @@ class Lightbox(QAbstractScrollArea):
     section_wanted = Signal(object)     # Section
     section_shown = Signal(object)      # Section at the top of the view
     menu_wanted = Signal(QPoint)
+    drag_wanted = Signal()              # those that are chosen are being pulled
     notice = Signal(str)
     section_ready = Signal()
     rested = Signal()                   # nobody scrolls, and the pictures here are the ones that stay
@@ -59,6 +60,8 @@ class Lightbox(QAbstractScrollArea):
         self._cursor: tuple[int, int] | None = None
         self._anchor: tuple[int, int] | None = None
         self._press: QPoint | None = None
+        self._held: QPoint | None = None        # on a picture, which may be pulled from here
+        self._alone = None                      # the one that is chosen alone if it was only a click
         self._band: QRect | None = None
         self._band_base: OrderedDict[str, Asset] = OrderedDict()
         self._top_section: Section | None = None
@@ -730,6 +733,7 @@ class Lightbox(QAbstractScrollArea):
         si, i = self._hit(pos)
         ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
         shift = bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        self._held = self._alone = None
         a = self._asset(si, i) if i is not None else None
         if e.button() == Qt.MouseButton.RightButton:
             if a:
@@ -751,9 +755,12 @@ class Lightbox(QAbstractScrollArea):
                     self.selected[a.id] = a
                 self._anchor = self._cursor
             else:
-                self.selected.clear()
-                self.selected[a.id] = a
-                self._anchor = self._cursor
+                self._held, self._anchor = pos, self._cursor
+                if a.id in self.selected and len(self.selected) > 1:
+                    self._alone = a             # not yet: all of them may be pulled
+                else:
+                    self.selected.clear()
+                    self.selected[a.id] = a
             self._changed()
         elif si is not None and i is None:
             self._select_section(si, ctrl)
@@ -766,6 +773,11 @@ class Lightbox(QAbstractScrollArea):
 
     def mouseMoveEvent(self, e) -> None:
         pos = e.position().toPoint()
+        if self._held is not None and e.buttons() & Qt.MouseButton.LeftButton:
+            if (pos - self._held).manhattanLength() >= QApplication.startDragDistance():
+                self._held = self._alone = self._hover = None
+                self.drag_wanted.emit()
+            return
         if self._press is None:
             si, i = self._hit(pos)
             hover = None if si is None else (si, i)
@@ -792,8 +804,18 @@ class Lightbox(QAbstractScrollArea):
         self.viewport().update()
 
     def mouseReleaseEvent(self, _e) -> None:
-        self._press = self._band = None
+        self._press = self._band = self._held = None
+        alone, self._alone = self._alone, None
+        if alone and (alone := self.selected.get(alone.id)):        # as it is now
+            self.selected.clear()
+            self.selected[alone.id] = alone
+            self._changed()
         self.viewport().update()
+
+    def grip(self) -> QPixmap:
+        """The picture the mouse took hold of, as it is shown."""
+        here = self._cell_rect(*self._cursor).translated(0, -self.verticalScrollBar().value()) if self._cursor else QRect()
+        return self.viewport().grab(here.intersected(self.viewport().rect()))
 
     def mouseDoubleClickEvent(self, e) -> None:
         pos = e.position().toPoint()

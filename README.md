@@ -51,6 +51,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - “Is it in Immich?” shows which pictures on the PC are missing on the server, and uploads them if you like.
 - The locked folder in Immich, opened with your login and PIN code. Nothing from it is stored on the PC.
 - A mark on the Immich button shows whether the server answers, and the side list how much storage is used.
+- Drag pictures from the grid to a folder to save copies there, both from the PC and from Immich.
 - Export as JPEG, PNG, WebP or TIFF, in another size or with a largest file size, with or without the camera data and the place.
 
 **The app itself**

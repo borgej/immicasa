@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import os
 import threading
@@ -14,7 +15,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QByteArray, QEvent, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QByteArray, QEvent, QEventLoop, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -48,7 +49,7 @@ from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
 from ui.moment import MomentDialog, shifted
 from ui.about import AboutDialog
-from ui import batch, collage, facefilm, film, prefs, render, shell
+from ui import batch, collage, dragging, facefilm, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -464,6 +465,8 @@ class Window(QMainWindow):
         self.box.opened.connect(lambda _a: self._open_viewer())
         self.box.memories.chosen.connect(self._show_memory)
         self.box.menu_wanted.connect(self._context_menu)
+        self.box.drag_wanted.connect(self.drag_out)
+        self._fetching = False
         self.box.notice.connect(self.toast)
         self.timeline = Timeline()
         self.timeline.travelled.connect(self.box.scroll_to_bucket)
@@ -3523,7 +3526,7 @@ class Window(QMainWindow):
         def work():
             paths = [path for _i, path, _taken in c.listed([a.id for a in items])] if local else []
             if local and not paths:
-                raise FileNotFoundError(errno.ENOENT, "", items[0].name)
+                raise FileNotFoundError(errno.ENOENT, "")
             image = None
             if one and not (paths and os.stat(paths[0]).st_file_attributes & IN_CLOUD):     # reading it would download it
                 try:
@@ -3740,6 +3743,55 @@ class Window(QMainWindow):
             self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make),
                            lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
 
+    def drag_out(self) -> None:
+        """The chosen pictures are pulled: copies of the files land where they are let go."""
+        items, c, gone = self.tray(), self.client, 0
+        if not items or not c or self._fetching:
+            return
+        if self.local:
+            listed = [path for _i, path, _taken in c.listed([a.id for a in items])]
+            # Asking about very many takes a while on a network drive, and Windows tells about those as well
+            paths = [p for p in listed if os.path.exists(p)] if len(listed) <= config.DRAG_CHECKED else listed
+            gone = len(items) - len(paths)
+            if not paths:
+                return self.toast(tr("Filene finnes ikke lenger."))
+            data = dragging.at_hand(paths)
+        else:
+            data = dragging.Files(tr("bilde") + (".jpg" if items[0].is_image else ".mp4"), lambda: self._fetch_dropped(c, [a.id for a in items]))
+        takes, shown = self.search.acceptDrops(), dragging.picture(self.box.grip(), len(items))
+        self.search.setAcceptDrops(False)       # it would take the paths as words
+        try:
+            dragging.run(self.box, data, shown)
+        finally:
+            self.search.setAcceptDrops(takes)
+        if gone:
+            self.toast(many(gone, "1 fil finnes ikke lenger og ble ikke med.", "{n} filer finnes ikke lenger og ble ikke med."))
+
+    def _fetch_dropped(self, c, ids: list[str]) -> list[Path]:
+        """From Immich, when they have been let go. Whoever gets them waits for the answer, so this does not return before they are here."""
+        loop, answer = QEventLoop(), []
+        ctypes.windll.user32.ReleaseCapture()   # Windows still has the mouse, and there is a button to press
+
+        def done(result) -> None:
+            answer.append(result)
+            loop.quit()
+        try:
+            folder = dragging.new_folder()
+        except OSError as exc:
+            self._failed(exc)
+            return []
+        self._transfer(tr("Henter bildene …"), lambda p, x: transfer.export(c, ids, folder, p, x), done)
+        self._fetching = True                   # one at a time, also while a stopped one is on its way out
+        if not answer:
+            loop.exec()
+        self._fetching = False
+        got, errors = answer and answer[0] or (0, [])       # nothing at all when the app was closed meanwhile
+        if got + len(errors) < len(ids):        # stopped: then none of them
+            return []
+        if errors:
+            QTimer.singleShot(0, self, lambda: self._report(tr("Dra ut bilder"), many(len(ids), "Hentet {done} av 1 fil.", "Hentet {done} av {n} filer.", done=got), errors))
+        return sorted(folder.iterdir())
+
     def make_collage(self) -> None:
         items, c = [a for a in self.tray() if a.is_image], self.client
         if not c:
@@ -3904,7 +3956,7 @@ class Window(QMainWindow):
         return self._open_album()
 
     def dragEnterEvent(self, e) -> None:
-        if self._online and self._paths(e.mimeData()):
+        if e.source() is None and self._online and self._paths(e.mimeData()):     # not the ones that are pulled from here
             self._drag_over(e)
 
     def dragMoveEvent(self, e) -> None:
