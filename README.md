@@ -79,6 +79,14 @@ The same tools work on a video while it plays. There they only change what you s
 
 ![A video with the effects open](docs/video-effekter.jpg)
 
+Search in Immich by content, and narrow it by people, labels, place, camera, dates and stars:
+
+![Searching in Immich with filters](docs/sok.jpg)
+
+Choose how thoroughly faces are looked for, in pictures and in videos:
+
+![The settings for people](docs/innstillinger.jpg)
+
 Your pictures on a map:
 
 ![Pictures on a map](docs/kart.jpg)

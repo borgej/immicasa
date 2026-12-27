@@ -214,7 +214,8 @@ def test_a_deleted_picture_does_not_return_with_another_colour(win):  # noqa: F8
     assert win.box.view_data.total == all_ - 2 and not {first.id, second.id} & {a.id for a in win.box.loaded_assets()}
 
 
-def test_a_disk_that_is_away_is_looked_at_when_it_is_back(win):  # noqa: F811
+def test_a_disk_that_is_away_is_looked_at_when_it_is_back(win, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(win.thumbs, "want", lambda *_a, **_k: None)      # the colours can be found from a miniature that was made in time
     red = picture(win.pictures / "Her" / "IMG_20240513_120000.jpg", "#dc1919")
     win._library().set_modes({str(win.pictures): "always"})
     win.open_source("local")

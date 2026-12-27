@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBox
 from shiboken6 import isValid
 
 from core.language import decimal, tr
-from core.config import (CRISP_FROM, ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
+from core.config import (CRISP_FROM, VIDEO_ZOOM, ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STEP_ICON, STEP_WIDTH, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import FULL, Edits, Mend, Sheet, Stroke, Text, original_size
@@ -1388,7 +1388,7 @@ class Viewer(QWidget):
         self.b_slides.setVisible(roomy)
         for w in (self.b_out, self.b_in):       # the wheel does it too
             w.setVisible(width >= BAR_ROOM and self.live if video else width >= BAR_LEAST)
-        self.zoomer.setVisible(not self.b_in.isHidden() and width >= BAR_ROOM)
+        self.zoomer.setVisible(not self.b_in.isHidden() and width >= (VIDEO_ZOOM if video else BAR_ROOM))
         for w in (self.b_prev, self.b_next):
             w.setMinimumWidth(STEP_WIDTH if width >= (VIDEO_ROOM if video else BAR_ROOM) else STEP_TIGHT)
         self._show_zoom()

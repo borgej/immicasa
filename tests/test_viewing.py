@@ -598,3 +598,27 @@ def test_the_memories_over_this_day(win, monkeypatch):  # noqa: F811
     win._open_all()
     win.until(lambda: box.memories.isHidden())
     assert box._tops[0] == box.pads[0]
+
+
+def test_nothing_in_the_bar_below_a_video_is_on_top_of_something_else(win, monkeypatch):  # noqa: F811
+    v = viewing(win)
+    v.asset.is_image = False
+    monkeypatch.setattr(type(v), "live", property(lambda _s: True))
+    v._refresh()
+    v.clock.setText("1:02:03 / 1:12:08")
+    bar = v.bottom_bar
+    sizes = []
+    for width in range(700, 1300, 20):
+        win.resize(width + win.width() - bar.width(), 800)
+        app_events()
+        room, least = bar.width(), max(bar.layout().minimumSize().width(), 0)
+        ends = [bar.layout().itemAt(n).widget() for n in (0, bar.layout().count() - 1)]
+        sizes.append((room, least, [(e.width(), e.layout().minimumSize().width()) for e in ends]))
+    v.asset.is_image = True
+    assert all(least <= room and all(has >= needs for has, needs in ends) for room, least, ends in sizes), sizes
+
+
+def app_events():
+    from PySide6.QtWidgets import QApplication
+    for _ in range(3):
+        QApplication.processEvents()
