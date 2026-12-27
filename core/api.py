@@ -19,7 +19,8 @@ from core.language import tr
 from core import config
 
 # Immich uses POST for searches because the query is a JSON body. They change nothing.
-READ_ONLY_POSTS = frozenset({"/search/metadata", "/search/smart", "/search/statistics"})
+READ_ONLY_POSTS = frozenset({"/search/metadata", "/search/smart", "/search/statistics",
+                             "/assets/bulk-upload-check"})     # only tells which files it has
 
 
 class ImmichError(Exception):
@@ -141,6 +142,9 @@ class ImmichClient:
     def asset(self, asset_id: str) -> dict: return self._get(f"/assets/{asset_id}")
     def faces(self, asset_id: str) -> list[dict]: return self._get("/faces", id=asset_id)
     def edits(self, asset_id: str) -> list[dict]: return self._get(f"/assets/{asset_id}/edits")["edits"]
+    def videos(self) -> int | None:
+        return self._get("/assets/statistics", visibility="timeline").get("videos")
+
     def towns(self) -> list[dict]:
         """country, city and count, for all pictures that have a place."""
         found = Counter((m.get("country") or "", m["city"]) for m in self.markers() if m.get("city"))
@@ -205,6 +209,14 @@ class ImmichClient:
     def media_types(self) -> set[str]:
         d = self._get("/server/media-types")
         return {x.lower() for x in d["image"] + d["video"]}
+
+    def has(self, sums: dict[str, str]) -> dict[str, bool]:
+        """sums: SHA-1 by any name. Those Immich has, and whether each lies in its trash."""
+        if not sums:
+            return {}
+        found = self.request("POST", "/assets/bulk-upload-check", json={"assets": [{"id": name, "checksum": sha} for name, sha in sums.items()]})
+        return {r["id"]: bool(r.get("isTrashed")) for r in _json(found)["results"]
+                if r["action"] == "reject" and r.get("reason") == "duplicate"}
 
     def edited_suffix(self, asset_id: str) -> str:
         """File type of the edited version, e.g. '.jpg' for an edited HEIC."""

@@ -348,6 +348,13 @@ def _order(client, by: str, kind: str) -> dict:
     return ({"order": "asc"} if by == OLDEST else {}) | ({"type": kind.upper()} if kind else {})
 
 
+def videos_view(client, title: str, **shown) -> View:
+    """All the videos, whatever else is chosen to be shown."""
+    view = timeline_view(client, title, **shown | {"kind": "video"})
+    view.filters["only"] = "video"
+    return view
+
+
 @_by_colour
 def filter_view(client, title: str, by: str = NEWEST, kind: str = "", **filters) -> View:
     """Everything the server finds for e.g. city='Tromsø', newest first unless told otherwise."""

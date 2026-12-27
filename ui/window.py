@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QByteArray, QEvent, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -23,12 +23,12 @@ from shiboken6 import isValid
 
 from core.language import many, tr, number
 from core.atlas import Atlas
-from core import alike, colours, config, credentials, parts, settings, transfer
+from core import alike, colours, config, credentials, parts, present, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ImmichError, ReadOnlyError, is_key, normalize_server
-from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
+from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, videos_view, yearly_view)
 from core.people import together, find, in_order
 from core.problems import explain
 from core.rename import Folders, Halfway, moved, plain, plan
@@ -72,10 +72,11 @@ WRITTEN = 2                                     # the third choice beside the se
 
 
 class Comparing:
-    """Makes the view with the same picture elsewhere. Each time it is fetched it can be stopped by itself."""
+    """Makes a view that takes a while. Each time it is fetched it can be stopped by itself.
+    words: what is said meanwhile. sent: it is about what Immich has, so an upload makes it another."""
 
-    def __init__(self, make: Callable[[threading.Event], View]):
-        self._make = make
+    def __init__(self, make: Callable[[threading.Event], View], words: Callable[[str, str], str], sent: bool = False):
+        self._make, self.words, self.sent = make, words, sent
 
     def anew(self) -> tuple[Callable[[], View], threading.Event]:
         cancel = threading.Event()
@@ -262,6 +263,7 @@ class Window(QMainWindow):
         self._labels: list[str] = []
         self._person_counts: dict[str, int] = {}        # how many pictures and videos there are of each
         self._cameras_known = False
+        self._videos: tuple = (None, None)      # the client, and how many it has
         self._sources: tuple = (None, [], [])   # the client, its towns and its cameras
         self._kind_counts: dict[str, dict[str, int]] = {}       # only pictures, or only videos
         self._counts_due = False
@@ -395,6 +397,7 @@ class Window(QMainWindow):
         self.face_strip = FaceStrip(self.recognition)
         column.addWidget(self.face_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
+        self.tree.menu_wanted.connect(self._source_menu)
         self.tree.itemClicked.connect(self._clicked_again)
         self.box = Lightbox(self.thumbs)
         self.box.set_cell(max(CELL_MIN, min(CELL_MAX, self.conf["cell"])))
@@ -460,6 +463,11 @@ class Window(QMainWindow):
         self.b_film.setAccessibleName(tr("Lag ansiktsfilm"))
         self.b_film.hide()
         head.addWidget(self.b_film)
+        self.b_missing = Button("upload", tr("Last &opp de som mangler"), tr("Last opp til Immich alle som mangler der"),
+                                lambda: self.upload_tray(self._missing()))
+        self.b_missing.setAccessibleName(tr("Last opp de som mangler"))
+        self.b_missing.hide()
+        head.addWidget(self.b_missing)
         head.addWidget(self.b_show)
         self.beside = QVBoxLayout()             # the timeline, down to the tray
         self.beside.addWidget(self.timeline)
@@ -610,6 +618,7 @@ class Window(QMainWindow):
         self.uploads = Uploads(self)
         self.uploads.changed.connect(self._place_uploads)
         self.uploads.opened.connect(self._show_uploaded)
+        self.uploads.finished.connect(self._sent)
         self.uploads.finished.connect(lambda new: new and QTimer.singleShot(REDRAW_MS, self._copy_arrived))
         self.pages.currentChanged.connect(lambda _n: (self._place_uploads(), self._name_window("")))
         self.setAcceptDrops(True)
@@ -854,12 +863,61 @@ class Window(QMainWindow):
                 return alike.in_library(c, asset.id, title, see, tell, cancel)
             return alike.on_server(c, asset, title, see, tell, cancel)
         title = tr("Like bilder")
-        self._visit(title, Comparing(make), opened or None,
+        self._visit(title, Comparing(make, lambda n, whole: tr("Sammenligner bilder … {n} av {whole}", n=n, whole=whole)), opened or None,
                     lambda view: None if len(view.sections) > 1 else self.toast(tr("Fant ingen andre som ligner.")))
 
     def _tell_compared(self, cancel: threading.Event, n: int, whole: int) -> None:
-        if cancel is self._comparing and self._on_way:
-            self.box.set_view(None, tr("Sammenligner bilder … {n} av {whole}", n=number(n), whole=number(whole)))
+        if cancel is self._comparing and self._on_way and not self.box.view_data:       # it stays when it is only fetched again
+            self.box.set_view(None, self._make.words(number(n), number(whole)))
+
+    def find_present(self, folder: str = "") -> None:
+        """Which of the chosen pictures, or of those in and below a folder on the PC, Immich has already."""
+        wanted, catalog, server = folder or [a.id for a in self.tray()], self.client, self.conf["server"]
+        if not wanted or not self.local:
+            return
+        key = credentials.load_key(server) if server and not self.immich else None
+        if not self.immich and not key:
+            return self.toast(tr("Koble til Immich først: velg Immich øverst til venstre."))
+
+        def make(cancel: threading.Event) -> View:
+            def tell(n: int, whole: int) -> None:
+                with contextlib.suppress(RuntimeError):     # the window closed meanwhile
+                    self._compared.emit(cancel, n, whole)
+            if self.immich:
+                return present.in_immich(catalog, self.immich, wanted, title, tell, cancel)
+            client = ImmichClient(server, key, True)
+            try:
+                return present.in_immich(catalog, client, wanted, title, tell, cancel)
+            finally:
+                client.close()
+
+        def shown(view: View) -> None:
+            if [s.bucket for s in view.sections] == [config.ELSE + "there"]:
+                self.toast(tr("Alt finnes i Immich."))
+        title = tr("Finnes det i Immich?")
+        self._visit(title, Comparing(make, lambda n, whole: tr("Leser filene … {n} av {whole}", n=n, whole=whole), sent=True), None, shown)
+
+    def _missing(self) -> list[Asset]:
+        view = self.box.view_data
+        view = view and (view.base or view)     # also those that are left out because of their colour
+        return [a for s in view.sections if s.bucket.startswith(config.MISSING) for a in s.assets or ()] if view and self.local else []
+
+    def _sent(self, _new: bool) -> None:
+        """Everything is uploaded, so some of what was missing is there now."""
+        if isinstance(self._make, Comparing) and self._make.sent:
+            self._due = True
+            self._catch_up()
+
+    def _source_menu(self, spec: tuple, at: QPoint) -> None:
+        """For a folder on the PC."""
+        folder = spec[2].get("folder") if self.local and spec[0] == "timeline" else None
+        if not folder:
+            return
+        menu = Menu(self)
+        mark(menu.addAction(tr("Finnes de&t i Immich?"), lambda: self.find_present(folder)), "server")
+        mark(menu.addAction(tr("&Vis i Utforsker"), lambda: self.tasks.run(lambda: os.startfile(folder), None, self._failed)), "folder")
+        menu.exec(at)
+        menu.deleteLater()
 
     def _among_all(self, asset: Asset) -> None:
         """Alle bilder, where this picture is."""
@@ -1468,7 +1526,8 @@ class Window(QMainWindow):
         self.reload(calm=True)
 
     def _count_colours(self) -> None:
-        view, c, kind, began = self.box.view_data, self.client, self._as_shown["kind"], self._edition
+        view, c, began = self.box.view_data, self.client, self._edition
+        kind = view and view.filters.get("only") or self._as_shown["kind"]
         self._counts += 1
         turn = self._counts
         if not self.colours.in_use or not view or not c:
@@ -1631,8 +1690,8 @@ class Window(QMainWindow):
                 and self._search_ended and time.monotonic() - self._search_ended > SCAN_REST_S):
             self.find_pictures()                # the user has been away, perhaps to fetch pictures from the camera
 
-    def upload_tray(self) -> None:
-        items, catalog = self.tray(), self.client
+    def upload_tray(self, items: list[Asset] | None = None) -> None:
+        items, catalog = items or self.tray(), self.client
         if not items or not self.local:
             return
         server = self.conf["server"]
@@ -1877,6 +1936,8 @@ class Window(QMainWindow):
         add = self.tree.add
         root = self.tree.invisibleRootItem()
         add(root, tr("Alle bilder"), ("timeline", tr("Alle bilder"), {}), view.total, "photos")
+        self.tree.videos_item = add(root, tr("Alle videoer"), ("videos", tr("Alle videoer")),
+                                    self._videos[1] if self._videos[0] is self.client else None, "movie")
         add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
         add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
         self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
@@ -1966,12 +2027,14 @@ class Window(QMainWindow):
                     return otherwise
             before = (towns, cameras) if whose is c else ([], [])
             return (asked(c.towns, before[0]), asked(c.cameras, before[1]) if known is None else known,
-                    not c.is_local and asked(lambda: bool(c.features().get("ocr")), False))
+                    not c.is_local and asked(lambda: bool(c.features().get("ocr")), False), asked(c.videos, None))
 
         def done(found) -> None:
             if c is not self.client:
                 return
-            *new, written = found
+            *new, written, videos = found
+            self._videos = c, videos
+            self.tree.videos_item.setData(0, COUNT, videos)
             self._cameras_known = True
             if written and self.mode.count() == WRITTEN:
                 self.mode.addItem(tr("Tekst i bildet"))
@@ -2026,6 +2089,8 @@ class Window(QMainWindow):
             self._open_all(spec[1])
         elif kind == "today":                   # the date is looked up each time: the window may be open past midnight
             self._fetch_view(lambda: yearly_view(c, date.today().isoformat(), ago=True, **self._as_shown), tr("Denne dagen"), NONE_TODAY)
+        elif kind == "videos":
+            self._fetch_view(lambda: videos_view(c, spec[1], **self._as_shown), spec[1], tr("Ingen videoer her."))
         elif kind == "timeline" and not spec[2]:
             self._open_all()
         elif kind == "timeline":
@@ -2252,8 +2317,13 @@ class Window(QMainWindow):
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
         self.order.setEnabled(not view.ranked)
+        only = view.filters.get("only")
+        sent = isinstance(self._make, Comparing) and self._make.sent
+        for w in (self.order, self.b_newest):   # they mean nothing there, and the button needs the room
+            w.setHidden(sent)
+        self.kind.setHidden(sent or bool(only))
         self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked else tr("Rekkefølgen bildene vises i"))
-        videos = self._as_shown.get("kind") == "video"
+        videos = only or self._as_shown.get("kind") == "video"
         self.view_count.setText(in_words(0, view.total) if videos and view.total else
                                 pictures(view.total))
 
@@ -2364,6 +2434,7 @@ class Window(QMainWindow):
         self.b_place.setEnabled(n > 0)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_film.setVisible(bool(self._person_shown()))
+        self.b_missing.setVisible(bool(self._missing()))
         self.b_import.setEnabled(writable)
         self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
         if self.b_trash.text():
@@ -2408,6 +2479,7 @@ class Window(QMainWindow):
         if self.local:
             menu.addSeparator()
             menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
+            menu.addAction(icon("server"), tr("Finnes de&t i Immich?"), self.find_present)
             menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
             menu.addAction(self.b_folders.icon(), tr("&Vis i Utforsker"), self.show_in_explorer)
@@ -3244,7 +3316,8 @@ class Window(QMainWindow):
         if room <= 0:
             return
         holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.order.isHidden(),
-                 self.kind.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden())
+                 self.kind.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden(),
+                 self.b_missing.isHidden())
         if holds != self._holds:                # what was needed before says nothing about this
             self._holds = holds
             self._needs.clear()
@@ -3267,6 +3340,8 @@ class Window(QMainWindow):
         for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle"))):
             if bool(b.text()) != (level < 1):
                 b.shorten("" if level else text)
+        if bool(self.b_missing.text()) != (level < 3):         # what the user came for keeps its words the longest
+            self.b_missing.shorten("" if level > 2 else tr("Last &opp de som mangler"))
         self.view_count.setVisible(level < 2)
         self.zoom.setFixedWidth(120 if level < 2 else 60)
         self.head.setSpacing(10 if level < 2 else 6)

@@ -43,7 +43,7 @@ def test_it_can_be_stopped():
     cancel = threading.Event()
     cancel.set()
     with pytest.raises(alike.Stopped):
-        alike._in_steps([1], str, None, cancel)
+        alike.in_steps([1], str, None, cancel)
 
 
 def test_what_is_done_is_kept_when_it_is_stopped(monkeypatch):
@@ -54,7 +54,7 @@ def test_what_is_done_is_kept_when_it_is_stopped(monkeypatch):
         kept.extend(some)
         cancel.set()
     with pytest.raises(alike.Stopped):
-        alike._in_steps([1, 2, 3], str, lambda *_: None, cancel, keep)
+        alike.in_steps([1, 2, 3], str, lambda *_: None, cancel, keep)
     assert kept == ["1", "2"]
 
 
@@ -62,7 +62,7 @@ def test_a_file_in_the_cloud_is_not_read(tmp_path, monkeypatch):
     from types import SimpleNamespace
     file = tmp_path / "a.jpg"
     file.write_bytes(b"x")
-    assert alike._checksum(str(file), threading.Event())
+    assert alike.checksum(str(file), threading.Event())
     monkeypatch.setattr(alike.os, "stat", lambda _p: SimpleNamespace(st_file_attributes=alike.IN_CLOUD))
     with pytest.raises(OSError):
-        alike._checksum(str(file), threading.Event())
+        alike.checksum(str(file), threading.Event())

@@ -141,3 +141,37 @@ def test_a_place_with_very_many_pictures(monkeypatch):
     monkeypatch.setattr(config, "FILTER_LIMIT", 20)
     view = filter_view(s, "Hjemme", city="x")
     assert "20 nyeste" in view.title and view.total == 20
+
+
+def test_all_videos_in_immich(win):  # noqa: F811
+    from test_ui import wait
+    win.fake.videos = {"12-1", "11-2"}
+    real = Knows.__call__
+
+    class Counts(Knows):
+        def __call__(self, req):
+            return httpx.Response(200, json={"videos": 2}) if req.url.path.endswith("/assets/statistics") else real(self, req)
+    win.fake.__class__ = Counts
+    win.reload(tree_only=True)
+    win.until(lambda: rows(win, "Kamera") and item(win, "Alle videoer").data(0, COUNT) == 2)
+    assert win.tree.topLevelItem(1).text(0) == "Alle videoer"
+    win.tree.setCurrentItem(item(win, "Alle videoer"))
+    win.until(lambda: win.view_title.text() == "Alle videoer" and {a.id for a in win.box.loaded_assets()} == win.fake.videos)
+    assert win.kind.isHidden() and "2" in win.view_count.text() and "video" in win.view_count.text()
+    win.tree.setCurrentItem(item(win, "Alle bilder"))
+    win.until(lambda: len(win.box.loaded_assets()) == 8)
+    assert not win.kind.isHidden() and "bilder" in win.view_count.text()
+    wait(20)
+
+
+def test_all_videos_on_this_pc(local):  # noqa: F811
+    open_local(local)
+    with local.client.write() as db:
+        gone = db.execute("SELECT id FROM files ORDER BY taken LIMIT 1").fetchone()["id"]
+        db.execute("UPDATE files SET image = 0 WHERE id = ?", (gone,))
+    local.reload(tree_only=True)
+    local.until(lambda: item(local, "Alle videoer").data(0, COUNT) == 1)
+    local.kind.setCurrentIndex(1)                               # only pictures: it does not count here
+    local._arrange()
+    local.tree.setCurrentItem(item(local, "Alle videoer"))
+    local.until(lambda: [a.id for a in local.box.loaded_assets()] == [gone])

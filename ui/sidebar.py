@@ -26,6 +26,8 @@ ARROW = 20                                      # kept free on every row, so tha
 
 
 class Sidebar(QTreeWidget):
+    menu_wanted = Signal(object, QPoint)        # what the source is, and where on the screen
+
     def __init__(self):
         super().__init__(headerHidden=True, indentation=INDENT)
         self.setAccessibleName(tr("Kilder"))
@@ -77,6 +79,16 @@ class Sidebar(QTreeWidget):
         for f in folders:
             nodes[f["path"]] = self.add(nodes[f["parent"]], f["name"], ("timeline", f["name"], {"folder": f["path"]}),
                                         f["count"])
+
+    def contextMenuEvent(self, e) -> None:
+        by_key = e.reason() == e.Reason.Keyboard
+        item = self.currentItem() if by_key else self.itemAt(e.pos())
+        if item and item.data(0, SPEC):
+            self.menu_wanted.emit(item.data(0, SPEC), self.viewport().mapToGlobal(self.visualItemRect(item).bottomLeft()) if by_key else e.globalPos())
+
+    def mouseReleaseEvent(self, e) -> None:
+        if e.button() != Qt.MouseButton.RightButton:
+            super().mouseReleaseEvent(e)
 
     def _clicked(self, item: QTreeWidgetItem) -> None:
         if item.data(0, SPEC) is None:              # a heading: the whole row opens it
@@ -149,6 +161,8 @@ class Sidebar(QTreeWidget):
         p.restore()
 
     def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.RightButton:        # its menu comes, and it is not opened
+            return
         item = self.itemAt(e.position().toPoint())
         self.pressed_current = item is not None and item is self.currentItem()
         if item and item.data(0, SPEC) and item.childCount() and e.position().x() > self.viewport().width() - 40:

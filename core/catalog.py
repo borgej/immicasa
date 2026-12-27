@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS moving (
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sums (file TEXT PRIMARY KEY, version TEXT, sum TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
 """
 # unwritten: what is to be put in the files themselves, when the user has asked for that. what: a label that was put on or taken
@@ -557,6 +558,27 @@ class Catalog(Faces):
         return [(r["id"], v := _version(r), r["width"] / r["height"] if r["width"] and r["height"] else 0.0, r["duration"],
                  r["print"] if r["version"] == v else None) for r in rows]
 
+    def sums(self, wanted: list[str] | str) -> list[tuple[str, str, str, str, str | None]]:
+        """(id, version, path, folder, SHA-1) of these pictures, or of all in and below a folder, the newest first.
+        The last is None until somebody has read the file."""
+        if isinstance(wanted, str):
+            where, values = self._where({"folder": wanted})
+        else:
+            where, values = "id IN (SELECT value FROM json_each(?))", [json.dumps(wanted)]
+        rows = self.db.execute(f"SELECT id, size, mtime, path, folder, sums.version, sum FROM files LEFT JOIN sums ON file = id "
+                               f"WHERE {where} ORDER BY taken DESC, id", values)
+        return [(r["id"], v := _version(r), r["path"], r["folder"], r["sum"] if r["version"] == v else None) for r in rows]
+
+    def forget_sums(self) -> None:
+        """Those of files that are gone."""
+        with self.write() as db:
+            db.execute("DELETE FROM sums WHERE file NOT IN (SELECT id FROM files)")
+
+    def set_sums(self, found: list[tuple[str, str, str]]) -> None:
+        """(SHA-1, id, version) for each."""
+        with self.write() as db:
+            db.executemany("INSERT OR REPLACE INTO sums (sum, file, version) VALUES (?, ?, ?)", found)
+
     def forget_prints(self) -> None:
         """Those of files that are gone."""
         with self.write() as db:
@@ -599,6 +621,9 @@ class Catalog(Faces):
         """Pictures nobody could draw the last time. Windows may have learned it since."""
         with self.write() as db:
             db.execute("UPDATE files SET colours = NULL WHERE colours = ?", (colours.UNSEEN,))
+
+    def videos(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM files WHERE NOT image").fetchone()[0]
 
     def towns(self) -> list[dict]:
         return []                               # the files only know where on the map it was

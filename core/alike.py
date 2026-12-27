@@ -30,7 +30,7 @@ def far(a: bytes, b: bytes) -> float:
     return sum(map(abs, map(sub, a, b))) / len(a)
 
 
-def _checksum(path: str, cancel: Event) -> bytes:
+def checksum(path: str, cancel: Event) -> bytes:
     if os.stat(path).st_file_attributes & IN_CLOUD:
         raise OSError("in the cloud")          # never downloaded for this
     whole = hashlib.sha1()
@@ -50,7 +50,7 @@ def _one_length(a: int | None, b: int | None) -> bool:
     return a is None or b is None or abs(a - b) < config.ALIKE_MS
 
 
-def _in_steps(items: list, work, tell, cancel: Event, keep=None) -> list:
+def in_steps(items: list, work, tell, cancel: Event, keep=None) -> list:
     """work(item) for all of them, some at a time, so that it can be told how far it has come, and stopped.
     keep(results) is called for each step, so that what is done is not done again."""
     out, step = [], config.ALIKE_BATCH
@@ -84,8 +84,8 @@ def in_library(catalog, asset_id: str, title: str, see: Callable[[Asset], bytes 
     wanted = None
     for i, path in twins:
         with suppress(OSError):                 # not to be reached now
-            wanted = wanted or _checksum(catalog.path(asset_id), cancel)
-            if _checksum(path, cancel) == wanted:
+            wanted = wanted or checksum(catalog.path(asset_id), cancel)
+            if checksum(path, cancel) == wanted:
                 same.add(i)
     rows = [r for r in catalog.prints(mine.is_image) if r[0] == asset_id
             or _one_shape(shape, r[2]) and _one_length(mine.duration, r[3])]
@@ -93,7 +93,7 @@ def in_library(catalog, asset_id: str, title: str, see: Callable[[Asset], bytes 
     catalog.forget_prints()
     todo = [(i, version) for i, version, _ratio, _long, p in rows if p is None]
     todo.sort(key=lambda r: r[0] != asset_id)
-    got = _in_steps(todo, lambda r: (see(Asset(r[0], "", thumbhash=r[1])), *r), tell, cancel,
+    got = in_steps(todo, lambda r: (see(Asset(r[0], "", thumbhash=r[1])), *r), tell, cancel,
                     lambda some: catalog.set_prints([x for x in some if x[0]]))
     prints |= {i: p for p, i, _version in got if p}
     own = prints.get(asset_id)
@@ -115,7 +115,7 @@ def on_server(client, asset: Asset, title: str, see: Callable[[Asset], bytes | N
     """In Immich, which never keeps the same file twice. Its small codes tell which pictures are worth looking at."""
     code = _code(asset.thumbhash)
     months = [b["timeBucket"] for b in client.buckets(visibility="timeline", withStacked=True)]
-    listed = _in_steps(months, lambda m: assets_from_bucket(client.bucket(m, visibility="timeline", withStacked=True)), lambda *_: None, cancel)
+    listed = in_steps(months, lambda m: assets_from_bucket(client.bucket(m, visibility="timeline", withStacked=True)), lambda *_: None, cancel)
     near = []
     for a in (a for month in listed for a in month):
         if a.id != asset.id and a.is_image == asset.is_image and _one_shape(a.ratio, asset.ratio) and _one_length(a.duration, asset.duration):
@@ -123,6 +123,6 @@ def on_server(client, asset: Asset, title: str, see: Callable[[Asset], bytes | N
             if code and len(other) == len(code) and (d := far(code, other)) <= config.ALIKE_CODE:
                 near.append((d, a))
     near = [a for _d, a in sorted(near, key=lambda x: x[0])[:config.ALIKE_LOOK_AT]]
-    prints = _in_steps([asset, *near], see, tell, cancel)
+    prints = in_steps([asset, *near], see, tell, cancel)
     own = prints[0]
     return _view(title, asset, [], [(d, a) for a, p in zip(near, prints[1:]) if own and p and (d := far(own, p)) <= config.ALIKE_LIKE])
