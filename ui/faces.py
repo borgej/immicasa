@@ -33,6 +33,7 @@ from ui.render import unpacked
 from ui.theme import Button, Check, font, icon, theme
 
 OFF, FETCHING, WORKING, ASKING, PAUSED, DONE = "off", "fetching", "working", "asking", "paused", "done"
+WAITING = "waiting"                             # for the other one to be done
 CRASHES = 5                                     # so many times the other process may go away before we stop
 
 
@@ -531,6 +532,15 @@ def words(r: Recognition) -> tuple[str, str]:
     return "", ""
 
 
+def part_done(work) -> float | None:
+    """From 0 to 1, or None when it is not known."""
+    if work.state == FETCHING:
+        n, every = work.fetched, work.size
+    else:
+        n, every = work.facts.get("again") or (work.facts["seen"], work.facts["seen"] + work.facts["left"])
+    return n / every if every else None
+
+
 class FaceStrip(QWidget):
     """Below the list of sources while faces are being looked for, or when the user is to say whether to go on."""
 
@@ -567,11 +577,14 @@ class FaceStrip(QWidget):
         self.text.setText(text)
         self.more.setText(more)
         busy = state in (FETCHING, WORKING)
-        self.line.setVisible(busy)
+        self.line.set_part(part_done(self.work))
+        self.line.setVisible(busy or state in (PAUSED, WAITING) and self.line.part is not None)
         self.pause.setVisible(busy)
-        self.go.setVisible(state in (ASKING, PAUSED))
+        self.go.setVisible(state in (ASKING, PAUSED, WAITING))
+        self.go.setToolTip(tr("Ta dette først, og sett ansiktsgjenkjenningen på pause") if state == WAITING else tr("Fortsett"))
+        self.go.setAccessibleName(self.go.toolTip())
         # A quick look at some new pictures is not worth mentioning
-        self.setVisible(local and (state in (FETCHING, ASKING, PAUSED) or state == WORKING and self.work.facts["left"] > 0))
+        self.setVisible(local and (state in (FETCHING, ASKING, PAUSED) or state in (WORKING, WAITING) and self.work.facts["left"] > 0))
 
 
 class StartDialog(Dialog):

@@ -1363,7 +1363,7 @@ WORDS: dict[str, str] = {
     "Smart søk i lokale filer": "Smart search in local files",
     "Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en.": "Choose “Content” beside the search field, and type beach or mountain, for example. Everything happens on this PC.",
     "Laster ned smart søk": "Downloading smart search",
-    "Ser hva som er i bildene": "Looking at what is in the pictures",
+    "Ser på innholdet": "Looking at content",
     "Smart søk er satt på pause": "Smart search is paused",
     "Smart søk": "Smart search",
     "Søk etter det som er i bildene": "Search for what is in the pictures",
@@ -1439,5 +1439,9 @@ WORDS: dict[str, str] = {
     "1 ansikt": "1 face",
     "{n} ansikter": "{n} faces",
     "Ingen skjermbilder her.": "No screenshots here.",
+    "Ta dette først, og sett ansiktsgjenkjenningen på pause": "Do this first, and pause face recognition",
+    "Innholdssøk venter": "Content search waiting",
+    "Velg «Innhold» ved siden av søkefeltet for å søke etter det som er i bildene.": "Choose “Content” beside the search field to search by what is in the pictures.",
+    "{seen} av {all} er sett gjennom så langt.": "{seen} of {all} have been looked at so far.",
     "Datoen er som før.": "The date is as it was.",
 }

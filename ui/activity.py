@@ -34,7 +34,7 @@ class ActivityLine(QWidget):
         self._end = QTimer(self, singleShot=True)
         self._end.timeout.connect(self.hide)
         self._since = 0.0
-        self.still = False
+        self.still, self.part = False, None     # part: how much is done, from 0 to 1, when that is known
         self.hide()
 
     def set_busy(self, busy: bool) -> None:
@@ -52,8 +52,18 @@ class ActivityLine(QWidget):
         self.show()
         self.raise_()
 
+    def set_part(self, part: float | None) -> None:
+        if part == self.part:
+            return
+        self.part = part
+        if part is None and self.isVisible() and not self.still:
+            self._tick.start()
+        elif part is not None:
+            self._tick.stop()
+        self.update()
+
     def showEvent(self, _e) -> None:
-        if not self.still:
+        if not self.still and self.part is None:
             self._tick.start()
 
     def hideEvent(self, _e) -> None:
@@ -62,6 +72,8 @@ class ActivityLine(QWidget):
     def paintEvent(self, _e) -> None:
         p, w, t = QPainter(self), self.width(), theme()
         p.fillRect(self.rect(), t.line)
+        if self.part is not None:
+            return p.fillRect(QRectF(0, 0, w * min(1.0, self.part), self.height()), t.accent)
         if self.still:
             return p.fillRect(self.rect(), t.accent)
         x = (time.monotonic() - self._since) / BUSY_ROUND_S % 1

@@ -311,6 +311,7 @@ class Window(QMainWindow):
         self.recognition.failed.connect(self._faces_stopped)
         self.seeing = Seeing(self.conf, self)
         self.seeing.changed.connect(lambda: self.content_strip.tell(self.local))
+        self.seeing.first.connect(lambda: self.recognition.pause())
         self.seeing.failed.connect(lambda exc: self.toast(tr("Smart søk stoppet: {why}", why=explain(exc))))
         self._writing_words = self._more_words = False
         self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
@@ -1239,9 +1240,10 @@ class Window(QMainWindow):
     def _look_for_content(self) -> None:
         """One at a time: while faces are being found, this waits."""
         busy = self.recognition.state in (FETCHING, WORKING)
-        if busy and self.seeing.state == WORKING:
-            self.seeing.stop()
-            self.seeing.state = DONE            # it goes on by itself afterwards
+        if busy and self.local and self.catalog:
+            self.seeing.wait(self.catalog, self.thumbs)         # it goes on by itself afterwards
+        elif not busy and not self.local:
+            self.seeing.rest()
         if self.local and self.catalog and self.conf["content"] and not busy and not self.seeing.running:
             self.seeing.start(self.catalog, self.thumbs)
         self.content_strip.tell(self.local)
@@ -2818,11 +2820,20 @@ class Window(QMainWindow):
         self.portrait.show_person(None)
         self.view_count.setText("")
 
+    def _seen_so_far(self) -> str:
+        """For a search by what is in the pictures, while there are some nobody has looked at."""
+        facts = self.seeing.facts
+        if not facts["left"]:
+            return ""
+        return tr("{seen} av {all} er sett gjennom så langt.", seen=number(facts["seen"]), all=pictures(facts["seen"] + facts["left"]))
+
     def _nothing(self) -> str:
         if self._seeking and self.local and self._by_colour():
             return tr("Ser etter farger i bildene …")
         if self._on_hits():
-            return NO_HITS
+            if self._make.where == CONTENT and self._make.words:
+                return NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")
+            return NO_HITS + ("\n" + tr("Velg «Innhold» ved siden av søkefeltet for å søke etter det som er i bildene.") if self.conf["content"] and self.catalog is self.client else "")
         if self.colours.colour:
             return (tr("Ingen av bildene appen har sett på, har denne fargen.") if self._unseen and self.local else
                     tr("Ingen bilder her med denne fargen."))

@@ -289,6 +289,7 @@ FILM_FACES_KEPT = 512           # small pictures of persons from videos, in memo
 FACE_AIR = 0.5                  # put around a face Immich has cut out: without it the finder sees nothing
 FACE_KEPT_SIDE = 192            # the picture of a person from Immich, kept here
 FACE_TRY = 200                  # pictures that are looked through before the user is asked about the rest
+SEEN_AGAIN_S = 20               # how often what is left is counted while the search by content waits
 FACE_AGAIN = 8                  # pictures of each person that another model reads first, to know them
 FACE_AHEAD = 4                  # pictures that are drawn before they are needed
 FACE_SORT_EVERY = 200           # faces are compared with each other after so many pictures, and then more and more seldom

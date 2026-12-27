@@ -155,11 +155,46 @@ def test_it_waits_while_faces_are_found(smart):
     win.until(lambda: any(a[0] == "see" for a in win.engine.asked))
     win.recognition.state = module.WORKING
     win._look_for_content()
-    assert not s.running
+    assert s.state == module.WAITING
     win.engine.gate.set()
+    win.until(lambda: not s._thread.is_alive() and s.facts == win.catalog.seen_facts())
+    left, every = s.facts["left"], sum(s.facts.values())
+    strip = win.content_strip
+    assert win.catalog.seen_facts()["left"] == left and strip.isVisible() and strip.line.isVisible() and strip.line.part == (every - left) / every
+    assert strip.text.text() == "Innholdssøk venter" and strip.go.isVisible() and not strip.pause.isVisible()
+    paused = []
+    s.first.connect(lambda: paused.append(1))
+    strip.go.click()                            # this one first
+    assert paused and win.recognition.state == module.PAUSED
     win.recognition.state = module.OFF
     win._look_for_content()
     win.until(lambda: s.state == module.DONE and win.catalog.seen_facts()["left"] == 0)
+
+
+def test_it_starts_even_if_the_faces_stop_at_once(smart):
+    win, s = smart, smart.seeing  # noqa: F811
+    win.conf["content"] = True
+    win.engine.gate.clear()
+    win._look_for_content()
+    win.until(lambda: any(a[0] == "see" for a in win.engine.asked))
+    win.recognition.state = module.WORKING
+    win._look_for_content()
+    assert s.state == module.WAITING and s._thread.is_alive()   # the one before is still at a picture
+    win.recognition.state = module.OFF
+    win._look_for_content()
+    assert s.state == module.WORKING
+    win.engine.gate.set()
+    win.until(lambda: s.state == module.DONE and win.catalog.seen_facts()["left"] == 0)
+
+
+def test_a_pause_from_last_time_tells_how_much_is_left(smart):
+    win, s = smart, smart.seeing  # noqa: F811
+    win.conf.update(content=True, content_paused=True)
+    win.recognition.state = module.WORKING
+    win._look_for_content()
+    win.until(lambda: s.facts["left"] == 4)
+    assert s.state == module.PAUSED and win.content_strip.isVisible() and win.content_strip.line.part == 0
+    assert "0 av 4 bilder" in win._seen_so_far()
 
 
 def test_only_the_model_is_fetched_when_another_one_is_chosen(tmp_path):

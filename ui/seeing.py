@@ -14,14 +14,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT
+from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
 from core.engine import Engine, Stopped
 from core.language import many, number, tr
 from core.library import Asset, Section, View, asset_from_dto, file_size, pictures
 from core.wanted import local_fields, told
 from ui.colour_bar import AtHand, _give_way
 from ui.dialogs import buttons
-from ui.faces import CRASHES, DONE, FETCHING, OFF, PAUSED, WORKING, bring
+from ui.faces import CRASHES, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, bring
 from ui.glass import Dialog
 from ui.theme import icon, theme
 
@@ -39,6 +39,7 @@ def square(image: QImage) -> bytes:
 class Seeing(QObject):
     changed = Signal()                          # `state` or `facts`
     failed = Signal(object)                     # why it stopped
+    first = Signal()                            # the user wants this before the faces
     _said = Signal(object, str, object)
 
     def __init__(self, conf: dict, parent=None):
@@ -49,7 +50,7 @@ class Seeing(QObject):
         self._catalog = self._thumbs = None
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
-        self._late, self._making = False, threading.Lock()
+        self._late, self._making, self._counted = False, threading.Lock(), 0.0
         self._said.connect(self._pass_on)
 
     @property
@@ -58,7 +59,7 @@ class Seeing(QObject):
 
     @property
     def running(self) -> bool:
-        return bool(self._thread and self._thread.is_alive() and not self._cancel.is_set())
+        return bool(self._thread and self._thread.is_alive() and not self._cancel.is_set() and self.state not in (WAITING, PAUSED))
 
     def _keep(self, **values) -> None:
         self.conf.update(values)
@@ -92,15 +93,53 @@ class Seeing(QObject):
         self._now(OFF)
 
     def go_on(self) -> None:
+        if self.state == WAITING:
+            return self.first.emit()
         self._keep(content_paused=False)
         self.start(self._catalog, self._thumbs)
 
     def pause(self) -> None:
         self._keep(content_paused=True)
-        self.stop()
-        self._now(PAUSED)
+        self._hold(PAUSED)
 
     # ---- the work
+    def wait(self, catalog, thumbs) -> None:
+        """Something else goes first. How much is left is told meanwhile."""
+        self._catalog, self._thumbs = catalog, thumbs
+        if self.conf["content"]:
+            self._hold(PAUSED if self.conf["content_paused"] else WAITING)
+
+    def rest(self) -> None:
+        """The pictures on the PC are not shown any more, so nothing is waited for."""
+        if self.state == WAITING:
+            self.stop()
+            self._now(OFF)
+
+    def _hold(self, state: str) -> None:
+        """Nothing is looked at. Now and then what is left is counted: there may be new pictures."""
+        catalog, same = self._catalog, self.state == state
+        if same and (self._thread and self._thread.is_alive() or time.monotonic() - self._counted < SEEN_AGAIN_S):
+            return
+        self.stop()
+        before, cancel = self._thread, threading.Event()
+        self._cancel, self._late, self._counted = cancel, False, time.monotonic()
+        if not same:
+            self._now(state)
+        if catalog is None:
+            return
+
+        def count() -> None:
+            try:
+                if before:
+                    before.join()
+                self._say(cancel, "left", catalog.seen_facts())
+            except Exception:                   # it is only what is told: the work says what is wrong
+                pass
+            finally:
+                catalog.leave()
+        self._thread = threading.Thread(target=count, daemon=True)
+        self._thread.start()
+
     def start(self, catalog, thumbs) -> None:
         self._catalog, self._thumbs = catalog, thumbs
         if catalog is None or self.running:
@@ -110,7 +149,7 @@ class Seeing(QObject):
         if not self.conf["content"]:
             return self._now(OFF)
         if self.conf["content_paused"]:
-            return self._now(PAUSED)
+            return self._hold(PAUSED)
         before, cancel = self._thread, threading.Event()
         self._cancel = cancel
         self._now(WORKING if self.ready else FETCHING)
@@ -154,6 +193,9 @@ class Seeing(QObject):
             return
         if what == "fetched":
             self.fetched = value
+            self.changed.emit()
+        elif what == "left":
+            self.facts = value
             self.changed.emit()
         elif what == "facts":
             self.facts = value
@@ -253,7 +295,9 @@ def words(s: Seeing) -> tuple[str, str]:
     if s.state == FETCHING:
         return tr("Laster ned smart søk"), tr("{part} av {all}", part=file_size(s.fetched), all=file_size(s.size))
     if s.state == WORKING:
-        return tr("Ser hva som er i bildene"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
+        return tr("Ser på innholdet"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
+    if s.state == WAITING:
+        return tr("Innholdssøk venter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if left else ""
     if s.state == PAUSED:
         return tr("Smart søk er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
     return "", ""
