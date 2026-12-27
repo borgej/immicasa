@@ -437,6 +437,7 @@ def stylesheet() -> str:
     QPushButton[kind="quiet"]:pressed, QPushButton[kind="quiet"]:checked {{ background: {t['line']}; }}
     QPushButton[kind="quiet"]:focus {{ border-color: {t['accent']}; }}
     QPushButton[kind="quiet"]:checked:focus {{ border-color: {t['text']}; }}
+    QPushButton[marked="true"] {{ padding: 0 32px 0 10px; }}
     QPushButton[flush="true"] {{ padding: 0 8px 0 0; }}
     QPushButton[flush="true"]:hover {{ background: transparent; color: {t['link']}; }}
     QPushButton[tab="true"] {{ padding: 0 6px; }}

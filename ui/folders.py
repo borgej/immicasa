@@ -37,8 +37,12 @@ class Whole(Button):
 
 class Contact(Whole):
     """With a mark at the right: whether the server answers. Told by its shape as well as its colour."""
-    MARK = 14
+    MARK, SIDE = 14, 12                         # SIDE: from the edge of the button to what is in it, as in the style
     there: bool | None = None                   # None: not known yet
+
+    def __init__(self, *about):
+        super().__init__(*about)
+        self.setProperty("marked", True)        # room for the mark, also before it is known: nothing moves when it comes
 
     def paintEvent(self, e) -> None:
         super().paintEvent(e)
@@ -46,7 +50,8 @@ class Contact(Whole):
             return
         t, p = theme(), QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        spot = QRectF(self.width() - self.MARK - 5, (self.height() - self.MARK) / 2, self.MARK, self.MARK)
+        spare = max(0, self.width() - self.sizeHint().width()) / 2         # the mark stays by the word in a wide button
+        spot = QRectF(self.width() - spare - self.SIDE - self.MARK, (self.height() - self.MARK) / 2, self.MARK, self.MARK)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(t.green if self.there else t.yellow)
         p.drawEllipse(spot)
