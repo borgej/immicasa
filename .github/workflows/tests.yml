@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:            # used by release.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (part ${{ matrix.part }} of 8)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      # Many of the tests wait for windows to be drawn, and the shared machines are slow now and then. Those that fail get one
+      # more try, alone. A test that fails twice fails the build.
+      - name: Run this part of the tests
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $n = 0
+          $files = Get-ChildItem tests/test_*.py | Sort-Object Length -Descending | Where-Object { ($n++ % 8) -eq (${{ matrix.part }} - 1) }
+          python -m pytest -q $files.FullName
+          if ($LASTEXITCODE -eq 1) {
+            Write-Host "::warning::Some tests failed the first time and are tried once more"
+            python -m pytest -q --last-failed $files.FullName
+          }
+          exit $LASTEXITCODE

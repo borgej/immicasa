@@ -50,7 +50,7 @@ def test_all_that_can_be_done_with_a_file(win, monkeypatch):  # noqa: F811
     v = opened(win)
     there = menu_of(win, monkeypatch)
     assert list(there) == ["Fullskjerm", "Lysbilder herfra", "Hele bildet", "Faktisk størrelse (100 %)", "Beskjær", "Kopier",
-                           "Kopier til mappe …", "Flytt til mappe …", "Gi nytt navn …", "Papirkurv", "Åpne med …", "Vis i Utforsker",
+                           "Kopier til mappe …", "Flytt til mappe …", "Gi nytt navn …", "Endre dato …", "Papirkurv", "Åpne med …", "Vis i Utforsker",
                            "Egenskaper", "Finn like bilder", "Samme dag hvert år"]
     assert not there["Hele bildet"] and all(on for text, on in there.items() if text != "Hele bildet")
     menu_of(win, monkeypatch, "Faktisk")

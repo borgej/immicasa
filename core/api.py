@@ -6,10 +6,13 @@ mode: anything that is not a known read is refused before it reaches the network
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -35,6 +38,17 @@ class ReadOnlyError(ImmichError):
 
 class NoAnswer(ImmichError):
     """The server is not there, or too slow."""
+
+
+def taken(info: dict) -> str:
+    """When the picture was taken according to Immich, as local time with its distance from UTC."""
+    utc = (info.get("exifInfo") or {}).get("dateTimeOriginal") or info["fileCreatedAt"]
+    utc = datetime.fromisoformat(utc).replace(tzinfo=None)
+    local = datetime.fromisoformat(info["localDateTime"]).replace(tzinfo=None)
+    minutes = round((local - utc).total_seconds() / 60)
+    if abs(minutes) > 14 * 60:                  # not a time zone
+        local, minutes = utc, 0
+    return local.replace(tzinfo=timezone(timedelta(minutes=minutes))).isoformat(timespec="milliseconds")
 
 
 def _unreachable(exc: httpx.HTTPError) -> ImmichError:
@@ -265,6 +279,28 @@ class ImmichClient:
                 together.setdefault(spot, []).append(ident)
         for (lat, lon), ids in together.items():
             self.update_assets(ids, latitude=lat, longitude=lon)
+
+    def moments_of(self, ids: list[str]) -> dict[str, str]:
+        """When these were taken, in local time with its distance from UTC."""
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            return dict(zip(ids, pool.map(lambda i: taken(self.asset(i)), ids)))
+
+    def put_moments(self, moments: dict[str, str]) -> None:
+        """Immich keeps them beside the files, which are not changed. It lists the pictures by the new time a little later: that
+        is waited for, but not for long."""
+        together: dict[str, list[str]] = {}
+        for ident, moment in moments.items():
+            together.setdefault(moment, []).append(ident)
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            for _done in pool.map(lambda m: self.update_assets(together[m], dateTimeOriginal=m), together):
+                pass
+        end = time.monotonic() + config.DRAWN_WAIT
+        with contextlib.suppress(ImmichError):  # they are changed, whatever happens now
+            for ident, moment in moments.items():
+                while self.asset(ident)["localDateTime"][:19] != moment[:19] and time.monotonic() < end:
+                    time.sleep(config.DRAWN_ASK)
+                if time.monotonic() >= end:
+                    return
 
     def trash_assets(self, ids: list[str]) -> None:
         self.request("DELETE", "/assets", json={"ids": ids, "force": False})

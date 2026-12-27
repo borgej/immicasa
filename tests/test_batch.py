@@ -598,7 +598,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
     win._context_menu(QPoint())
-    assert len(seen) == 17 and all(seen) and len(set(seen)) == 17, seen
+    assert len(seen) == 18 and all(seen) and len(set(seen)) == 18, seen
     seen.clear()
     win.box.go_to((0, 0))
     win._open_viewer()
@@ -607,7 +607,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     monkeypatch.setattr("ui.viewer.Menu.exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
     from PySide6.QtGui import QContextMenuEvent
     v.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Keyboard, QPoint(), QPoint()))
-    assert len(seen) == 15 and all(seen) and len(set(seen)) == 15, seen
+    assert len(seen) == 16 and all(seen) and len(set(seen)) == 16, seen
 
 
 def test_words_for_one_and_a_long_name(win, monkeypatch):  # noqa: F811

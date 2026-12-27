@@ -77,6 +77,7 @@ class Memory(Fake):
         if path == "/assets" and method in ("PATCH", "PUT"):
             for a in map(self.all.get, body["ids"]):
                 a["star"], a["text"] = body.get("isFavorite", a["star"]), body.get("description", a["text"])
+                a["taken"] = body.get("dateTimeOriginal", a["taken"])[:19]
             return say([])
         if (method, path) == ("DELETE", "/assets"):
             for i in body["ids"]:

@@ -2,27 +2,58 @@
 <h1 align="center">ImmiCasa</h1>
 <p align="center">A Windows photo app in the spirit of Google Picasa, for the pictures on your PC and on your own <a href="https://immich.app">Immich</a> server.</p>
 
+[![Tests](https://github.com/borgej/immicasa/actions/workflows/tests.yml/badge.svg)](https://github.com/borgej/immicasa/actions/workflows/tests.yml)
+[![Security](https://github.com/borgej/immicasa/actions/workflows/security.yml/badge.svg)](https://github.com/borgej/immicasa/actions/workflows/security.yml)
+[![Release](https://github.com/borgej/immicasa/actions/workflows/release.yml/badge.svg)](https://github.com/borgej/immicasa/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/borgej/immicasa?label=latest%20release)](https://github.com/borgej/immicasa/releases/latest)
+
 ![The library, with the list for finding pictures by colour](docs/bibliotek.png)
 
 In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk](docs/bruksanvisning.md)).
 
 ## What it does
 
-- **One wall for everything.** Scroll through all your pictures by month, or jump with the timeline. Switch between *Locally* (this PC) and *Immich* at the top.
-- **Search.** Immich's smart search on the server, and hits while you type on the PC. Filter by folder, album, label, year, type or colour. “On this day” shows the same date every year.
-- **View.** Full screen, film strip, zoom to an area, slide show, video (also from old cameras), GIF and WebP, and a panel with date, place, camera, people and histogram.
-- **Video in another light.** Turn, zoom, and change light, colour and effects while a video plays. The file is not changed.
-- **Find the same picture.** Right-click a picture to see exact copies, other versions of it and those very much like it.
-- **Edit.** Crop, straighten, take away spots and red eyes, write text, draw, give it another shape without cropping, light, colour and 41 effects, with before and after side by side, for one picture or many at once.
-- **Map.** See your pictures where they were taken, on a map from OpenStreetMap, and search for places. Click the map to say where pictures were taken.
-- **Face film.** One person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
-- **Collage.** Put up to a hundred pictures together as a mosaic, grid, pile or contact sheet, and save it or use it as wallpaper.
-- **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
-- **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
-- **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
-- **Export** as JPEG, PNG, WebP or TIFF, in another size, or with a largest file size, with or without the camera data and the place.
-- **Open pictures from Explorer** in a window of their own that starts quickly, also from folders outside the library.
-- **Clean up duplicates**, both those Immich has found and those on the PC, with the best picture suggested.
+**Look**
+
+- One wall with all your pictures by month, and a timeline to travel in. Switch between *Locally* (this PC) and *Immich* at the top.
+- Full screen, film strip, slide show, and zoom to an area, with a small overview of where in the picture you are.
+- Video, also from old cameras, and animated GIF and WebP. Turn, zoom, and change light, colour and effects while a video plays, without changing the file.
+- A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
+- “On this day” shows today's date in every year.
+- Open pictures from Explorer in a window of their own that starts quickly, also from folders outside the library.
+
+**Find**
+
+- Immich's smart search on the server (“children on the beach”), and in the text in the pictures. On the PC, hits while you type.
+- By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
+- The same picture elsewhere: exact copies, other versions of it, and those very much like it.
+- A map from OpenStreetMap with your pictures where they were taken.
+
+**Edit**
+
+- Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping.
+- Light, colour and 41 effects, with before and after side by side, for one picture or many at once. The original is kept.
+- Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save or use as wallpaper.
+- Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
+
+**Organise**
+
+- Stars, albums, captions, and labels in levels (`Holiday/Italy`). Labels from Picasa, Lightroom, digiKam and Windows are read from the files.
+- People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, choose their main picture, and see the pictures where several are together.
+- Correct when and where pictures were taken, one or many at a time, without changing the files.
+- Rename many files and move them to other folders, with undo.
+- Clean up duplicates, both those on the PC and those Immich has found, with the best picture suggested.
+
+**Immich and export**
+
+- Upload by dragging in files or folders. Pictures that are there already are not uploaded again, and labels, captions, places and dates come along.
+- “Is it in Immich?” shows which pictures on the PC are missing on the server, and uploads them if you like.
+- Export as JPEG, PNG, WebP or TIFF, in another size or with a largest file size, with or without the camera data and the place.
+
+**The app itself**
+
+- A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
+- English and Norwegian, and shortcuts for nearly everything.
 
 ## What you can do with a picture
 
@@ -36,7 +67,7 @@ Click *Edit* while you look at a picture. The tools are on three tabs, and you s
 | Light | Effects |
 | :---: | :---: |
 | ![The tools for light and colour](docs/rediger-lys.jpg) | ![The effects](docs/rediger-effekter.jpg) |
-| Highlights, shadows, brightness, contrast, gamma and colour temperature. | 36 effects, shown on your own picture, with a slider for the strength: from sepia, film grain, vignette, Lomo and HDR to pencil, neon, comic, tint, focal colour, and frames such as Polaroid and museum. Some have a colour you choose, or a place you click on. |
+| Highlights, shadows, brightness, contrast, gamma and colour temperature. | 41 effects, shown on your own picture, with a slider for the strength: from sepia, film grain, vignette, Lomo and HDR to pencil, neon, comic, tint, focal colour, and frames such as Polaroid and museum. Some have a colour you choose, or a place you click on. |
 
 Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
 
@@ -62,7 +93,9 @@ Choose several pictures to put them together in a collage:
 
 ## Getting started
 
-You need Windows and Python 3.13. Immich is optional; the app is made for version 4. There is no finished download yet, so run it from the source:
+Download `ImmiCasa.exe` from the [latest release](https://github.com/borgej/immicasa/releases/latest) and start it. It is one file for Windows, and needs neither Python nor installation. It is not code signed, so Windows may warn you the first time: choose **More info** and **Run anyway**. GitHub builds the file from this source, and each release says how to check that. Immich is optional; the app is made for version 4.
+
+To run it from the source instead, you need Python 3.13:
 
 ```powershell
 git clone https://github.com/borgej/immicasa.git
@@ -94,7 +127,33 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Scanning of old paper photos, and animations and videos made of several pictures.
+The order may change, and there are no dates.
+
+**Next**
+
+- **Updates:** see when there is a new version, download it from the app, or let the app update itself.
+- **Animations and videos** made of several pictures: GIF and MP4.
+- **Scanning of old paper photos:** find every picture on the scanner glass, straighten and cut them out, suggest which way is up, refresh faded colours in a copy, and give the whole pile a date and a theme. Negatives and slides are to be looked into.
+- **Text size** that follows the setting in Windows.
+
+**Later**
+
+- **Clearer video:** less noise and higher resolution for poor old videos, as an experiment.
+- **Small tools,** such as sending pictures by e-mail.
+
+**Ideas that are not decided**
+
+- File name, caption or labels below the pictures on the wall.
+- “16 of 19” while you look at a picture.
+- Edits that can be changed later, without a new file.
+
+## Support ImmiCasa
+
+ImmiCasa is free, and made by BJSolutions. If you like it, you can buy me a coffee:
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/beejeey)
+
+Found something wrong, or miss something? [Open an issue](https://github.com/borgej/immicasa/issues).
 
 ## Photographs
 

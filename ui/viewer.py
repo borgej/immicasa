@@ -1794,7 +1794,7 @@ class Viewer(QWidget):
         if self.alone:
             return self.notice.emit(tr("Dette finner du i biblioteket. Åpne ImmiCasa for å lete videre."))
         if self._may_leave():
-            if link[0] != "spot":               # that may be refused, and then this goes on
+            if link[0] not in ("spot", "moment"):               # that may be refused, and then this goes on
                 self.stop()
             self.linked.emit(link)
 
@@ -2960,6 +2960,8 @@ class Viewer(QWidget):
         if self.local:
             add("folder", tr("Flytt til m&appe …"), wish("move"))
             add("letters", tr("Gi &nytt navn …\tF2"), wish("rename"))
+        if not self.alone:
+            add("year", tr("&Endre dato …"), lambda: self._follow(("moment", None, "")))
         add("trash", tr("&Papirkurv\tDelete"), wish("trash"), self.b_trash.isEnabled())
         menu.addSeparator()
         if self.local:

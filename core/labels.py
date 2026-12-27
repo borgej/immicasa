@@ -55,7 +55,8 @@ def _angle(value: float, sides: str) -> str:
     return f"{int(minutes // 60)},{minutes % 60:.6f}{sides[value < 0]}"
 
 
-def sidecar(labels: list[str], caption: str | None = None, spot: tuple[float, float] | None = None) -> bytes:
+def sidecar(labels: list[str], caption: str | None = None, spot: tuple[float, float] | None = None,
+            moment: str | None = None) -> bytes:
     """An XMP file for Immich. Labels from the first field it looks for; it reads / as levels there."""
     tags = "".join(f"<rdf:li>{escape(legal(x))}</rdf:li>" for x in labels)
     inner = f"<digiKam:TagsList><rdf:Seq>{tags}</rdf:Seq></digiKam:TagsList>" if labels else ""
@@ -66,6 +67,8 @@ def sidecar(labels: list[str], caption: str | None = None, spot: tuple[float, fl
     if spot:
         inner += (f"<exif:GPSLatitude>{_angle(spot[0], 'NS')}</exif:GPSLatitude>"
                   f"<exif:GPSLongitude>{_angle(spot[1], 'EW')}</exif:GPSLongitude>")
+    if moment:                                  # without a time zone, as cameras write it
+        inner += f"<exif:DateTimeOriginal>{escape(moment)}</exif:DateTimeOriginal>"
     return ('<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n<x:xmpmeta xmlns:x="adobe:ns:meta/">'
             '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
             'xmlns:digiKam="http://www.digikam.org/ns/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" '

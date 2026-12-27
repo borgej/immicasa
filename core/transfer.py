@@ -134,7 +134,7 @@ class Stoppable:
 
 def send(client, path: Path, album_id: str | None = None, cancel: Event | None = None,
          extra: tuple | None = None, fh: BinaryIO | None = None) -> tuple[str, str]:
-    """Upload one file, which is only read. extra: its labels, caption and place, for a sidecar.
+    """Upload one file, which is only read. extra: its labels, caption, place and time, for a sidecar.
     fh: the file, if it is open already; it is closed here. Returns "new", "known" or "trashed", and the picture's id in Immich."""
     with fh or path.open("rb") as fh:
         sha = hashlib.file_digest(fh, "sha1").hexdigest()

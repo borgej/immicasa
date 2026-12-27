@@ -1,0 +1,147 @@
+name: Release
+
+# Publishes ImmiCasa.exe as a GitHub release.
+#
+# It starts by itself when the version in version.py changes on main. The release and its tag (v1.2.3) are made for that version,
+# with the text in docs/releases/1.2.3.md if there is one. A version that has a tag already is left alone.
+# "Run workflow" under Actions tries again for a version that did not get its release.
+on:
+  push:
+    branches: [main]
+    paths: [version.py]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Decide what to release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      release: ${{ steps.pick.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pick
+        run: |
+          version="$(sed -n 's/^__version__ *= *"\([^"]*\)".*/\1/p' version.py)"
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The version must look like 1.2.3, got '$version'"
+            exit 1
+          fi
+          release=true
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+            echo "::notice::v$version is released already."
+            release=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    uses: ./.github/workflows/tests.yml
+
+  build:
+    name: Build
+    needs: [prepare, test]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      # The stub PyInstaller comes with is also in a lot of malware, so some antivirus programs react to it. One that is
+      # compiled here is our own. If that is not possible, the ready-made one is used.
+      - name: Install PyInstaller with a freshly compiled bootloader
+        shell: pwsh
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          pip install --no-binary pyinstaller pyinstaller
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::warning::Could not compile the bootloader, using the ready-made one"
+            pip install pyinstaller
+          }
+          exit $LASTEXITCODE
+
+      - run: python build_exe.py --no-bump
+
+      # What Defender reacts to is never published. If it cannot run here, the release says so.
+      - name: Scan with Microsoft Defender
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item dist/ImmiCasa.exe out/
+          $mp = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+          $said = "not run (not available on the build machine)"
+          if (Test-Path $mp) {
+            & $mp -SignatureUpdate *> $null
+            & $mp -Scan -ScanType 3 -File (Resolve-Path out/ImmiCasa.exe).Path -DisableRemediation
+            if ($LASTEXITCODE -eq 2) {
+              Write-Host "::error::Microsoft Defender reports a threat. The release is stopped."
+              exit 1
+            }
+            $said = if ($LASTEXITCODE -eq 0) { "no threats found" } else { "not run (the scanner answered $LASTEXITCODE)" }
+          }
+          $said | Set-Content out/defender.txt
+          Get-Content out/defender.txt
+          exit 0
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ImmiCasa
+          path: out/
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # the release and its tag
+      id-token: write          # sign the record of the build
+      attestations: write      # and keep it with the repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ImmiCasa
+          path: out
+      # A signed statement that this file was built here, from this commit:
+      #   gh attestation verify ImmiCasa.exe --repo borgej/immicasa
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/ImmiCasa.exe
+      - name: Publish
+        run: |
+          defender="$(tr -d '\r' < out/defender.txt | head -1)"
+          (cd out && sha256sum ImmiCasa.exe > SHA256SUMS.txt)
+          text="docs/releases/$VERSION.md"
+          {
+            [ -f "$text" ] && cat "$text"
+            echo
+            echo "## Check the download"
+            echo
+            echo "GitHub built the file from the source at \`${GITHUB_SHA:0:7}\` ([log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID))."
+            echo
+            echo "- Built from this source: \`gh attestation verify ImmiCasa.exe --repo $GITHUB_REPOSITORY\`"
+            echo "- Microsoft Defender: $defender"
+            echo "- SHA-256: \`$(cut -d' ' -f1 out/SHA256SUMS.txt)\`"
+          } > notes.md
+          more=""
+          [ -f "$text" ] || more="--generate-notes"
+          gh release create "v$VERSION" out/ImmiCasa.exe out/SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "ImmiCasa $VERSION" --notes-file notes.md $more

@@ -412,8 +412,8 @@ def stylesheet() -> str:
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}
 
     QKeySequenceEdit {{ background: transparent; border: none; }}
-    QLineEdit, QComboBox, QSpinBox {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 2px solid {t['accent']}; padding: 0 9px; min-height: 32px; }}
+    QLineEdit, QComboBox, QSpinBox, QDateTimeEdit {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus {{ border: 2px solid {t['accent']}; padding: 0 9px; min-height: 32px; }}
     QPlainTextEdit {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 4px 6px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; placeholder-text-color: {t['muted']}; }}
     QPlainTextEdit:focus {{ border: 2px solid {t['accent']}; padding: 3px 5px; }}
     QLineEdit {{ placeholder-text-color: {t['muted']}; }}
@@ -444,6 +444,9 @@ def stylesheet() -> str:
     QPushButton[kind="link"] {{ background: transparent; color: {t['link']}; border: 2px solid transparent; border-radius: 4px; padding: 0; margin-left: -2px; min-height: 20px; text-align: left; }}
     QPushButton[kind="link"]:hover {{ text-decoration: underline; }}
     QPushButton[kind="link"]:focus {{ border-color: {t['accent']}; }}
+    QPushButton[kind="coffee"] {{ background: #ffdd00; color: #000000; border: 1px solid #ffdd00; font-weight: 600; }}
+    QPushButton[kind="coffee"]:hover {{ background: #ffe84d; }}
+    QPushButton[kind="coffee"]:focus {{ border: 2px solid {t['text']}; }}
     QPushButton::menu-indicator {{ image: none; width: 0; }}
 
     QTreeWidget, QListWidget {{ border: none; outline: none; }}

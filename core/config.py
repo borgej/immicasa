@@ -58,6 +58,12 @@ REPLACED = {".jpg", ".jpeg", ".jpe", ".png"}    # files on the PC that can be sa
 ORIGINALS = ".immicasa-originals"       # beside the picture, and hidden. The search goes past names that begin with a dot
 DRAWN_WAIT = 12                 # seconds Immich gets to draw a new picture before it is shown without waiting
 HAND_TRIES = 3                  # looks at the old picture in Immich before it goes, until nothing more is said about it
+MADE_BY = "BJSolutions"
+COFFEE = "https://buymeacoffee.com/beejeey"
+SOURCE = "https://github.com/borgej/immicasa"
+ABOUT_ICON = 72
+FIRST_YEAR = 1800               # no picture is older
+DIALOG_TEXT = 360               # how wide the words of a small question may be
 DRAWN_ASK = .5                  # seconds between each time it is asked
 DECODE_MB = 1024                # largest unpacked picture
 

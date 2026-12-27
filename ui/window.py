@@ -7,7 +7,7 @@ import errno
 import os
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from collections.abc import Callable
@@ -46,6 +46,8 @@ from ui.duplicates import DuplicatesPage, small_print
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
+from ui.moment import MomentDialog, shifted
+from ui.about import AboutDialog
 from ui import batch, collage, facefilm, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
@@ -375,6 +377,8 @@ class Window(QMainWindow):
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
         mark(menu.addAction(tr("&Bytt server …"), self.ask_connection), "server")
+        menu.addSeparator()
+        mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
         self.switch = Switch()                  # the name of the app is in the title bar
         self.switch.setFixedWidth(240)
@@ -794,6 +798,93 @@ class Window(QMainWindow):
         if c is self.client:
             self._change(lambda: c.put_places(before), done)
 
+    def show_about(self) -> None:
+        dialog = AboutDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    # ---- when pictures were taken
+    def change_moment(self, items: list[Asset] | None = None) -> None:
+        """Ask when these were taken."""
+        if self._only_looking():
+            return
+        items, c = items or self.tray(), self.client
+        if not items or not c:
+            return
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."))
+        ids, first = [a.id for a in items], min(items, key=lambda a: a.taken).id
+
+        def ask(found: tuple[str, bool]) -> None:
+            if c is not self.client or QApplication.activeModalWidget():
+                return
+            dialog = MomentDialog(self, found[0], len(ids), c.is_local, found[1])
+            yes = dialog.exec() and dialog.changed
+            to, same, own = dialog.moment, dialog.same, dialog.own
+            dialog.deleteLater()
+            if yes and c is self.client:
+                self._set_moment(ids, first, to, same, own)
+        self.tasks.run(lambda: (c.asset(first)["localDateTime"], c.is_local and any(c.moments_given(ids).values())), ask, self._failed)
+
+    def _set_moment(self, ids: list[str], first: str, to, same: bool, own: bool) -> None:
+        c, before = self.client, {}
+
+        def put() -> dict:
+            now = c.moments_of(ids)
+            if first not in now:
+                raise ValueError(tr("Bildet er flyttet eller slettet i mellomtiden. Velg det på nytt og prøv igjen."))
+            new = dict.fromkeys(now) if own else shifted(now, first, to, same)
+            before.update(c.moments_given(list(now)) if c.is_local else now)
+            c.put_moments(new)
+            return c.moments_of(list(now)) if c.is_local else new
+
+        def done(now: dict) -> None:
+            self._moments_changed(c, now)
+            said = tr("Datoen er endret på {pictures}.", pictures=pictures(len(now)))
+            if gone := len(ids) - len(now):
+                said += " " + tr("{pictures} var flyttet eller slettet i mellomtiden.", pictures=pictures(gone))
+            self.toast(said, lambda: self._moments_back(c, before))
+
+        def failed(exc: Exception) -> None:
+            if before:                          # some of them may have got their new date
+                self._moments_changed(c, {})
+                self.toast(tr("Noen av bildene fikk kanskje ikke ny dato: {why}", why=explain(exc)), lambda: self._moments_back(c, before))
+        if not c.is_local:
+            self.toast(tr("Endrer datoen i Immich …"))
+        self._change(put, done, failed)
+
+    def _moments_back(self, c, before: dict) -> None:
+        again = lambda: self._moments_back(c, before)
+
+        def put() -> dict:
+            c.put_moments(before)
+            return c.moments_of(list(before)) if c.is_local else before
+
+        def done(now: dict) -> None:
+            self._moments_changed(c, now)
+            self.toast(tr("Datoen er som før."))
+
+        def failed(exc: Exception) -> None:
+            self._moments_changed(c, {})
+            self.toast(tr("Noen av bildene fikk kanskje ikke tilbake datoen: {why}", why=explain(exc)), again)
+        if c is not self.client:
+            return
+        if self.locked:
+            return self.toast(tr("Skrivebeskyttet: ingenting ble endret."), again)
+        self._change(put, done, failed)
+
+    def _moments_changed(self, c, now: dict[str, str]) -> None:
+        """now: the new times, as far as they are known."""
+        if c is not self.client:
+            return
+        for some in (self.held, self.box.selected):
+            for i in now.keys() & some.keys():
+                some[i] = replace(some[i], taken=now[i][:19])
+        self.box.moved |= now.keys()            # they stay chosen in another month
+        if self.pages.currentWidget() is self.viewer and self.viewer.asset and self._is_open({self.viewer.asset.id}):
+            self.viewer._show()
+        self.reload()
+
     def _open_places(self, ids: list[str]) -> None:
         c, title = self.client, tr("Bilder på kartet")
         if self._mapped[:2] != (c, self._edition):
@@ -829,6 +920,8 @@ class Window(QMainWindow):
         kind, value, title = link
         if kind == "spot":
             return self.place_pictures([self.viewer.asset], value)
+        if kind == "moment":
+            return self.change_moment([self.viewer.asset])
         if kind == "map":
             go_back = self._way_back(self.viewer.asset)
             self.pages.setCurrentIndex(0)
@@ -2571,6 +2664,7 @@ class Window(QMainWindow):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
         menu.addAction(icon("duplicates"), tr("Kop&ier\tCtrl+C"), self.copy).setEnabled(self.local or len(self.tray()) == 1)
+        menu.addAction(icon("year"), tr("End&re dato …"), self.change_moment).setEnabled(bool(self.tray()) and not self.locked)
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
         if whose := self._person_shown():

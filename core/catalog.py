@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS tags (file TEXT, tag TEXT, PRIMARY KEY (file, tag)) W
 CREATE INDEX IF NOT EXISTS by_tag ON tags (tag);
 CREATE TABLE IF NOT EXISTS labels (
   file TEXT, tag TEXT, added INTEGER, PRIMARY KEY (file, tag)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT, at_lat REAL, at_lon REAL);
+CREATE TABLE IF NOT EXISTS marks (file TEXT PRIMARY KEY, star INTEGER DEFAULT 0, note TEXT, at_lat REAL, at_lon REAL, at_time TEXT, was_time TEXT);
 CREATE TABLE IF NOT EXISTS albums (id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE IF NOT EXISTS album_files (album TEXT, file TEXT, PRIMARY KEY (album, file)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS by_file ON album_files (file);
@@ -140,6 +140,11 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE marks ADD COLUMN at_lon REAL")
             if "spot" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:
                 db.execute("ALTER TABLE lost ADD COLUMN spot TEXT")
+            if "at_time" not in [c["name"] for c in db.execute("PRAGMA table_info(marks)")]:   # made before 0.36
+                db.execute("ALTER TABLE marks ADD COLUMN at_time TEXT")
+                db.execute("ALTER TABLE marks ADD COLUMN was_time TEXT")
+            if "moment" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:
+                db.execute("ALTER TABLE lost ADD COLUMN moment TEXT")
             if "face" not in [c["name"] for c in db.execute("PRAGMA table_info(persons)")]:   # made before 0.18
                 db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
             if "cover" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:    # made before 0.27
@@ -321,6 +326,7 @@ class Catalog(Faces):
             db.executemany("DELETE FROM tags WHERE file = ?", [(row["id"],) for row, _ in rows])
             db.executemany("INSERT OR IGNORE INTO tags VALUES (?, ?)", [(row["id"], t) for row, tags in rows for t in tags])
             self._apply_labels(db, [row["id"] for row, _ in rows])
+            self._apply_moments(db, [row["id"] for row, _ in rows])
             self._find_words(db, [row["id"] for row, _ in rows])
         return True
 
@@ -342,6 +348,14 @@ class Catalog(Faces):
         db.executemany("INSERT OR IGNORE INTO tags SELECT file, tag FROM labels WHERE file = ? AND added", one)
 
     @staticmethod
+    def _apply_moments(db, ids: list[str]) -> None:
+        """The time the user has given goes before the one in the file, which has just been read and is remembered."""
+        db.executemany("UPDATE marks SET was_time = taken FROM files WHERE id = file AND at_time IS NOT NULL AND taken != at_time "
+                       "AND file = ?", [(i,) for i in ids])
+        db.executemany("UPDATE files SET taken = at_time, month = substr(at_time, 1, 7) || '-01' FROM marks "
+                       "WHERE file = id AND at_time IS NOT NULL AND id = ?", [(i,) for i in ids])
+
+    @staticmethod
     def _put_aside(db, ids: list[str], just_now: bool = False) -> None:
         """Keep what the user has said about these files for when they turn up again."""
         for i in ids:
@@ -351,11 +365,11 @@ class Catalog(Faces):
             albums = [a[0] for a in db.execute("SELECT album FROM album_files WHERE file = ?", (i,))]
             labels = [tuple(x) for x in db.execute("SELECT tag, added FROM labels WHERE file = ?", (i,))]
             waiting = [w[0] for w in db.execute("SELECT what FROM unwritten WHERE file = ?", (i,))]
-            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces, spot) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            db.execute("INSERT INTO lost (path, name, size, mtime, star, note, albums, just_now, labels, waiting, faces, spot, moment) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
                 rename.plain(r["path"]), rename.plain(r["name"]), r["size"], r["mtime"], r["star"], r["note"], json.dumps(albums), int(just_now),
                 json.dumps(labels), json.dumps(waiting), Faces._faces_aside(db, i),
-                None if r["at_lat"] is None else json.dumps([r["at_lat"], r["at_lon"]])))
+                None if r["at_lat"] is None else json.dumps([r["at_lat"], r["at_lon"]]), r["at_time"]))
             Faces._faces_leave(db, [(i,)])
             db.execute("DELETE FROM unwritten WHERE file = ?", (i,))
             db.execute("DELETE FROM labels WHERE file = ?", (i,))
@@ -403,14 +417,15 @@ class Catalog(Faces):
                         here.remove(new)
                         back[x["path"], *key] = new
                     if x["star"] is not None:
-                        db.execute("INSERT OR IGNORE INTO marks VALUES (?, ?, ?, ?, ?)",
-                                   (new["id"], x["star"], x["note"], *json.loads(x["spot"] or "[null, null]")))
+                        db.execute("INSERT OR IGNORE INTO marks (file, star, note, at_lat, at_lon, at_time) VALUES (?, ?, ?, ?, ?, ?)",
+                                   (new["id"], x["star"], x["note"], *json.loads(x["spot"] or "[null, null]"), x["moment"]))
                     db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)",
                                    [(a, new["id"]) for a in json.loads(x["albums"])])
                     db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
                                    [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
                     self._faces_back(db, new["id"], x["faces"])
                     self._apply_labels(db, [new["id"]])
+                    self._apply_moments(db, [new["id"]])
                     self._find_words(db, [new["id"]])
                     self._to_write(db, [new["id"]], json.loads(x["waiting"] or "[]"))
                     db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
@@ -651,6 +666,29 @@ class Catalog(Faces):
             db.executemany("INSERT OR IGNORE INTO marks (file) VALUES (?)", [(i,) for i in here])
             db.executemany("UPDATE marks SET at_lat = ?, at_lon = ? WHERE file = ?", [(*(places[i] or (None, None)), i) for i in here])
         self._tell_missing(list(places), here, tr("ble ikke endret"))
+
+    def moments_of(self, ids: list[str]) -> dict[str, str]:
+        """When these were taken, in local time."""
+        return {r["id"]: r["taken"] for r in self.db.execute(
+            "SELECT id, taken FROM files WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
+
+    def moments_given(self, ids: list[str]) -> dict[str, str | None]:
+        """What the user has said about it. None: what the file says counts."""
+        return dict.fromkeys(ids) | {r["file"]: r["at_time"] for r in self.db.execute(
+            "SELECT file, at_time FROM marks WHERE at_time IS NOT NULL AND file IN (SELECT value FROM json_each(?))", (json.dumps(ids),))}
+
+    def put_moments(self, moments: dict[str, str | None]) -> None:
+        """Kept here. The files are not changed. None: back to what the file says."""
+        with self.write() as db:
+            here = self._still_here(db, list(moments))
+            db.executemany("INSERT OR IGNORE INTO marks (file) VALUES (?)", [(i,) for i in here])
+            for i in here:
+                r = db.execute("SELECT taken, shot, name, mtime, at_time, was_time FROM files JOIN marks ON file = id WHERE id = ?", (i,)).fetchone()
+                was = r["taken"] if r["at_time"] is None else r["was_time"]     # the name it came from may be another now
+                taken = moments[i] or was or r["shot"] or metadata.from_name(r["name"]) or metadata.from_clock(r["mtime"])
+                db.execute("UPDATE marks SET at_time = ?, was_time = ? WHERE file = ?", (moments[i], was if moments[i] else None, i))
+                db.execute("UPDATE files SET taken = ?, month = ? WHERE id = ?", (taken, taken[:7] + "-01", i))
+        self._tell_missing(list(moments), here, tr("ble ikke endret"))
 
     def look_again(self) -> None:
         """Pictures nobody could draw the last time. Windows may have learned it since."""
@@ -952,12 +990,13 @@ class Catalog(Faces):
                 db.executemany("DELETE FROM labels WHERE file = ? AND tag = ? AND added = ?",
                                [(asset_id, t, on) for t, on in said[1].items()])
 
-    def sidecar(self, asset_id: str) -> tuple[list[str], str | None, tuple[float, float] | None] | None:
-        """All labels, and the caption and the place given here, for a picture on its way to Immich. None if the file says it all."""
-        note, spot = self._row(asset_id)["note"], self.places_of([asset_id])[asset_id]
-        if note is None and spot is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
+    def sidecar(self, asset_id: str) -> tuple[list[str], str | None, tuple[float, float] | None, str | None] | None:
+        """All labels, and the caption, the place and the time given here, for a picture on its way to Immich. None if the file says it all."""
+        r, spot = self._row(asset_id), self.places_of([asset_id])[asset_id]
+        note, moment = r["note"], r["at_time"]
+        if note is None and spot is None and moment is None and not self.db.execute("SELECT 1 FROM labels WHERE file = ?", (asset_id,)).fetchone():
             return None
-        return sorted(self.labels_of([asset_id])), note, spot
+        return sorted(self.labels_of([asset_id])), note, spot, moment
 
     def create_album(self, name: str, ids: list[str]) -> dict:
         album = uuid.uuid4().hex
@@ -1369,7 +1408,9 @@ class Catalog(Faces):
 
     def copy_details(self, source: str, target: str, move=None) -> None:
         with self.write() as db:
-            db.execute("INSERT OR REPLACE INTO marks SELECT ?, star, note, at_lat, at_lon FROM marks WHERE file = ?", (target, source))
+            db.execute("INSERT OR REPLACE INTO marks (file, star, note, at_lat, at_lon, at_time) "
+                       "SELECT ?, star, note, at_lat, at_lon, at_time FROM marks WHERE file = ?", (target, source))
+            self._apply_moments(db, [target])
             db.execute("INSERT OR IGNORE INTO album_files SELECT album, ? FROM album_files WHERE file = ?", (target, source))
             self._faces_back(db, target, self._faces_aside(db, source))     # the search finds the rest
             self._faces_moved(db, target, move or list, over=False)

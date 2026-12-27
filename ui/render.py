@@ -7,7 +7,6 @@ import math
 import tempfile
 import time
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRect, QRectF, QSize, Qt
@@ -15,7 +14,7 @@ from PySide6.QtGui import QImage, QImageReader, QPainter, QTransform
 
 from core.language import tr
 from core import alike, config, exif, tone
-from core.api import ImmichError
+from core.api import ImmichError, taken
 from core.edits import FULL, Edits, original_size
 from core.problems import explain
 from ui.drawing import drawn
@@ -220,17 +219,6 @@ def largest(client, info: dict, edited: bool) -> QImage:
         if (image.width() < image.height()) == (w < h):         # not so for a turned WebP or PNG
             return image
     return decode(client.thumbnail(info["id"], "fullsize", edited=edited))
-
-
-def taken(info: dict) -> str:
-    """When the picture was taken according to Immich, as local time with its distance from UTC."""
-    utc = (info.get("exifInfo") or {}).get("dateTimeOriginal") or info["fileCreatedAt"]
-    utc = datetime.fromisoformat(utc).replace(tzinfo=None)
-    local = datetime.fromisoformat(info["localDateTime"]).replace(tzinfo=None)
-    minutes = round((local - utc).total_seconds() / 60)
-    if abs(minutes) > 14 * 60:                  # not a time zone
-        local, minutes = utc, 0
-    return local.replace(tzinfo=timezone(timedelta(minutes=minutes))).isoformat(timespec="milliseconds")
 
 
 @dataclass(frozen=True)

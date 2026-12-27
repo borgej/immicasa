@@ -170,6 +170,20 @@ where the pictures were taken, or search for the place, and press **Set the plac
 For pictures on the PC the place is kept in ImmiCasa, and the files are not changed. The place comes along when you upload them to
 Immich. For pictures in Immich it is stored on the server. Immich can move a picture, but not take away a place that has been set.
 
+### Changing the date
+
+Click the pencil beside the date in “About the picture”, or right-click one or more chosen pictures and choose **Change the date
+taken …**. Write the date and time and press **Change**. With several pictures you can choose:
+
+- **Move all by the same amount:** the oldest gets the time you write, and the others keep their distance to it. Use it when the clock in the camera was wrong.
+- **Give all the same date and time:** for scanned pictures from the same day.
+
+**Undo** gives the pictures back the date they had. For pictures on the PC the date is kept in ImmiCasa, and the files are not changed.
+The date comes along when you upload them to Immich, and **Use the date in the file** takes your own away. If Immich has the picture
+already, it keeps the date it has there. For pictures in Immich the date is stored on the server, and the lock must be open.
+
+### Where the map comes from
+
 The map comes from OpenStreetMap and is not fetched until you open it. They see which area you look at, which is
 often where the pictures were taken, and what you search for. The pictures themselves and facts about them are never sent. The pieces of map are kept on the PC, so places you have seen before are shown offline too.
 

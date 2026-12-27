@@ -195,6 +195,10 @@ class Facts(QWidget):
                 words.addWidget(PathLink(link[1], self.file_wanted.emit), 0, Qt.AlignmentFlag.AlignLeft)
             line.addLayout(words, 1)
             line.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding))     # else narrow lines are centred
+            if link and link[0] == "day":
+                change = Button("edit", tip=tr("Endre dato og klokkeslett"), slot=lambda: self.linked.emit(("moment", None, "")))
+                change.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+                line.addWidget(change, 0, Qt.AlignmentFlag.AlignTop)
             self._lay.addWidget(row)
 
     def _maps(self, at: tuple[float, float]) -> None:

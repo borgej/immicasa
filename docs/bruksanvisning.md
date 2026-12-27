@@ -168,6 +168,20 @@ bildene er tatt, eller søk etter stedet, og trykk **Sett stedet**. **Angre** gi
 For bilder på PC-en lagres stedet i ImmiCasa, og filene endres ikke. Stedet følger med når du laster dem opp til Immich. For bilder
 i Immich lagres det på serveren. Immich kan flytte et bilde, men ikke fjerne et sted som er satt.
 
+### Endre dato
+
+Klikk blyanten ved datoen i «Om bildet», eller høyreklikk ett eller flere valgte bilder og velg **Endre dato …**. Skriv dato og
+klokkeslett og trykk **Endre**. Med flere bilder kan du velge:
+
+- **Flytt alle like mye:** det eldste får tidspunktet du skriver, og de andre beholder avstanden til det. Bruk det når kameraklokken gikk feil.
+- **Gi alle det samme tidspunktet:** passer for skannede bilder fra samme dag.
+
+**Angre** gir bildene datoen de hadde. For bilder på PC-en lagres datoen i ImmiCasa, og filene endres ikke. Datoen følger med når du
+laster dem opp til Immich, og **Bruk datoen i filen** tar bort din egen. Finnes bildet i Immich fra før, beholder det datoen det har
+der. For bilder i Immich lagres datoen på serveren, og hengelåsen må være åpen.
+
+### Hvor kartet kommer fra
+
 Kartet kommer fra OpenStreetMap og hentes først når du åpner det. De ser hvilket område du ser på, som ofte
 er der bildene er tatt, og hva du søker etter. Bildene selv og opplysninger om dem sendes aldri. Kartbitene lagres på PC-en, så steder du har sett før, vises også uten nett.
 
