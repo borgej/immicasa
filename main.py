@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from core import language, opener, settings
+from core import language, opener, settings, update
 
 language.use(settings.load()["language"])       # first of all: many texts are read when the modules below are loaded
 
@@ -34,13 +34,24 @@ def main() -> int:
     window = Window(QIcon(str(base / "ImmiCasa.ico")))
     app.styleHints().colorSchemeChanged.connect(lambda _s: window.restyle())
     window.show()
+    update.take_part()
     given = [a for a in sys.argv[1:] if os.path.isfile(a)]
     if given:
         window.look_at(given[0])
     else:
         window.start()
         window.tasks.run(opener.keep_up, None, lambda _exc: None, quiet=True)
-    return app.exec()
+        window.tasks.run(update.tidy, None, lambda _exc: None, quiet=True)
+        window.look_for_update()
+    answer = app.exec()
+    if window.updates.ready:
+        try:
+            update.put_in_place(window.updates.ready)
+        except OSError:                         # it is still there, and is tried again the next time
+            pass
+    if window.again:
+        update.start_again()
+    return answer
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from core.config import CELL_DEFAULT, SAVE_TRIES
 DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
             "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_immich": True, "faces_closely": False, "window": "",
-            "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": ""}
+            "shapes": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False}
 
 
 def data_dir() -> Path:

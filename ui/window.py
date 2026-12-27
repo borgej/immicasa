@@ -59,6 +59,7 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
+from ui.updates import READY, UpdateDialog, Updates
 from ui.uploads import Uploads
 from ui.viewer import Viewer, trash_tip
 from version import __version__
@@ -392,7 +393,13 @@ class Window(QMainWindow):
         top.addStretch(1)
         self.b_folders = Button("folder", tr("&Mapper"), tr("Velg hvilke mapper på PC-en som er med"), self.choose_folders, "plain")
         self.b_folders.hide()
-        for w in (self.b_lock, self.b_import, self.b_folders, more):
+        self.b_update = Button("download", tr("Ny &versjon"), slot=self._update, kind="plain")
+        self.b_update.hide()
+        self.updates = Updates(self)
+        self.updates.changed.connect(self._show_update)
+        self.updates.said.connect(self.toast)
+        self.again = self._restart = False      # the app is to start once more when it has closed
+        for w in (self.b_update, self.b_lock, self.b_import, self.b_folders, more):
             top.addWidget(w)
 
         self.tree = Sidebar()
@@ -800,8 +807,29 @@ class Window(QMainWindow):
 
     def show_about(self) -> None:
         dialog = AboutDialog(self)
-        dialog.exec()
+        if dialog.exec() == AboutDialog.LOOK:
+            self.updates.look(asked=True)
         dialog.deleteLater()
+
+    def look_for_update(self) -> None:
+        """When the app starts, unless the user has turned it off."""
+        if self.conf["updates"]:
+            self.updates.look(auto=self.conf["updates_auto"])
+
+    def _show_update(self) -> None:
+        found = self.updates.release
+        self.b_update.setVisible(bool(found))
+        if found:
+            self.b_update.setToolTip(tr("ImmiCasa {version} er hentet. Start på nytt for å bruke den", version=found.version) if self.updates.state == READY else
+                                     tr("ImmiCasa {version} er kommet", version=found.version))
+
+    def _update(self) -> None:
+        dialog = UpdateDialog(self, self.updates)
+        again = dialog.exec()
+        dialog.deleteLater()
+        if again:
+            self._restart = True
+            self.close()                        # this may be refused, or wait until something is saved
 
     # ---- when pictures were taken
     def change_moment(self, items: list[Asset] | None = None) -> None:
@@ -3636,6 +3664,8 @@ class Window(QMainWindow):
 
     def closeEvent(self, e) -> None:
         asked, self._quit_asked = self._quit_asked, False
+        if not asked:                           # or it goes on closing, after something was saved
+            self.again, self._restart = self._restart, False
         e.ignore()
         if self.uploads.left and not asked and not ask(
                 self, tr("Avslutte opplastingen?"), many(
@@ -3659,6 +3689,7 @@ class Window(QMainWindow):
         if not self.alone:                      # that is where the library is
             self.conf["window"] = bytes(place.toBase64()).decode()
         self._when_open.clear()                 # no questions from a window that is gone
+        self.updates.cancel()
         self.hide()                             # nobody has to look at it while the last ones finish
         self._connects += 1                     # and nothing more is opened
         if self.alone:
@@ -3666,6 +3697,7 @@ class Window(QMainWindow):
         self._closing.set()                     # the rest of the words wait for the next time
         film.stop()
         try:
+            self.updates.close(CLOSE_WAIT_MS)
             self.recognition.close()
             self.sizes.set_client(None)
             self.uploads.abandon()

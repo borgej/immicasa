@@ -58,6 +58,10 @@ class SettingsDialog(Dialog):
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
+        self.updates = Check(tr("Se etter n&y versjon når appen starter"), checked=conf["updates"])
+        self.updates_auto = Check(tr("Oppdater uten &å spørre"), checked=conf["updates_auto"])
+        self.updates_auto.setEnabled(conf["updates"])
+        self.updates.toggled.connect(self.updates_auto.setEnabled)
         self.offered = opener.registered()
         self.opener = Check(tr("Tilby ImmiCasa når &jeg åpner bilder i Utforsker"), checked=self.offered)
         self.opener.setEnabled(opener.packed() or self.offered)        # there is no program to offer when it runs from the source
@@ -116,7 +120,7 @@ class SettingsDialog(Dialog):
         columns.setSpacing(40)
         sides = [QVBoxLayout(), QVBoxLayout()]
         for side in sides:
-            side.setSpacing(10)
+            side.setSpacing(8)
             columns.addLayout(side, 1)
         lay.addLayout(columns)
         for column, title, note, rows in (
@@ -128,6 +132,7 @@ class SettingsDialog(Dialog):
                 (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
                 (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                (0, tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
                 (0, tr("Personer"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
                  ((tr("Rekkef&ølge"), self.people_by), ("", self.faces), ("", self.faces_closely), ("", self.faces_immich))),
                 (1, tr("Bildetekst og etiketter på PC-en"), tr("Slår du på dette, finner andre programmer dem også. Selve bildet endres ikke. JPEG og PNG får dem i filen, og "
@@ -159,7 +164,7 @@ class SettingsDialog(Dialog):
             if note:
                 lay_in.addWidget(text)
             lay_in.addLayout(form)
-            lay_in.addSpacing(12)
+            lay_in.addSpacing(4)
         for side in sides:
             side.addStretch()
         lay.addWidget(self.problem)
@@ -207,4 +212,4 @@ class SettingsDialog(Dialog):
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_closely": self.faces_closely.isChecked(), "second_screen": self.second_screen.isChecked(),
-                "gamma": self.gamma.value() / 100}
+                "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

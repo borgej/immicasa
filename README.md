@@ -54,6 +54,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
 - English and Norwegian, and shortcuts for nearly everything.
+- Tells you when there is a new version, and updates itself if you like.
 
 ## What you can do with a picture
 
@@ -89,7 +90,7 @@ Choose several pictures to put them together in a collage:
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
 - Deleted pictures go to the recycle bin, in Windows or in Immich.
 - The API key is kept in Windows Credential Manager, never in a file.
-- The app talks to your Immich server and nothing else, except when you turn on face recognition: then a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The model (InsightFace buffalo_l) is for non-commercial use only. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
+- The app talks to your Immich server. When it starts it also asks GitHub whether there is a newer version. GitHub is only told which version you have, and you can turn it off in the settings. The map fetches its pieces from OpenStreetMap. When you turn on face recognition, a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The model (InsightFace buffalo_l) is for non-commercial use only. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
 ## Getting started
 
@@ -131,7 +132,8 @@ The order may change, and there are no dates.
 
 **Next**
 
-- **Updates:** see when there is a new version, download it from the app, or let the app update itself.
+- **More ways to search in Immich:** people, labels, place, camera, dates, stars and more in one search.
+- **The locked folder in Immich,** opened with your PIN code, and how much storage is used.
 - **Animations and videos** made of several pictures: GIF and MP4.
 - **Scanning of old paper photos:** find every picture on the scanner glass, straighten and cut them out, suggest which way is up, refresh faded colours in a copy, and give the whole pile a date and a theme. Negatives and slides are to be looked into.
 - **Text size** that follows the setting in Windows.

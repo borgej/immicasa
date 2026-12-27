@@ -14,6 +14,8 @@ from version import __version__
 
 
 class AboutDialog(Dialog):
+    LOOK = 2                                    # the answer when the user wants to know whether there is a newer version
+
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle(tr("Om ImmiCasa"))
@@ -25,8 +27,13 @@ class AboutDialog(Dialog):
         version.setProperty("muted", True)
         words = QVBoxLayout()
         words.setSpacing(2)
+        self.b_look = QPushButton(tr("S&e etter ny versjon"))
+        self.b_look.setProperty("kind", "link")
+        self.b_look.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_look.clicked.connect(lambda: self.done(self.LOOK))
         for w in (name, version, made):
             words.addWidget(w)
+        words.addWidget(self.b_look, 0, Qt.AlignmentFlag.AlignLeft)
         top = QHBoxLayout()
         top.setSpacing(16)
         top.addWidget(logo)

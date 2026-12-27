@@ -17,6 +17,7 @@ def test_who_made_it_and_where_the_links_go(win, monkeypatch):  # noqa: F811
         seen.extend(x.text() for x in dialog.findChildren(QLabel))
         dialog.b_coffee.click()
         dialog.b_source.click()
+        return 0
     monkeypatch.setattr(AboutDialog, "exec", look)
     win.show_about()
     assert opened == [config.COFFEE, config.SOURCE]
