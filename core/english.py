@@ -174,6 +174,8 @@ WORDS: dict[str, str] = {
     "Google &Earth": "Google &Earth",
     "Geo&Hack": "Geo&Hack",
     "&Kopier koordinatene": "&Copy the coordinates",
+    "Bruk som &personbilde": "Use as &main picture",
+    "{name} vises nå med dette ansiktet.": "{name} is now shown with this face.",
     "&Fjern fra bildet …": "&Remove from the picture …",
     "Vis i kart": "Show on map",
     "Åpne stedet i et kart i nettleseren": "Open the place on a map in your browser",
@@ -808,6 +810,9 @@ WORDS: dict[str, str] = {
     "Modellen InsightFace buffalo_l fra huggingface.co, som er bare for ikke-kommersiell bruk, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene.": "The model InsightFace buffalo_l from huggingface.co, which is for non-commercial use only, and libraries from pypi.org. You can remove them again in the settings.",
     "Prøver på {n} først": "Tries {n} first",
     "Så ser du om det er nyttig før resten av bildene blir gått gjennom.": "So you can see whether it is useful before the rest of the pictures are looked through.",
+    "Let mer gr&undig i videoer (tar lengre tid)": "Look &more closely in videos (takes longer)",
+    "Ser på et bilde i sekundet i stedet for hvert tredje, og finner flere av dem som bare er med et øyeblikk. Gjelder videoer på PC-en.":
+        "Looks at one picture a second instead of every third, and finds more of those who are only there for a moment. For videos on this PC.",
     "Kjenn igjen dem so&m har navn i Immich": "Kn&ow those who have a name in Immich",
     "&Start": "&Start",
     "&Last ned og start": "&Download and start",

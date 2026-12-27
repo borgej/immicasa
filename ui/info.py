@@ -253,6 +253,8 @@ class _FaceRow(QWidget):
         menu = Menu(self)
         mark(menu.addAction(tr("&Dette er en annen …") if self.name else tr("&Hvem er dette? …"),
                             lambda: self.panel.named.emit(self.face)), "people" if self.name else "add_person")
+        if self.name and self.panel.local:
+            mark(menu.addAction(tr("Bruk som &personbilde"), lambda: self.panel.chosen.emit(self.face)), "photos")
         mark(menu.addAction(tr("&Fjern fra bildet …"), lambda: self.panel.removed.emit(self.face)), "close")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()
@@ -284,6 +286,8 @@ class People(QWidget):
     linked = Signal(tuple)
     named = Signal(dict)                        # the user wants to say who this face is
     removed = Signal(dict)
+    chosen = Signal(dict)                       # the face to show the person with
+    local = False
     hovered = Signal(object)                    # QRectF (fractions of the picture) or None
 
     def __init__(self, thumbs):

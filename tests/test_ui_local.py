@@ -789,10 +789,10 @@ def test_what_is_wanted_again_is_kept(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(tasks.config, "THUMBS_IN_MEMORY", 4)
     thumbs, small = tasks.Thumbnails(tmp_path), QImage(4, 4, QImage.Format.Format_RGB32)
     for key in "abcd":
-        thumbs._store(key, small)
+        thumbs._store(key, small, 0)
     thumbs.want([("b", "asset", "b"), ("a", "asset", "a")])
-    thumbs._store("e", small)
-    thumbs._store("f", small)
+    thumbs._store("e", small, 0)
+    thumbs._store("f", small, 0)
     assert list(thumbs._memory) == ["a", "b", "e", "f"]
     thumbs.stop()
 
@@ -1106,3 +1106,15 @@ def test_where_the_file_is(win, monkeypatch):
     win.until(lambda: shown)
     assert shown == [f'explorer /select,"{link.accessibleName()}"']
     assert broken("C:\\one\\" + "x" * 12, lambda s: len(s) <= 8) == "C:\\one\\\nxxxxxxxx\nxxxx"
+
+
+def test_a_face_that_was_read_before_it_was_changed_is_read_again(app, tmp_path):  # noqa: F811
+    from ui import tasks
+    thumbs, small = tasks.Thumbnails(tmp_path), QImage(4, 4, QImage.Format.Format_RGB32)
+    thumbs.forget_faces()
+    thumbs._store("person-a", small, 0)                         # on its way when they were forgotten
+    assert thumbs.get("person-a") is None and "person-a" in thumbs._extra
+    thumbs._store("b", small, 0)                                # a picture is the same as before
+    thumbs._store("person-a", small, 1)
+    assert thumbs.get("b") is not None and thumbs.get("person-a") is not None
+    thumbs.stop()

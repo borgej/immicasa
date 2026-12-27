@@ -581,6 +581,7 @@ class Window(QMainWindow):
         self.viewer.stored.connect(self._something_else)
         self.viewer.stored.connect(self.write_words)
         self.viewer.people_changed.connect(self._persons_named)
+        self.viewer.cover_changed.connect(self._persons_changed)
         self.viewer.likeness = lambda image, box: self.recognition.hint(self.catalog, image, box)
         self.viewer.carried.connect(self._carry)
         self.viewer.replaced.connect(lambda result: self._replaced(self.client, [result]))
@@ -1034,6 +1035,7 @@ class Window(QMainWindow):
         """More faces have a person, or the persons other names."""
         if self.local:
             self.thumbs.forget_faces()
+            self.viewer.faces.fetch_thumbs()
             self.reload(tree_only=True)
 
     def _persons_named(self) -> None:
@@ -1140,7 +1142,7 @@ class Window(QMainWindow):
 
     def open_settings(self) -> None:
         dialog, before = SettingsDialog(self, self.conf), self.conf["gamma"]
-        before_glass = self.conf["glass"], glass.on()
+        before_glass, closely = (self.conf["glass"], glass.on()), self.conf["faces_closely"]
         dialog.gamma_moved.connect(self._show_gamma)
         if dialog.exec():
             self.conf.update(dialog.values())
@@ -1153,6 +1155,9 @@ class Window(QMainWindow):
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
+            if self.catalog and self.conf["faces_closely"] and not closely:
+                self.catalog.look_again_in_videos()
+                self.recognition.start(self.catalog, self._friends)
             self._use_faces(dialog.faces.isChecked())
         else:
             self._show_gamma(before)

@@ -64,7 +64,7 @@ class Thumbnails(QObject):
     """Memory cache -> disk cache -> server. Only what is on screen is fetched:
     each repaint replaces the queue, so fast scrolling never builds a backlog."""
     ready = Signal(str)
-    _loaded = Signal(str, QImage)
+    _loaded = Signal(str, QImage, int)
 
     def __init__(self, cache_dir: Path, parent=None):
         super().__init__(parent)
@@ -77,6 +77,7 @@ class Thumbnails(QObject):
         self._failed: dict[str, float] = {}                                 # key -> when to try again
         self._cond = threading.Condition()
         self._stop = False
+        self._faces_age = 0                     # goes up each time they are forgotten
         self._loaded.connect(self._store)
         self._threads = [threading.Thread(target=self._work, daemon=True) for _ in range(config.THUMB_WORKERS)]
         for t in self._threads:
@@ -119,6 +120,7 @@ class Thumbnails(QObject):
         for key in [k for k in self._memory if k.startswith("person-")]:
             del self._memory[key]
         with self._cond:
+            self._faces_age += 1
             for key in [k for k in self._failed if k.startswith("person-")]:
                 del self._failed[key]
 
@@ -142,7 +144,7 @@ class Thumbnails(QObject):
                     return
                 key, (kind, ident) = (self._queue or self._extra).popitem(last=False)
                 self._busy.add(key)
-                client = self._client
+                client, age = self._client, self._faces_age
             image, retry = QImage(), float("inf")       # unreadable data stays an empty tile
             try:
                 image = self.fetch(client, key, kind, ident)
@@ -154,7 +156,7 @@ class Thumbnails(QObject):
                     self._failed[key] = retry
             if not image.isNull():
                 try:
-                    self._loaded.emit(key, image)
+                    self._loaded.emit(key, image, age)
                 except RuntimeError:
                     return
 
@@ -188,8 +190,10 @@ class Thumbnails(QObject):
                     image = unpacked(data)
         return image
 
-    @Slot(str, QImage)
-    def _store(self, key: str, image: QImage) -> None:
+    @Slot(str, QImage, int)
+    def _store(self, key: str, image: QImage, age: int) -> None:
+        if age != self._faces_age and key.startswith("person-"):       # read before they were forgotten
+            return self.want([(key, "person", key.removeprefix("person-"))], replace=False)
         self._memory[key] = QPixmap.fromImage(prefs.shown(image))
         while len(self._memory) > config.THUMBS_IN_MEMORY:
             self._memory.popitem(last=False)

@@ -773,6 +773,7 @@ class Viewer(QWidget):
     copied = Signal()                           # a new picture was added to the library
     carried = Signal(str, object)               # name, Tone: to be used on other pictures
     people_changed = Signal()
+    cover_changed = Signal()
 
     def __init__(self, box, thumbs, tasks):
         super().__init__()
@@ -979,6 +980,7 @@ class Viewer(QWidget):
         self.faces.linked.connect(self._follow)
         self.faces.named.connect(self._name_face)
         self.faces.removed.connect(self._remove_face)
+        self.faces.chosen.connect(self._set_cover)
         self.b_label = button("tag", tr("Endre &etiketter"), lambda: self.labels_wanted.emit(self.asset))
         self.b_person = button("add_person", tr("&Legg til person"), self._mark_start)
         for b in (self.b_label, self.b_person):
@@ -1585,6 +1587,7 @@ class Viewer(QWidget):
         self.faces.set_picture(None)
         self.histogram.show_pixels(b"")
         self.faces.show_faces([], False)
+        self.faces.local = self.local
         self.canvas.message = tr("Laster …")
         self._detail_due.stop()
         self._show_before()
@@ -1822,6 +1825,10 @@ class Viewer(QWidget):
                "Bildet blir ikke endret."), tr("Fjern fra bildet")):
             self._change_people(lambda: c.remove_face(face["id"]), tr("Fjernet {name} fra bildet.", name=name))
 
+    def _set_cover(self, face: dict) -> None:
+        c, person = self.client, face["person"]
+        self._change_people(lambda: c.set_cover(person["id"], face["id"]), tr("{name} vises nå med dette ansiktet.", name=person["name"]), self.cover_changed)
+
     def _fetch_faces(self) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
         self.faces.show_faces([], False)        # the old boxes no longer fit
@@ -1843,7 +1850,7 @@ class Viewer(QWidget):
                 self._new_people[key(name)] = ident
         return ident
 
-    def _change_people(self, job, text: str) -> None:
+    def _change_people(self, job, text: str, news=None) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
 
         def work():
@@ -1855,7 +1862,7 @@ class Viewer(QWidget):
                 self.faces.show_faces(faces, self.writable)
             self.notice.emit(text)
             self.stored.emit()
-            self.people_changed.emit()
+            (news or self.people_changed).emit()
         self.tasks.run(work, done, lambda exc: Message.warning(self, tr("Ikke lagret"),
                                                                   tr("Endringen ble ikke lagret: {why}", why=explain(exc))))
 

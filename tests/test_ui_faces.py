@@ -402,3 +402,43 @@ def test_immich_is_asked_for_one_kind():
     c = ImmichClient("http://immich.test", "k", transport=httpx.MockTransport(answer))      # read-only: it is only a question
     assert c.kind_counts(["a"], "video") == {"a": 3}
     assert asked == [{"personIds": ["a"], "type": "VIDEO", "visibility": "timeline"}]
+
+
+def test_a_person_is_shown_with_the_face_that_is_chosen(lib, monkeypatch):
+    from ui import info
+    turn_on(lib)
+    ident = lib.people.people[0]["id"]
+    answer(monkeypatch, window_module, None, "Ane")
+    lib._name_person(ident, "")
+    lib.until(lambda: "Ane" in names(lib))
+    lib.tree.setCurrentItem(lib._item_for(lib.tree.invisibleRootItem(), ("person", ident)))
+    lib.until(lambda: len(lib.box.loaded_assets()) == 4)
+    lib.box.go_to((0, 0))
+    lib._open_viewer()
+    lib.until(lambda: lib.viewer.faces.findChildren(info._FaceRow))
+    row, chosen = lib.viewer.faces.findChildren(info._FaceRow)[0], []
+
+    class Menu(info.Menu):
+        def exec(self, _p):
+            chosen.extend(a for a in self.actions() if "personbilde" in a.text())
+            chosen[0].trigger()
+    monkeypatch.setattr(info, "Menu", Menu)
+    forgotten, real = [], lib.thumbs.forget_faces
+    monkeypatch.setattr(lib.thumbs, "forget_faces", lambda: (forgotten.append(1), real()))
+    row._menu(row)
+    lib.until(lambda: lib.catalog.db.execute("SELECT id FROM faces WHERE person = ? AND cover", (ident,)).fetchone())
+    assert lib.catalog.db.execute("SELECT id FROM faces WHERE cover").fetchone()[0] == row.face["id"]
+    lib.until(lambda: forgotten)
+
+
+def test_a_closer_look_takes_the_videos_again(lib):
+    assert len(faces_module.moments(60_000)) == 20 and len(faces_module.moments(60_000, True)) == 60
+    assert len(faces_module.moments(7_200_000)) == 40 and len(faces_module.moments(7_200_000, True)) == 600
+    turn_on(lib)
+    c = lib.catalog
+    one = c.db.execute("SELECT id FROM files").fetchone()[0]
+    seen, faces = c.face_facts()["seen"], c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
+    with c.write() as db:
+        db.execute("UPDATE files SET image = 0 WHERE id = ?", (one,))
+    c.look_again_in_videos()
+    assert c.face_facts()["seen"] == seen - 1 and c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0] == faces

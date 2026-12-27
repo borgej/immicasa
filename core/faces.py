@@ -19,12 +19,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS persons (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', hidden INTEGER DEFAULT 0, immich TEXT, print BLOB, face BLOB);
 CREATE TABLE IF NOT EXISTS faces (
   id INTEGER PRIMARY KEY, file TEXT, x0 REAL, y0 REAL, x1 REAL, y1 REAL, sure REAL, print BLOB, person TEXT,
-  said INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, sorted INTEGER DEFAULT 0, at INTEGER, home TEXT);
+  said INTEGER DEFAULT 0, gone INTEGER DEFAULT 0, sorted INTEGER DEFAULT 0, at INTEGER, home TEXT, cover INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS faces_of_file ON faces (file);
 CREATE INDEX IF NOT EXISTS faces_of_person ON faces (person);
 CREATE TABLE IF NOT EXISTS moved (file TEXT PRIMARY KEY, how TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS joined (was TEXT PRIMARY KEY, person TEXT) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime REAL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, closely INTEGER DEFAULT 0) WITHOUT ROWID;
 """
 # persons. immich: the same person there; print: the face from there, so that they are known before the first picture is named.
 # face: the picture of them there, for as long as they are in no picture here.
@@ -35,10 +35,11 @@ CREATE TABLE IF NOT EXISTS looked (file TEXT PRIMARY KEY, size INTEGER, mtime RE
 # gone = 2: it was cropped away. home: where it was before the picture was saved over, for when the original is brought back.
 # sorted: it has been compared with the others. Without a person after that, it is a stranger so far.
 # joined: persons who turned out to be another one, by the id they had here or in Immich.
-# looked: the pictures that have been searched for faces, as they were then.
+# cover: the user wants the person shown with this one.
+# looked: the pictures that have been searched for faces, as they were then. closely: at many places in a video. mtime -1: it is to be done again.
 # Faces that must not be lost with the file: the user has said something about them, or about the person
 KEPT = "(said OR gone OR person IN (SELECT id FROM persons WHERE name != '' OR hidden))"
-FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at", "home"
+FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at", "home", "cover"
 SCALE = 10000                                   # places are told as whole numbers of this, the way Immich does with pixels
 
 
@@ -68,7 +69,7 @@ class Faces:
 
     def person_thumbnail(self, person_id: str) -> bytes:
         r = self.db.execute("SELECT file, x0, y0, x1, y1, at FROM faces WHERE person = ? AND NOT gone "
-                            "ORDER BY at IS NOT NULL, (x1 - x0) * (y1 - y0) * COALESCE(sure, .5) DESC, id LIMIT 1", (person_id,)).fetchone()
+                            "ORDER BY NOT cover, at IS NOT NULL, (x1 - x0) * (y1 - y0) * COALESCE(sure, .5) DESC, id LIMIT 1", (person_id,)).fetchone()
         return self._settled(lambda: self._draw(self.path(r["file"]), tuple(r)[1:])) if r else self._face_from_immich(person_id)
 
     def _face_from_immich(self, person_id: str) -> bytes:
@@ -84,6 +85,12 @@ class Faces:
                  "person": {"id": r["person"], "name": r["name"], "isHidden": bool(r["hidden"])} if r["person"] else None} for r in rows]
 
     # ---- what the user says
+    def set_cover(self, person_id: str, face_id: int) -> None:
+        """The person is shown with this face, for as long as it is theirs."""
+        with self.write() as db:
+            db.execute("UPDATE faces SET cover = 0 WHERE person = ?", (person_id,))
+            db.execute("UPDATE faces SET cover = 1, said = 1 WHERE id = ? AND person = ?", (face_id, person_id))
+
     def create_person(self, name: str) -> str:
         ident = uuid.uuid4().hex
         with self.write() as db:
@@ -106,6 +113,8 @@ class Faces:
         with self.write() as db:
             if not db.execute("SELECT 1 FROM persons WHERE id = ?", (other,)).fetchone():
                 return
+            if db.execute("SELECT 1 FROM faces WHERE person = ? AND cover", (other,)).fetchone():
+                db.execute("UPDATE faces SET cover = 0 WHERE person = ?", (person_id,))
             db.execute("UPDATE faces SET person = ? WHERE person = ?", (other, person_id))
             was = db.execute("SELECT * FROM persons WHERE id = ?", (person_id,)).fetchone()
             if was is None:
@@ -155,12 +164,12 @@ class Faces:
 
     def move_face(self, face_id: int, person_id: str) -> None:
         with self.write() as db:
-            db.execute("UPDATE faces SET person = ?, said = 1, gone = 0 WHERE id = ?", (person_id, face_id))
+            db.execute("UPDATE faces SET cover = cover AND person IS ?1, person = ?1, said = 1, gone = 0 WHERE id = ?2", (person_id, face_id))
             self._no_empty(db)
 
     def remove_face(self, face_id: int) -> None:
         with self.write() as db:
-            db.execute("UPDATE faces SET person = NULL, said = 0, gone = 1 WHERE id = ?", (face_id,))
+            db.execute("UPDATE faces SET person = NULL, said = 0, gone = 1, cover = 0 WHERE id = ?", (face_id,))
             self._no_empty(db)
 
     @staticmethod
@@ -180,30 +189,35 @@ class Faces:
     def face_facts(self) -> dict[str, int]:
         """left: pictures to look through; seen: those that have been; faces: found in them; loose: not compared with the others yet."""
         one = lambda q: self.db.execute(q).fetchone()[0]
-        return {"left": one(f"SELECT COUNT(*) {self._TO_LOOK}"), "seen": one("SELECT COUNT(*) FROM looked"),
+        return {"left": one(f"SELECT COUNT(*) {self._TO_LOOK}"), "seen": one("SELECT COUNT(*) FROM looked WHERE mtime >= 0"),
                 "faces": one("SELECT COUNT(*) FROM faces WHERE NOT gone"),
                 "loose": one("SELECT COUNT(*) FROM faces WHERE person IS NULL AND NOT gone AND NOT sorted AND print IS NOT NULL")}
 
-    def set_faces(self, asset_id: str, size: int, mtime: float, found: list[tuple]) -> None:
+    def set_faces(self, asset_id: str, size: int, mtime: float, found: list[tuple], closely: bool = False) -> None:
         """found: (place, how sure, print) of all faces in the picture as it was then. In a video also where in it, in ms."""
         with self.write() as db:
             r = db.execute("SELECT size, mtime FROM files WHERE id = ?", (asset_id,)).fetchone()
             if r is None or tuple(r) != (size, mtime):
                 return                          # another picture by now: it is looked at again
             old = {f["id"]: f for f in db.execute("SELECT * FROM faces WHERE file = ?", (asset_id,))}
+            again = db.execute("SELECT 1 FROM looked WHERE file = ? AND size = ? AND mtime = -1", (asset_id, size)).fetchone()
             for place, sure, print_, *when in found:
                 at = when[0] if when else None
                 near = max(old.values(), key=lambda f: _match(place, print_, f, at), default=None)
                 if near is not None and _match(place, print_, near, at) > 0:
                     del old[near["id"]]
+                    if near["cover"] and at is not None:
+                        continue                # the moment the user chose
                     db.execute("UPDATE faces SET x0 = ?, y0 = ?, x1 = ?, y1 = ?, sure = ?, print = ?, at = ? WHERE id = ?",
                                (*place, sure, print_, at, near["id"]))
                 else:
                     db.execute("INSERT INTO faces (file, x0, y0, x1, y1, sure, print, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                (asset_id, *place, sure, print_, at))
             # Those that are no longer to be seen. What the user has said stays.
-            db.executemany("DELETE FROM faces WHERE id = ?", [(i,) for i, f in old.items() if not f["said"] and not f["gone"]])
-            db.execute("INSERT OR REPLACE INTO looked VALUES (?, ?, ?)", (asset_id, size, mtime))
+            # So do those with a person when a second search of the same video finds nobody at all: then it could not be read.
+            db.executemany("DELETE FROM faces WHERE id = ?", [(i,) for i, f in old.items() if not f["said"] and not f["gone"]
+                                                              and not (again and not found and f["person"])])
+            db.execute("INSERT OR REPLACE INTO looked VALUES (?, ?, ?, ?)", (asset_id, size, mtime, closely))
             if old:
                 self._no_empty(db)
 
@@ -282,6 +296,11 @@ class Faces:
         return {r[0] for r in self.db.execute("SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NOT NULL UNION "
                                              "SELECT was FROM joined WHERE was NOT IN (SELECT immich FROM persons WHERE immich IS NOT NULL AND face IS NULL)")}
 
+    def look_again_in_videos(self) -> None:
+        """More closely this time. The faces stay until then, and what the user has said stays for good."""
+        with self.write() as db:
+            db.execute("UPDATE looked SET mtime = -1 WHERE NOT closely AND file IN (SELECT id FROM files WHERE NOT image)")
+
     def forget_faces(self) -> None:
         """All that was found by itself. What the user has said stays: the names, and who they put them on."""
         with self.write() as db:
@@ -299,10 +318,10 @@ class Faces:
     @staticmethod
     def _faces_back(db, file: str, kept: str) -> None:
         for row in json.loads(kept or "[]"):
-            *rest, print_, person, said, gone, at, home = [*row, None, None][:len(FIELDS)]       # it was shorter before 0.17 and 0.24
+            *rest, print_, person, said, gone, at, home, cover = [*row, None, None, None][:len(FIELDS)]    # it was shorter before 0.17, 0.24 and 0.27
             db.execute(f"INSERT INTO faces (file, {', '.join(FIELDS)}, sorted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, "
-                       "(SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?8), ?8)), ?9, ?10, ?11, ?12, 1)",
-                       (file, *rest, print_ and base64.b64decode(print_), person, said, gone, at, home))
+                       "(SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?8), ?8)), ?9, ?10, ?11, ?12, ?13, 1)",
+                       (file, *rest, print_ and base64.b64decode(print_), person, said, gone, at, home, cover or 0))
 
     @staticmethod
     def _faces_moved(db, file: str, move, over: bool) -> None:

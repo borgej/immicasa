@@ -230,6 +230,7 @@ FACE_GROUP = 3                  # so many alike become a person without a name
 FACE_ROOM = 1.4                 # a face is shown with this much around it
 FACE_OVERLAP = 0.4              # two frames in one picture are the same face when they share this much
 FACE_FILM_GAP_S, FACE_FILM_MOST = 3, 40        # a video is looked at this often, and at most in so many places
+FACE_FILM_CLOSE = 1, 600        # the same when the user wants it done thoroughly
 FACE_FILM_PART = 4              # places at a time, so that small pictures of videos do not have to wait long
 FILM_NEAR_MS = 1000             # a picture further from the place than this belongs to another one
 FILM_JUMP_MS = 2500             # how long to wait for the picture from another place in a video

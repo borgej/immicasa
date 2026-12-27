@@ -139,6 +139,9 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE lost ADD COLUMN spot TEXT")
             if "face" not in [c["name"] for c in db.execute("PRAGMA table_info(persons)")]:   # made before 0.18
                 db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
+            if "cover" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:    # made before 0.27
+                db.execute("ALTER TABLE faces ADD COLUMN cover INTEGER DEFAULT 0")
+                db.execute("ALTER TABLE looked ADD COLUMN closely INTEGER DEFAULT 0")
             if "at" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:       # made before 0.17
                 db.execute("ALTER TABLE faces ADD COLUMN at INTEGER")
             if "home" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:     # made before 0.24

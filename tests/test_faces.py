@@ -310,3 +310,73 @@ def test_a_face_that_was_cropped_away_comes_home_after_the_file_has_been_gone(li
     assert places(lib, i) == {}
     lib.bring_back(i)
     assert places(lib, i) == {"Ane": pytest.approx((.7, .9))}
+
+
+def test_the_user_chooses_what_a_person_is_shown_with(lib, monkeypatch):
+    small = LEFT[:2] + tuple((a + b) / 2 for a, b in zip(LEFT[:2], LEFT[2:]))
+    a, b = look(lib, 0, (LEFT, who(1))), look(lib, 1, (small, who(1)))
+    ane, bo = lib.create_person("Ane"), lib.create_person("Bo")
+    for i in (a, b):
+        lib.move_face(lib.faces(i)[0]["id"], ane)
+    monkeypatch.setattr(lib, "_draw", lambda path, _place: Path(path).name.encode())
+    assert lib.person_thumbnail(ane) == b"0.jpg"                # the largest
+    chosen = lib.faces(b)[0]["id"]
+    lib.set_cover(ane, chosen)
+    assert lib.person_thumbnail(ane) == b"1.jpg"
+    lib.join(ane, bo)                                           # goes with them
+    assert lib.person_thumbnail(bo) == b"1.jpg"
+    lib.remove_face(chosen)                                     # no longer theirs
+    assert lib.person_thumbnail(bo) == b"0.jpg"
+
+
+def in_video(c, i, *found, closely=False):
+    s = os.stat(c.path(i))
+    c.set_faces(i, s.st_size, s.st_mtime, [(place, .9, print_, at) for place, print_, at in found], closely)
+
+
+def test_what_is_known_from_a_video_survives_a_closer_look(lib):
+    i, other = look(lib, 0), look(lib, 1, (LEFT, who(3)))
+    with lib.write() as db:
+        db.execute("UPDATE files SET image = 0 WHERE id = ?", (i,))
+    in_video(lib, i, (LEFT, who(1), 500), (LEFT, who(2), 900))
+    ane, bo = lib.create_person("Ane"), lib.create_person("Bo")
+    a, b = (r[0] for r in lib.db.execute("SELECT id FROM faces WHERE file = ? ORDER BY at", (i,)))
+    lib.set_sorted([a, b], {a: ane, b: bo}, [])                 # found by itself
+    lib.set_cover(ane, a)
+    lib.look_again_in_videos()
+    assert [r[0] for r in lib.without_faces() if r[0] in (i, other)] == [i]
+    wide = (0.0, 0.0, 1.0, 1.0)
+    in_video(lib, i, (wide, who(1, .1), 7000), closely=True)    # the chosen moment stays, though there is a larger one
+    assert lib.db.execute("SELECT at, x0 FROM faces WHERE id = ?", (a,)).fetchone()[:] == (500, LEFT[0])
+    lib.look_again_in_videos()                                  # it has been done closely
+    assert i not in [r[0] for r in lib.without_faces()]
+
+
+def test_a_video_that_cannot_be_read_the_second_time_keeps_its_people(lib):
+    i = look(lib, 0)
+    with lib.write() as db:
+        db.execute("UPDATE files SET image = 0 WHERE id = ?", (i,))
+    in_video(lib, i, (LEFT, who(1), 500))
+    face, ane = lib.db.execute("SELECT id FROM faces WHERE file = ?", (i,)).fetchone()[0], lib.create_person("Ane")
+    lib.set_sorted([face], {face: ane}, [])
+    lib.look_again_in_videos()
+    in_video(lib, i, closely=True)
+    assert lib.person_count(ane) == 1
+
+
+def test_the_chosen_face_comes_back_with_its_file(lib):
+    i = look(lib, 0, (LEFT, who(1)))
+    ane, face = lib.create_person("Ane"), lib.faces(i)[0]["id"]
+    lib.move_face(face, ane)
+    lib.set_cover(ane, face)
+    with lib.write() as db:
+        kept = lib._faces_aside(db, i)
+        db.execute("DELETE FROM faces")
+        lib._faces_back(db, i, kept)
+        assert db.execute("SELECT person, cover FROM faces").fetchone()[:] == (ane, 1)
+        db.execute("DELETE FROM faces")
+        import json
+        lib._faces_back(db, i, json.dumps([r[:11] for r in json.loads(kept)]))      # put aside by 0.26
+        assert db.execute("SELECT person, cover FROM faces").fetchone()[:] == (ane, 0)
+    lib.move_face(lib.faces(i)[0]["id"], lib.create_person("Bo"))
+    assert not lib.db.execute("SELECT 1 FROM faces WHERE cover").fetchone()

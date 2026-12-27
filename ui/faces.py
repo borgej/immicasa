@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_KEPT_SIDE, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (COLOUR_TELL_S, FACE_AHEAD, FACE_AIR, FACE_FILM_CLOSE, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_GROUP, FACE_HINT, FACE_KEPT_SIDE, FACE_SAME, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Engine, Stopped
 from core.faces import likeness
@@ -65,9 +65,10 @@ def pixels(path: str) -> tuple[bytes, int, int] | None:
     return None if image.isNull() else pixels_of(image)
 
 
-def moments(length: int) -> list[int]:
+def moments(length: int, closely: bool = False) -> list[int]:
     """Where to look in a video of this length, in ms."""
-    gap = max(FACE_FILM_GAP_S * 1000, length / FACE_FILM_MOST)
+    every, most = FACE_FILM_CLOSE if closely else (FACE_FILM_GAP_S, FACE_FILM_MOST)
+    gap = max(every * 1000, length / most)
     return [round(gap * (n + .5)) for n in range(int(length / gap))] or [length // 2]
 
 
@@ -275,8 +276,9 @@ class Recognition(QObject):
                     if data is False:
                         passed.add(row[0])
                         continue
+                    closely = self.conf["faces_closely"]
                     try:
-                        faces = (self._in_video(cancel, engine, data) if isinstance(data, str) else
+                        faces = (self._in_video(cancel, engine, data, closely) if isinstance(data, str) else
                                  engine.ask("look", *data, FACE_SURE, FACE_SMALL) if data else [])
                         if cancel.is_set():
                             break
@@ -293,7 +295,10 @@ class Recognition(QObject):
                     except (ValueError, OSError):    # it is not there now, or too much for the memory
                         passed.add(row[0])
                         continue
-                    catalog.set_faces(*row, faces)
+                    if isinstance(data, str) and self.conf["faces_closely"] and not closely:
+                        rows.append(row)        # the user has just asked for more than this
+                        continue
+                    catalog.set_faces(*row, faces, closely and isinstance(data, str))
                     new += 1
                     if time.monotonic() - told > COLOUR_TELL_S:
                         told = time.monotonic()
@@ -311,14 +316,14 @@ class Recognition(QObject):
         return ASKING if trying and facts["left"] > len(passed) else DONE
 
     @staticmethod
-    def _in_video(cancel, engine: Engine, path: str) -> list[tuple]:
+    def _in_video(cancel, engine: Engine, path: str, closely: bool = False) -> list[tuple]:
         """Everyone who is in it, once each, from where they are seen best."""
         places: list[int] = []
         found: list[tuple] = []
         done = 0
 
         def which(length: int) -> list[int]:
-            places[:] = places or moments(length)
+            places[:] = places or moments(length, closely)
             return places[done:done + FACE_FILM_PART]
         clear = lambda f: f[1] * (f[0][2] - f[0][0]) * (f[0][3] - f[0][1])
         while not cancel.is_set() and (not places or done < len(places)):
