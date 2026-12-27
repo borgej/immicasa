@@ -470,7 +470,7 @@ class Catalog(Faces):
                 sql.append("substr(taken, 6, 5) = ?")
                 values.append(value)
             elif name in ("make", "model"):
-                sql.append(f"{name} = ?")
+                sql.append(f"COALESCE({name}, '') = ?")
                 values.append(value)
             elif name == "personIds":           # all of them
                 for who in value:
@@ -599,6 +599,14 @@ class Catalog(Faces):
         """Pictures nobody could draw the last time. Windows may have learned it since."""
         with self.write() as db:
             db.execute("UPDATE files SET colours = NULL WHERE colours = ?", (colours.UNSEEN,))
+
+    def towns(self) -> list[dict]:
+        return []                               # the files only know where on the map it was
+
+    def cameras(self) -> list[dict]:
+        """make, model and how many pictures."""
+        return [dict(r) for r in self.db.execute("SELECT make, COALESCE(model, '') AS model, COUNT(*) AS count FROM files "
+                                                 "WHERE COALESCE(make, '') != '' GROUP BY make, COALESCE(model, '')")]
 
     def count_colours(self, **filters) -> dict[str, int]:
         """How many pictures have each colour."""

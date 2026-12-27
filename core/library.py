@@ -353,14 +353,23 @@ def filter_view(client, title: str, by: str = NEWEST, kind: str = "", **filters)
     """Everything the server finds for e.g. city='Tromsø', newest first unless told otherwise."""
     asked = dict(filters)
     filters |= _order(client, by, kind)
+    if not client.is_local:
+        filters["visibility"] = "timeline"      # as everywhere else: not those that are archived
     assets: list[Asset] = []
     page: int | None = 1
     size = config.FILTER_LIMIT if client.is_local else config.FILTER_PAGE      # sorting once is enough
-    while page and len(assets) < config.FILTER_LIMIT:
-        result = client.search("", False, page, size, **filters)
-        assets += [asset_from_dto(d) for d in result["items"]]
-        page = int(result["nextPage"]) if result.get("nextPage") else None
-    if page:
+    many_at_once = 1                            # a home town may have ten thousand, and most places have a few
+    with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+        while page and len(assets) < config.FILTER_LIMIT:
+            for result in list(pool.map(lambda n: client.search("", False, n, size, **filters), range(page, page + many_at_once))):
+                assets += [asset_from_dto(d) for d in result["items"]]
+                page = int(result["nextPage"]) if result.get("nextPage") else None
+                if not page:                    # what comes after the last page is empty
+                    break
+            many_at_once = config.COLOUR_LOADERS
+        assets = list({a.id: a for a in assets}.values())       # one that arrived meanwhile pushes another over to the next page
+    if page or len(assets) > config.FILTER_LIMIT:
+        del assets[config.FILTER_LIMIT:]
         title += tr(" (de {n} nyeste)" if by == NEWEST else " (de {n} første)", n=config.FILTER_LIMIT)
     if by not in (NEWEST, OLDEST):
         return View(title, [Section(title, len(assets), assets=assets)] if assets else [], filters=asked)
@@ -379,13 +388,15 @@ def one_view(client, title: str, asset_id: str) -> View:
 
 @_by_colour
 def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMIT, by: str = NEWEST, kind: str = "",
-                **filters) -> View:
+                written: bool = False, **filters) -> View:
+    """written: what is written in the pictures, such as on a sign. Only Immich has read them."""
     if client.is_local:                 # every hit, month by month
         return timeline_view(client, tr("Søk: {query}", query=query), by=by, kind=kind, query=query, **filters)
     assets: list[Asset] = []
     page: int | None = 1
     while page and len(assets) < limit:
-        result = client.search(query, smart, page, config.SEARCH_PAGE, **_order(client, NEWEST if smart else by, kind))
+        result = client.search("" if written else query, smart, page, config.SEARCH_PAGE, **({"ocr": query} if written else {}),
+                               **_order(client, NEWEST if smart else by, kind))
         assets += [asset_from_dto(d) for d in result["items"]]
         page = int(result["nextPage"]) if result.get("nextPage") else None
         if smart:                       # ranked by likeness: later pages are mostly noise

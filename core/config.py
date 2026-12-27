@@ -5,7 +5,7 @@ CONNECT_TIMEOUT, READ_TIMEOUT, UPLOAD_TIMEOUT = 8, 30, 300
 MAX_CONNECTIONS = 12
 SEARCH_PAGE, SEARCH_LIMIT = 200, 1000
 TYPING_PAUSE_MS = 180            # so long after the last letter the hits are found, for pictures on the PC
-FILTER_PAGE, FILTER_LIMIT = 1000, 5000      # everything from one place or camera
+FILTER_PAGE, FILTER_LIMIT = 1000, 50_000      # everything from one place or camera
 
 # Thumbnails
 THUMB_WORKERS, THUMBS_IN_MEMORY, THUMB_RETRY_S = 8, 1500, 30

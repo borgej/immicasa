@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -140,6 +141,19 @@ class ImmichClient:
     def asset(self, asset_id: str) -> dict: return self._get(f"/assets/{asset_id}")
     def faces(self, asset_id: str) -> list[dict]: return self._get("/faces", id=asset_id)
     def edits(self, asset_id: str) -> list[dict]: return self._get(f"/assets/{asset_id}/edits")["edits"]
+    def towns(self) -> list[dict]:
+        """country, city and count, for all pictures that have a place."""
+        found = Counter((m.get("country") or "", m["city"]) for m in self.markers() if m.get("city"))
+        return [{"country": country, "city": city, "count": n} for (country, city), n in found.items()]
+
+    def cameras(self) -> list[dict]:
+        """make and model. Immich does not say how many pictures each has."""
+        ask = lambda **about: [x for x in self._get("/search/suggestions", includeNull=True, **about) if x]     # refused without includeNull
+        makes = ask(type="camera-make")
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            models = list(pool.map(lambda make: ask(type="camera-model", make=make), makes))
+        return [{"make": make, "model": model, "count": None} for make, some in zip(makes, models) for model in some or [""]]
+
     def markers(self) -> list[dict]: return self._get("/map/markers")
     def located(self) -> list[tuple[str, float, float, str]]:
         """Id, place and a name for the thumbnail. Immich does not say when they changed, or when they were taken."""

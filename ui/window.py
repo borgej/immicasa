@@ -27,7 +27,7 @@ from core import alike, colours, config, credentials, parts, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
-from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
+from core.api import ImmichClient, ImmichError, ReadOnlyError, is_key, normalize_server
 from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
 from core.people import together, find, in_order
 from core.problems import explain
@@ -66,6 +66,9 @@ NO_HITS = tr("Fant ingen bilder. Prøv andre ord.")
 NONE_TODAY = tr("Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde for å se en annen dag.")
 ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST, "up"), (tr("Filnavn A–Å"), NAME, "letters"),
           (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
+
+
+WRITTEN = 2                                     # the third choice beside the search field, when Immich can
 
 
 class Comparing:
@@ -258,6 +261,8 @@ class Window(QMainWindow):
         self.albums: list[dict] = []
         self._labels: list[str] = []
         self._person_counts: dict[str, int] = {}        # how many pictures and videos there are of each
+        self._cameras_known = False
+        self._sources: tuple = (None, [], [])   # the client, its towns and its cameras
         self._kind_counts: dict[str, dict[str, int]] = {}       # only pictures, or only videos
         self._counts_due = False
         self._recent_labels: list[str] = []
@@ -1583,6 +1588,7 @@ class Window(QMainWindow):
                 return again()
             except Exception as exc:
                 return self._could_not(tr("Kunne ikke åpne bildene: {why}", why=explain(exc)), again)
+        self._cameras_known = False             # there may be a new one
         self.reload()
         if self.local:
             self.find_pictures(everything=True)
@@ -1730,6 +1736,9 @@ class Window(QMainWindow):
         self.client, self._online = client, not client.is_local
         self.map.set_client(client)
         self._all = self._make = None
+        if self.mode.count() > WRITTEN:         # this one may not read what is in the pictures
+            self.mode.setCurrentIndex(min(self.mode.currentIndex(), WRITTEN - 1))
+            self.mode.removeItem(WRITTEN)
         self._back = None
         self._trail.clear()
         self._spec = self._retry = None
@@ -1795,6 +1804,7 @@ class Window(QMainWindow):
                 for view in filter(None, (data[0], data[-1])):
                     self._up_to_date(view, began)
                 self._fill_tree(data)
+                self._fetch_sources()
                 fresh, self._fresh = self._fresh, 0
                 self._refresh_view(data[-1] or data[0], fresh)
 
@@ -1873,7 +1883,7 @@ class Window(QMainWindow):
         named = [p for p in self.viewer.people if p.get("count") != 0]
         self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
         self._faces_changed()
-        add(root, tr("Kart"), ("map",), None, "place", "green")
+        self.tree.map_item = add(root, tr("Kart"), ("map",), None, "place", "green")
         if folders:
             self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         node = add(root, tr("Personer"), ("people",), len(named) or None, "people", "pink")
@@ -1893,7 +1903,7 @@ class Window(QMainWindow):
         if tags:
             node = add(root, tr("Etiketter"), glyph="tag", color="green")
             self.tree.add_tags(node, tags)
-        node = add(root, tr("År"), glyph="year", color="blue")
+        node = self.tree.years_item = add(root, tr("År"), glyph="year", color="blue")
         years: dict[str, list[Section]] = {}
         for s in view.sections:
             years.setdefault(s.bucket[:4], []).append(s)
@@ -1904,11 +1914,82 @@ class Window(QMainWindow):
         if not self.local:                      # deleted files are in the recycle bin in Windows
             add(root, tr("Duplikater"), ("duplicates",), None, "duplicates", "blue")
             add(root, tr("Papirkurv"), ("trash", tr("Papirkurv")), None, "trash", "muted")
+        self._add_sources()
         self.tree.setCurrentItem(self._item_for(root, wanted) if wanted else None)
         if wanted and not current:
             self._spec = tuple(wanted)          # so that the way back finds it again
         self.tree.unfold_only(was_open)         # last: choosing an item opens what it lies in
         self.tree.blockSignals(False)
+
+    def _add_sources(self) -> None:
+        """Places and cameras, in the list of sources, when they are known."""
+        client, towns, cameras = self._sources
+        if client is not self.client:
+            return
+        root, add = self.tree.invisibleRootItem(), self.tree.add
+
+        def lay(title, glyph, color, before, groups) -> None:
+            """groups: (name, how many, filter, [the same for each in it])"""
+            if not groups:
+                return
+            node = add(root, title, glyph=glyph, color=color)
+            most = lambda g: (-(g[1] or 0), g[0].casefold())
+            for name, count, wanted, inner in sorted(groups, key=most):
+                item = add(node, name, ("filter", name, wanted), count)
+                for name, count, wanted, _none in sorted(inner, key=most):
+                    add(item, name, ("filter", name, wanted), count)
+            root.takeChild(root.indexOfChild(node))
+            root.insertChild(root.indexOfChild(before[0]) + before[1], node)
+        countries: dict[str, list] = {}
+        for t in towns:
+            about = {"city": t["city"]} | ({"country": t["country"]} if t["country"] else {})
+            countries.setdefault(t["country"], []).append((t["city"], t["count"], about, ()))
+        lay(tr("Steder"), "globe", "green", (self.tree.map_item, 1),
+            [*((name, sum(g[1] for g in some), {"country": name}, some) for name, some in countries.items() if name), *countries.get("", ())])
+        makes: dict[str, list] = {}
+        for x in cameras:
+            makes.setdefault(x["make"], []).append((x["model"] or tr("Ukjent modell"), x["count"], {"make": x["make"], "model": x["model"]}, ()))
+        lay(tr("Kamera"), "camera", "blue", (self.tree.years_item, 0),
+            [(name, sum(g[1] for g in some) if self.local else None, {"make": name}, some if len(some) > 1 or some[0][2].get("model") else ())
+             for name, some in makes.items()])
+
+    def _fetch_sources(self) -> None:
+        """After the list is there: it does not wait for these."""
+        c, (whose, towns, cameras) = self.client, self._sources
+        known = (cameras or None) if whose is c and not c.is_local and self._cameras_known else None      # one question for each make, so only once
+
+        def work():
+            def asked(question, otherwise):     # one that is refused, such as the map, does not take the others along
+                try:
+                    return question()
+                except ImmichError:
+                    return otherwise
+            before = (towns, cameras) if whose is c else ([], [])
+            return (asked(c.towns, before[0]), asked(c.cameras, before[1]) if known is None else known,
+                    not c.is_local and asked(lambda: bool(c.features().get("ocr")), False))
+
+        def done(found) -> None:
+            if c is not self.client:
+                return
+            *new, written = found
+            self._cameras_known = True
+            if written and self.mode.count() == WRITTEN:
+                self.mode.addItem(tr("Tekst i bildet"))
+                self.mode.set_glyphs("photos", "file", "text")
+            if (whose, towns, cameras) == (c, *new) and self._sources[0] is c:
+                return
+            self._sources = c, *new
+            root, chosen = self.tree.invisibleRootItem(), self.tree.currentItem()
+            spec, was_open = chosen.data(0, ROLE) if chosen else None, self.tree.open_paths()
+            self.tree.blockSignals(True)
+            for n in reversed(range(root.childCount())):
+                if root.child(n).text(0) in (tr("Steder"), tr("Kamera")) and root.child(n).data(0, ROLE) is None:
+                    root.takeChild(n)
+            self._add_sources()
+            self.tree.setCurrentItem(self._item_for(root, spec) if spec else None)
+            self.tree.unfold_only(was_open)
+            self.tree.blockSignals(False)
+        self.tasks.run(work, done, lambda _exc: None, quiet=True)       # without them the list is as before
 
     def _item_for(self, parent: QTreeWidgetItem, spec) -> QTreeWidgetItem | None:
         for i in range(parent.childCount()):
@@ -1949,6 +2030,8 @@ class Window(QMainWindow):
             self._open_all()
         elif kind == "timeline":
             self._fetch_view(lambda: timeline_view(c, spec[1], **spec[2], **self._as_shown), spec[1])
+        elif kind == "filter":
+            self._fetch_view(lambda: filter_view(c, spec[1], **spec[2], **self._as_shown), spec[1])
         elif kind == "album":
             self._fetch_view(lambda: timeline_view(c, spec[1], album_id=spec[2], **self._as_shown), spec[1])
         elif kind == "trash":
@@ -1988,13 +2071,14 @@ class Window(QMainWindow):
         text, c = self.search.text().strip(), self.client
         if not text or not c:
             return
-        if text.casefold() in COLOUR_WORDS:
+        written = not self.local and self.mode.currentIndex() == WRITTEN
+        if text.casefold() in COLOUR_WORDS and not written:
             return self._open_colours()
         if self.local:
             self._look_up()
             return self.box.setFocus()
         words = text.split()
-        named = [w for w in words if colours.word(w)]
+        named = [w for w in words if colours.word(w)] if not written else []       # a sign may say «rød»
         if named:                               # Immich does not know the colours, so these words are for the app
             text = " ".join(w for w in words if w not in named)
             self.colours.choose(next(n for n, bit in colours.BITS.items() if bit == colours.word(named[0])))
@@ -2003,7 +2087,7 @@ class Window(QMainWindow):
             if not text:
                 return self.search.clear()
         smart = self.mode.currentIndex() == 0
-        make = lambda: search_view(c, text, smart, **self._as_shown)
+        make = lambda: search_view(c, text, smart, written=written, **self._as_shown)
         make.words = text
         if getattr(self._make, "words", "") != text:
             self._remember()
