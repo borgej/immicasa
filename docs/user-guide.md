@@ -140,6 +140,15 @@ Immich. For pictures in Immich it is stored on the server. Immich can move a pic
 The map comes from OpenStreetMap and is not fetched until you open it. They see which area you look at, which is
 often where the pictures were taken, and what you search for. The pictures themselves and facts about them are never sent. The pieces of map are kept on the PC, so places you have seen before are shown offline too.
 
+## Face film
+
+A film of one person, where the face stays in the same place while the pictures glide into each other. It works for pictures on this PC and in Immich.
+
+1. Open a person and click the film button beside **Slide show**, or right-click the face on the **People** page and choose **Make a face film**.
+2. Choose how many pictures to use. They are spread over the years, so that times with few pictures are there too. Pictures where the face is too small are left out.
+3. Set the time for each picture, the size of the face and the format. The film plays while you choose.
+4. Click **Save the film**. It becomes an MP4 file without sound. Your pictures are not changed.
+
 ## Collage
 
 Choose two to a hundred pictures and press **Collage** at the bottom, or right-click. The layouts are mosaic, one large picture

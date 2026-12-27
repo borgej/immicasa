@@ -153,6 +153,16 @@ COLLAGE_EDGE, COLLAGE_SHADOW, COLLAGE_NAMES = 0.045, 0.012, 0.032       # the wh
 COLLAGE_SIDE = 4096             # pixels, the longest side of what is saved
 COLLAGE_MOST, COLLAGE_SMALL = 100, 640  # pictures in one, and how large they are in the window
 COLLAGE_BOARD, COLLAGE_WINDOW, COLLAGE_CHOICES, COLLAGE_LEAST = (480, 320), (1280, 800), 284, 160       # and the least height of the choices
+# A face film
+FACEFILM_RATE, FACEFILM_WAIT_S = 30, 20         # pictures a second, and how long Windows may take over one of them
+FACEFILM_FADE = 0.5             # of the time a picture has, for gliding into the next
+FACEFILM_HEIGHT = 0.45          # how far down the middle of the face is
+FACEFILM_SIZE, FACEFILM_SIZE_RANGE = 38, (20, 70)       # of the face, in hundredths of the shorter side
+FACEFILM_EACH, FACEFILM_EACH_RANGE = 10, (3, 40)        # tenths of a second for each picture
+FACEFILM_LEAST = 70             # pixels: a smaller face is only a blur
+FACEFILM_MANY, FACEFILM_MANY_FIRST, FACEFILM_MOST = (25, 50, 100, 200), 1, 400  # pictures to choose between, the first choice, and the most
+FACEFILM_SMALL, FACEFILM_TELL_MS = 900, 250     # the pictures in the window, and how often new ones are let in
+FACEFILM_TEXT, FACEFILM_SHADE = 0.04, 0x50000000        # the height of the date, and what dims the picture behind
 COLLAGE_LONG = 3.0              # the longest shape a picture counts as
 SHEET_MOST = 300_000_000        # pixels: a long panorama on a square sheet would take all the memory
 SHEET_SAME = 0.005              # how near a picture must be to the shape to have it already

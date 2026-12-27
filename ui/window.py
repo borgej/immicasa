@@ -41,7 +41,7 @@ from ui.duplicates import DuplicatesPage
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
-from ui import batch, collage, film, prefs, render, shell
+from ui import batch, collage, facefilm, film, prefs, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -450,6 +450,10 @@ class Window(QMainWindow):
         head.addSpacing(6)
         head.addWidget(self.zoom)
         head.addSpacing(6)
+        self.b_film = Button("movie", tip=tr("Lag en film der ansiktet står stille mens bildene glir over i hverandre"), slot=self._film_this)
+        self.b_film.setAccessibleName(tr("Lag ansiktsfilm"))
+        self.b_film.hide()
+        head.addWidget(self.b_film)
         head.addWidget(self.b_show)
         self.beside = QVBoxLayout()             # the timeline, down to the tray
         self.beside.addWidget(self.timeline)
@@ -513,6 +517,7 @@ class Window(QMainWindow):
         self.people.chosen.connect(self._open_person)
         self.people.naming.connect(self._name_person)
         self.people.hiding.connect(self._hide_persons)
+        self.people.filming.connect(self.make_face_film)
         self.people.joining.connect(self._join_persons)
         self.people.together.connect(self._open_persons)
         self.people.pressed.connect(self._faces_pressed)
@@ -2270,6 +2275,7 @@ class Window(QMainWindow):
         self.b_collage.setEnabled(n > 1)
         self.b_place.setEnabled(n > 0)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
+        self.b_film.setVisible(bool(self._person_shown()))
         self.b_import.setEnabled(writable)
         self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
         if self.b_trash.text():
@@ -2874,6 +2880,37 @@ class Window(QMainWindow):
             return Path(name) if name else None
         save(settings.data_dir() / "bakgrunn.jpg" if wall else
              where(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / (tr("Kollasj") + ".jpg")))
+
+    def _film_this(self) -> None:
+        ident = self._person_shown()
+        if ident:
+            self.make_face_film(ident, next((p["name"] for p in self.viewer.people if p["id"] == ident), ""))
+
+    def _person_shown(self) -> str | None:
+        """Whose pictures these are, whichever way the user came here."""
+        view = self.box.view_data
+        return (view.filters or {}).get("personId") if view else None
+
+    def make_face_film(self, ident: str, name: str) -> None:
+        c = self.client
+        if not c:
+            return
+        dialog = facefilm.FaceFilmDialog(self, c, self.tasks, ident, name)
+        yes, stills, look = dialog.exec(), dialog.stills, dialog.look
+        dialog.deleteLater()
+        if not yes:
+            return
+        start = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation)) / (transfer.safe_name(name or tr("Ansiktsfilm")) + ".mp4")
+        where = QFileDialog.getSaveFileName(self, tr("Lagre filmen"), str(start), "MP4 (*.mp4)")[0]
+        if not where:
+            return
+        path = Path(where)
+
+        def done(result) -> None:
+            if result and result[0]:
+                lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(result[1])) if result[1] else ""
+                self.toast(tr("Lagret «{name}» i {folder}.", name=result[0].name, folder=path.parent) + lacks)
+        self._transfer(tr("Lager filmen …"), lambda progress, cancel: facefilm.made(c, stills, look, path, progress, cancel), done)
 
     def _may_upload(self) -> bool:
         if self._online and not self.conf["read_only"]:

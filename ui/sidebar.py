@@ -307,6 +307,7 @@ class PeoplePage(QWidget):
     counts_wanted = Signal(list)                    # person ids
     sorted_by = Signal(str)                         # "count" or "name"
     naming = Signal(str, str)                       # person id, and the name they have
+    filming = Signal(str, str)                     # a person, and the name
     hiding = Signal(list, bool)                     # person ids
     joining = Signal(list)                          # person ids
     together = Signal(list, list)                   # person ids, names
@@ -618,6 +619,7 @@ class PeoplePage(QWidget):
         menu.deleteLater()
 
     def _own_menu(self, menu: Menu, ident: str, name: str, away: bool) -> None:
+        mark(menu.addAction(tr("Lag &ansiktsfilm …"), lambda: self.filming.emit(ident, name)), "movie")
         self._only_unlocked(menu, [
             mark(menu.addAction(tr("&Endre navn …") if name else tr("&Legg til navn …"), lambda: self.naming.emit(ident, name)), "edit" if name else "add_person"),
             mark(menu.addAction(tr("Ikke &skjul lenger") if away else tr("&Skjul"), lambda: self.hiding.emit([ident], not away)), "people" if away else "hide")])

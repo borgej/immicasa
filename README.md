@@ -15,6 +15,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **Find the same picture.** Right-click a picture to see exact copies, other versions of it and those very much like it.
 - **Edit.** Crop, straighten, take away spots and red eyes, write text, draw, give it another shape without cropping, light, colour and 41 effects, with before and after side by side, for one picture or many at once.
 - **Map.** See your pictures where they were taken, on a map from OpenStreetMap, and search for places. Click the map to say where pictures were taken.
+- **Face film.** One person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 - **Collage.** Put up to a hundred pictures together as a mosaic, grid, pile or contact sheet, and save it or use it as wallpaper.
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
@@ -91,7 +92,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Text on pictures, before and after side by side, duplicates on the PC, collage, a map, face movies, export to more formats, and scanning of old paper photos.
+Duplicates on the PC, export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

@@ -139,6 +139,15 @@ i Immich lagres det på serveren. Immich kan flytte et bilde, men ikke fjerne et
 Kartet kommer fra OpenStreetMap og hentes først når du åpner det. De ser hvilket område du ser på, som ofte
 er der bildene er tatt, og hva du søker etter. Bildene selv og opplysninger om dem sendes aldri. Kartbitene lagres på PC-en, så steder du har sett før, vises også uten nett.
 
+## Ansiktsfilm
+
+En film av én person, der ansiktet står i ro på samme sted mens bildene glir over i hverandre. Den virker både for bilder på PC-en og i Immich.
+
+1. Åpne en person og klikk filmknappen ved siden av **Lysbilder**, eller høyreklikk ansiktet på siden **Personer** og velg **Lag ansiktsfilm**.
+2. Velg hvor mange bilder som skal være med. De fordeles over årene, så perioder med få bilder også kommer med. Bilder der ansiktet er for lite, blir utelatt.
+3. Still inn tiden for hvert bilde, størrelsen på ansiktet og formatet. Filmen spilles av mens du velger.
+4. Klikk **Lagre filmen**. Den blir en MP4-fil uten lyd. Bildene dine blir ikke endret.
+
 ## Kollasj
 
 Velg to til hundre bilder og trykk **Kollasj** nederst, eller høyreklikk. Oppsettene er mosaikk, ett stort bilde med de
