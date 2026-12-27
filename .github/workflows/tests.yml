@@ -25,6 +25,12 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt pytest
+      # The screen is 1024 x 768 to begin with. The window is narrow there, and hides the words on its buttons.
+      - name: Use a screen of an ordinary size
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution
       # Many of the tests wait for windows to be drawn, and the shared machines are slow now and then. Those that fail get one
       # more try, alone. A test that fails twice fails the build.
       - name: Run this part of the tests
