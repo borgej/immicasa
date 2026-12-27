@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import deque
+from contextlib import suppress
+from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
@@ -17,9 +20,12 @@ from core.language import many, tr, number
 from core import config
 from core.api import ReadOnlyError
 from core.library import file_size
-from core.duplicates import CHECK, SERIES, SURE, VIDEO, Copy, Group, from_immich, make_group
+from core.duplicates import CHECK, SERIES, SURE, VIDEO, Copy, Group, make_group
+from core.alike import Stopped
 from core.problems import explain
+from core.twins import InImmich, OnPC
 from ui import glass, prefs, render
+from ui.colour_bar import AtHand
 from ui.dialogs import ask
 from ui.glass import SHADOW, Glass, Over
 from ui.glide import Glide
@@ -35,6 +41,14 @@ def moment(taken: str) -> str:
     if language.english:
         return f"{taken[:10]} {taken[11:19]}"
     return f"{taken[8:10]}.{taken[5:7]}.{taken[:4]} kl. {taken[11:19]}"
+
+
+def small_print(thumbs, library, asset, cancel: Event) -> bytes | None:
+    """What two pictures are compared by. None for one that cannot be drawn or reached now, which is only left out."""
+    try:
+        return None if cancel.is_set() else render.small_print(thumbs.fetch(library, asset.cache_key, "asset", asset.id))
+    except Exception:
+        return None
 
 
 def badge(p: QPainter, at: QPointF, kept: bool) -> None:
@@ -262,7 +276,7 @@ class Wall(QAbstractScrollArea):
         p.setPen(t.muted)
         p.setFont(font(CAPTION))
         p.drawText(line(1), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText(c.name, Qt.TextElideMode.ElideMiddle, box.width()))
+                   p.fontMetrics().elidedText(str(Path(Path(c.folder).name, c.name)), Qt.TextElideMode.ElideMiddle, box.width()))
         p.drawText(line(2), Qt.AlignmentFlag.AlignVCenter, moment(c.asset.taken))
 
     # ---- mouse and keys
@@ -305,7 +319,7 @@ class Wall(QAbstractScrollArea):
             tip = {"compare": tr("Sammenlign i stor visning (mellomrom)"), "all": tr("Behold alle, eller bare de beste (B)")}.get(
                 what if isinstance(what, str) else "")
             if isinstance(what, Copy):
-                tip = tr("{name}\nKlikk for å beholde bare dette. Ctrl+klikk for å beholde flere", name=what.name)
+                tip = tr("{name}\nKlikk for å beholde bare dette. Ctrl+klikk for å beholde flere", name=str(Path(what.folder, what.name)))
             QToolTip.showText(e.globalPosition().toPoint(), tip or "", self.viewport())
             self.viewport().update()
 
@@ -453,7 +467,7 @@ class Compare(QDialog):
             p.setPen(t.muted)
             p.setFont(font(CAPTION))
             p.drawText(words.translated(0, 20), Qt.AlignmentFlag.AlignCenter, p.fontMetrics().elidedText(
-                f"{c.name}, {moment(c.asset.taken)}", Qt.TextElideMode.ElideMiddle, int(r.width())))
+                f"{Path(c.folder, c.name)}, {moment(c.asset.taken)}", Qt.TextElideMode.ElideMiddle, int(r.width())))
         p.drawText(QRectF(0, self.height() - 32, self.width(), 24), Qt.AlignmentFlag.AlignCenter,
                    (tr("Viser {shown} av {total}. ", shown=len(self.copies), total=len(g.copies)) if len(g.copies) > config.DUP_COMPARE else "") +
                    tr("Klikk bildet du vil beholde. B beholder alle, piltastene går videre, og Esc lukker"))
@@ -495,12 +509,15 @@ class DuplicatesPage(QWidget):
     notice = Signal(str)
     trashed = Signal(set)                       # ids of pictures now in the trash
     settled = Signal()                          # everything approved has been carried out
+    searched = Signal(object, int, int)         # whose search, so many looked at, of so many
 
     def __init__(self, thumbs, tasks):
         super().__init__()
         self.setProperty("canvas", True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.tasks, self.client = tasks, None
+        self.tasks, self.client, self.source, self._thumbs = tasks, None, None, thumbs
+        self._cancel = Event()                  # the search on the PC
+        self.searched.connect(self._tell)
         self.groups: list[Group] = []           # what is left to go through
         self._loaded = False
         self._turn = 0
@@ -577,8 +594,20 @@ class DuplicatesPage(QWidget):
         self._outbox.clear()
         self.wall.drawn.clear()
         self._last, self.groups, self._loaded, self.client, self._then = [], [], False, client, None
+        self.give_up()
+        at_hand = AtHand(client) if client and client.is_local else None
+        self.source = client and (OnPC(client, lambda a, cancel: small_print(self._thumbs, at_hand, a, cancel)) if at_hand else InImmich(client))
         self._done = self._total = 0
         self._arrange(top=True)
+
+    def give_up(self) -> None:
+        """Nobody waits for the search any more."""
+        self._cancel.set()
+        self._cancel = Event()
+
+    def _tell(self, cancel: Event, n: int, whole: int) -> None:
+        if cancel is self._cancel and not self.groups:
+            self.wall.show_groups([], tr("Leter etter duplikater … {n} av {whole}", n=number(n), whole=number(whole)))
 
     def open(self) -> None:
         self.wall.setFocus()
@@ -589,8 +618,13 @@ class DuplicatesPage(QWidget):
         if not self.client or self.working:
             return
         self._turn += 1
-        turn, c, self._loaded, self.groups = self._turn, self.client, True, []
-        self._arrange(tr("Henter duplikatene Immich har funnet …"), top=True)
+        self.give_up()
+        turn, source, cancel, self._loaded, self.groups = self._turn, self.source, self._cancel, True, []
+        self._arrange(source.waiting, top=True)
+
+        def tell(n: int, whole: int) -> None:
+            with suppress(RuntimeError):        # the window closed meanwhile
+                self.searched.emit(cancel, n, whole)
         self.b_fetch.setEnabled(False)
 
         def done(groups):
@@ -599,10 +633,10 @@ class DuplicatesPage(QWidget):
                 self._arrange(top=True)
 
         def failed(exc):
-            if turn == self._turn:
+            if turn == self._turn and not isinstance(exc, Stopped):
                 self._loaded = False
                 self._arrange(tr("Kunne ikke hente duplikatene: {why}", why=explain(exc)))
-        self.tasks.run(lambda: from_immich(c.duplicates()), done, failed)
+        self.tasks.run(lambda: source.find(tell, cancel), done, failed)
 
     def _arrange(self, message: str = "", top: bool = False) -> None:
         kind = KINDS[self.kind.currentIndex()][0]
@@ -702,7 +736,7 @@ class DuplicatesPage(QWidget):
         if self._then or not groups or not self._may():
             return
         extra, unsure = sum(len(g.trash) for g in groups), sum(g.kind != SURE and bool(g.trash) for g in groups)
-        text = (many(extra, "1 fil flyttes til papirkurven i Immich.", "{n} filer flyttes til papirkurven i Immich.") + " " +
+        text = (self.source.to_trash(extra) + " " +
                 tr("Bildene som er merket «Behold», blir igjen. Beholdes ett i gruppen, får det med seg album, stjerne og etiketter fra de andre.")
                 if extra else tr("Ingen filer fjernes. Gruppene regnes ikke lenger som duplikater."))
         if unsure:
@@ -744,40 +778,18 @@ class DuplicatesPage(QWidget):
     def _send(self) -> None:
         if self._sending or not self._outbox:
             return self._refresh()
-        batch = [self._outbox.popleft() for _ in range(min(config.DUP_BATCH, len(self._outbox)))]
-        c, turn, self._sending = self.client, self._turn, True
-
-        def work():
-            if not c.features().get("trash"):   # Immich would delete them for good
-                raise ValueError(tr("Papirkurven er slått av i Immich, så filene ville blitt slettet for godt."))
-            # Immich would trash the last copy without a word if the one to keep has been deleted since.
-            live = {g.id: g for g in from_immich(c.duplicates())}
-            same = [g for g in batch if g.id in live and
-                    {x.asset.id for x in g.copies} == {x.asset.id for x in live[g.id].copies}]
-            changed = [make_group(g.id, live[g.id].copies, g.order) for g in batch if g.id in live and g not in same]
-            answer = c.resolve_duplicates([(g.id, sorted(g.keep), [x.asset.id for x in g.trash]) for g in same]) \
-                if same else []
-            return same, changed, {r["id"]: r for r in answer}
+        batch = [self._outbox.popleft() for _ in range(min(self.source.batch, len(self._outbox)))]
+        source, turn, self._sending = self.source, self._turn, True
 
         def done(result):
             self._sending = False
             if turn != self._turn:
                 return self._left_over()
-            same, changed, answers = result
-            cleared = [g for g in same if answers.get(g.id, {}).get("success")]
-            refused = [g for g in same if g not in cleared and answers.get(g.id, {}).get("error") != "not_found"]
+            (cleared, changed, gone), refused = result
             missing = len(batch) - len(cleared) - len(refused) - len(changed)
             self._done += len(batch)
-            self.trashed.emit({x.asset.id for g in cleared for x in g.trash})
-            words = []
-            if refused:
-                words.append(many(len(refused), "Immich tok ikke imot 1 gruppe. Den står fortsatt i listen.",
-                                  "Immich tok ikke imot {n} grupper. De står fortsatt i listen."))
-            if changed:
-                words.append(many(len(changed), "1 gruppe er endret i Immich og må ses på igjen.", "{n} grupper er endret i Immich og må ses på igjen."))
-            if missing:
-                words.append(many(missing, "1 gruppe finnes ikke lenger i Immich, så valget ditt ble ikke brukt der.",
-                                  "{n} grupper finnes ikke lenger i Immich, så valget ditt ble ikke brukt der."))
+            self.trashed.emit(gone)
+            words = source.said(len(refused), len(changed), missing)
             if refused or changed:
                 self._then = None
                 self._put_back(refused + changed)
@@ -796,7 +808,7 @@ class DuplicatesPage(QWidget):
             self.notice.emit(tr("Skrivebeskyttet: resten ble ikke ryddet.") if isinstance(exc, ReadOnlyError) else
                              tr("Ikke ryddet: {why}", why=explain(exc)))
             self._next()
-        self.tasks.run(work, done, failed)
+        self.tasks.run(lambda: source.settle(batch), done, failed)
         self._refresh()
 
     def _left_over(self) -> None:

@@ -24,10 +24,14 @@ class Copy:
     height: int
     size: int                                   # bytes
     details: int = 0                            # how much is known about it: date, place, camera
+    sha: str = ""                               # what is in the file, when it may be the same as another one
+    folder: str = ""                            # on the PC
+    print: bytes = b""                          # what it is compared by there
 
     @property
     def quality(self) -> tuple:
-        return self.width * self.height, self.size, self.details
+        stem = self.name.rsplit(".", 1)[0]      # of two that are the same: the one without «(2)», in the shortest place
+        return self.width * self.height, self.size, self.details, not COPY_NUMBER.search(stem), -len(self.folder), -len(stem)
 
 
 @dataclass(eq=False, slots=True)
@@ -83,6 +87,8 @@ def _one_time(a: Copy, b: Copy) -> bool:
 
 
 def _one_picture(a: Copy, b: Copy, pair: bool) -> bool:
+    if a.sha and a.sha == b.sha:
+        return True
     if not _one_shape(a, b):
         return False
     if _one_name(a, b):                         # 'image.jpg' says nothing when the time differs
@@ -109,6 +115,8 @@ def pictures(copies: list[Copy]) -> list[list[Copy]]:
 
 def judge(copies: list[Copy], found: list[list[Copy]]) -> tuple[str, str]:
     first = copies[0]
+    if first.sha and all(c.sha == first.sha for c in copies):
+        return SURE, tr("Nøyaktig samme fil")
     if not all(c.asset.is_image for c in copies):
         return VIDEO, tr("Bare ett stillbilde sammenlignet")
     if len(found) == len(copies):

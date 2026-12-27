@@ -21,7 +21,7 @@ def _names(folders: list[str]) -> dict[str, str]:
     return {f: name if often[name] == 1 else os.path.join(os.path.basename(os.path.dirname(f)), name) for f, name in short.items()}
 
 
-def _read(row: tuple, cancel: Event) -> tuple[str | None, str, str]:
+def read_sum(row: tuple, cancel: Event) -> tuple[str | None, str, str]:
     """The SHA-1 of the file, its id, and the version that was read, which is empty if it is not the one the library knows."""
     ident, version, path = row[:3]
     with suppress(OSError):                     # gone, in use, or in the cloud only
@@ -37,7 +37,7 @@ def in_immich(catalog, client, wanted: list[str] | str, title: str, tell, cancel
     todo = [r for r in rows if r[4] is None]
     if todo:
         tell(0, len(todo))
-    read = in_steps(todo, lambda r: _read(r, cancel), tell, cancel,
+    read = in_steps(todo, lambda r: read_sum(r, cancel), tell, cancel,
                     lambda some: catalog.set_sums([x for x in some if x[0] and x[2]]))
     if todo:
         catalog.forget_sums()

@@ -2447,3 +2447,17 @@ def test_another_canvas_around_the_picture(win):
     v.edits = v.saved                                                               # as when another picture is shown
     v._refresh()
     assert not v.sheet_box.isVisibleTo(v)
+
+
+def test_the_picture_a_person_in_immich_is_shown_with(win, monkeypatch):
+    import ui.window as W
+    monkeypatch.setattr(W, "FACE_CUT_MS", (0, 50))
+    win.conf["read_only"] = win.client.read_only = False
+    win._open_person("a", "Anne")
+    win.until(lambda: win._person_shown() == "a" and win.box.loaded_assets())
+    win.box.go_to((0, 0))
+    chosen, renewed = next(iter(win.box.selected)), []
+    monkeypatch.setattr(win.thumbs, "renew_face", renewed.append)
+    win.show_person_with()
+    win.until(lambda: len(renewed) == 2)
+    assert win.fake.writes == [("PATCH", "/people/a", {"featureFaceAssetId": chosen})] and renewed == ["a", "a"]

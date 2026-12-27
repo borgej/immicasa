@@ -78,6 +78,7 @@ class Thumbnails(QObject):
         self._cond = threading.Condition()
         self._stop = False
         self._faces_age = 0                     # goes up each time they are forgotten
+        self._old: set[str] = set()             # faces that are shown until the new ones have come
         self._loaded.connect(self._store)
         self._threads = [threading.Thread(target=self._work, daemon=True) for _ in range(config.THUMB_WORKERS)]
         for t in self._threads:
@@ -107,7 +108,7 @@ class Thumbnails(QObject):
             if replace:
                 queue.clear()
             for key, kind, ident in items:
-                if key not in self._memory and key not in self._busy and self._failed.get(key, 0) <= now:
+                if (key not in self._memory or key in self._old) and key not in self._busy and self._failed.get(key, 0) <= now:
                     queue[key] = (kind, ident)
             self._cond.notify_all()
 
@@ -116,13 +117,22 @@ class Thumbnails(QObject):
         self._memory.clear()
 
     def forget_faces(self) -> None:
-        """Someone got another name, or is known from more pictures."""
-        for key in [k for k in self._memory if k.startswith("person-")]:
-            del self._memory[key]
+        """Someone got another name, or is known from more pictures. The old ones are shown until the new ones are here."""
+        self._old |= {k for k in self._memory if k.startswith("person-")}
         with self._cond:
             self._faces_age += 1
             for key in [k for k in self._failed if k.startswith("person-")]:
                 del self._failed[key]
+
+    def renew_face(self, ident: str) -> None:
+        """The person is to be shown with another picture. The old one stays until it is here."""
+        key = "person-" + ident
+        with contextlib.suppress(OSError):
+            (self._dir / key[:2] / key).unlink(missing_ok=True)
+        with self._cond:
+            self._failed.pop(key, None)
+        self._old.add(key)
+        self.want([(key, "person", ident)], replace=False)
 
     def forget_failures(self) -> None:
         with self._cond:
@@ -194,6 +204,7 @@ class Thumbnails(QObject):
     def _store(self, key: str, image: QImage, age: int) -> None:
         if age != self._faces_age and key.startswith("person-"):       # read before they were forgotten
             return self.want([(key, "person", key.removeprefix("person-"))], replace=False)
+        self._old.discard(key)
         self._memory[key] = QPixmap.fromImage(prefs.shown(image))
         while len(self._memory) > config.THUMBS_IN_MEMORY:
             self._memory.popitem(last=False)

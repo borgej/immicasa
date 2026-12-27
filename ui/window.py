@@ -24,7 +24,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, parts, present, settings, transfer
-from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
+from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ImmichError, ReadOnlyError, is_key, normalize_server
@@ -38,7 +38,7 @@ from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
 from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
-from ui.duplicates import DuplicatesPage
+from ui.duplicates import DuplicatesPage, small_print
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
@@ -540,11 +540,13 @@ class Window(QMainWindow):
         self.library = library
         self.middle.addWidget(library)
         self.middle.addWidget(self.people)
-        self.duplicates = DuplicatesPage(self.thumbs, self.tasks)
-        self.duplicates.notice.connect(self.toast)
-        self.duplicates.trashed.connect(self._duplicates_gone)
-        self.duplicates.settled.connect(lambda: self.reload(tree_only=True))
-        self.middle.addWidget(self.duplicates)
+        self.twins = {}                         # local or not: what was approved in one is carried out while the other is shown
+        for local in (False, True):
+            page = self.twins[local] = DuplicatesPage(self.thumbs, self.tasks)
+            page.notice.connect(self.toast)
+            page.trashed.connect(lambda ids, local=local: self._duplicates_gone(ids) if local == self.local else None)
+            page.settled.connect(lambda local=local: self.reload(tree_only=True) if local == self.local else None)
+            self.middle.addWidget(page)
         self.atlas = Atlas(settings.data_dir() / "map", self.conf["map_tiles"], self.conf["map_search"])
         self.map = MapPage(self.thumbs, self.tasks, self.atlas)
         self.map.notice.connect(self.toast)
@@ -851,10 +853,7 @@ class Window(QMainWindow):
 
         def make(cancel: threading.Event) -> View:
             def see(a: Asset) -> bytes | None:
-                try:
-                    return None if cancel.is_set() else render.small_print(thumbs.fetch(at_hand, a.cache_key, "asset", a.id))
-                except Exception:               # one that cannot be drawn or reached now is only left out
-                    return None
+                return small_print(thumbs, at_hand, a, cancel)
 
             def tell(n: int, whole: int) -> None:
                 with contextlib.suppress(RuntimeError):     # the window closed meanwhile
@@ -1184,9 +1183,9 @@ class Window(QMainWindow):
         c = self.client
 
         def again() -> None:
-            self._persons_changed()
-            if not self.local:
-                self.reload(tree_only=True)
+            self.reload(tree_only=True)         # nobody has another face for it
+            if self.local:
+                self.viewer.faces.fetch_thumbs()
 
         def failed(exc) -> None:                # some of them may be done
             self._failed(exc)
@@ -1380,6 +1379,10 @@ class Window(QMainWindow):
     def _remember_source(self, source: str) -> None:
         self.conf["source"] = source
         settings.save(self.conf)
+
+    @property
+    def duplicates(self) -> DuplicatesPage:
+        return self.twins[self.local]
 
     @property
     def local(self) -> bool:
@@ -1788,12 +1791,14 @@ class Window(QMainWindow):
         if self.relay:
             self.relay.close()
         self.relay = VideoRelay(client)
-        self.duplicates.set_client(client)
+        self.twins[False].set_client(client)
 
     def _use(self, client) -> None:
         """Show this library."""
         self.client, self._online = client, not client.is_local
         self.map.set_client(client)
+        if client.is_local and self.duplicates.client is not client:
+            self.duplicates.set_client(client)
         self._all = self._make = None
         if self.mode.count() > WRITTEN:         # this one may not read what is in the pictures
             self.mode.setCurrentIndex(min(self.mode.currentIndex(), WRITTEN - 1))
@@ -1972,8 +1977,8 @@ class Window(QMainWindow):
             y = add(node, year, ("jump", year), sum(m.count for m in months))
             for m in months:
                 add(y, MONTHS[int(m.bucket[5:7]) - 1].capitalize(), ("jump", m.bucket[:7]), m.count)
+        add(root, tr("Duplikater"), ("duplicates",), None, "duplicates", "blue")
         if not self.local:                      # deleted files are in the recycle bin in Windows
-            add(root, tr("Duplikater"), ("duplicates",), None, "duplicates", "blue")
             add(root, tr("Papirkurv"), ("trash", tr("Papirkurv")), None, "trash", "muted")
         self._add_sources()
         self.tree.setCurrentItem(self._item_for(root, wanted) if wanted else None)
@@ -2476,6 +2481,10 @@ class Window(QMainWindow):
         menu.addAction(icon("duplicates"), tr("Kop&ier\tCtrl+C"), self.copy).setEnabled(self.local or len(self.tray()) == 1)
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
+        if whose := self._person_shown():
+            name = next((p["name"] for p in self.viewer.people if p["id"] == whose), "").replace("&", "&&")
+            menu.addAction(icon("people"), tr("&Bruk som hovedbilde for {name}", name=name) if name else tr("&Bruk som hovedbilde for personen"),
+                           self.show_person_with).setEnabled(len(self.box.selected) == 1 and not self.locked)
         if self.local:
             menu.addSeparator()
             menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
@@ -2613,7 +2622,7 @@ class Window(QMainWindow):
 
         def left(ids: list[str]) -> None:
             self.reload(tree_only=True)         # the counts in the list
-            if not restore and not c.is_local:
+            if not restore:
                 self.duplicates.forget(set(ids))
             for i in ids:
                 self.held.pop(i, None)
@@ -3136,6 +3145,21 @@ class Window(QMainWindow):
         save(settings.data_dir() / "bakgrunn.jpg" if wall else
              where(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / (tr("Kollasj") + ".jpg")))
 
+    def show_person_with(self) -> None:
+        """The person whose pictures these are gets the face in the chosen one."""
+        c, whose, chosen = self.client, self._person_shown(), list(self.box.selected)
+        if not whose or len(chosen) != 1:
+            return
+        name = next((p["name"] for p in self.viewer.people if p["id"] == whose), "")
+
+        def done(_) -> None:
+            if c is not self.client:
+                return
+            self.toast(tr("{name} vises nå med dette bildet.", name=name) if name else tr("Personen vises nå med dette bildet."))
+            for wait in (0,) if c.is_local else FACE_CUT_MS:
+                QTimer.singleShot(wait, self, lambda: c is self.client and self.thumbs.renew_face(whose))
+        self._change(lambda: c.show_with(whose, chosen[0]), done, lambda _exc: None)
+
     def _film_this(self) -> None:
         ident = self._person_shown()
         if ident:
@@ -3303,7 +3327,7 @@ class Window(QMainWindow):
             self.tray_bar.raise_()
         self.left.setContentsMargins(0, 0, 0, taken)
         self.beside.setContentsMargins(0, 0, 0, taken)
-        for over in (self.over, self.people.over, self.duplicates.over, self.map.over):
+        for over in (self.over, self.people.over, self.map.over, *(page.over for page in self.twins.values())):
             if over.rest != taken:
                 over.rest = taken
                 over.arrange()
@@ -3412,13 +3436,14 @@ class Window(QMainWindow):
             return
         if self.viewer.busy(self._close_again):
             return self.toast(tr("Lagrer endringene. Appen lukkes når det er gjort."))
+        self.twins[True].give_up()
         if self._comparing is not None:
             self._comparing.set()
         self.finder.stop(wait=2)
         self.counting.stop(wait=2)
         self._faces_soon.stop()
         self.recognition.stop()
-        if self.duplicates.busy(self._close_again):
+        if any([page.busy(self._close_again) for page in self.twins.values()]):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
         place = self.viewer.full.before if self.viewer.full.on else self.saveGeometry()

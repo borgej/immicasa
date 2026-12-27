@@ -55,7 +55,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 
 1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
 2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
-3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Slå på **Let mer grundig i videoer** i innstillingene for å se på et bilde i sekundet. Det tar lengre tid, men finner flere av dem som bare er med et øyeblikk. Vil du ha et annet bilde av en person, åpner du et bilde der ansiktet er bra, klikker de tre prikkene ved navnet og velger **Bruk som personbilde**.
+3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Slå på **Let mer grundig i videoer** i innstillingene for å se på et bilde i sekundet. Det tar lengre tid, men finner flere av dem som bare er med et øyeblikk. Vil du ha et annet bilde av en person, klikker du personen, høyreklikker et bilde der ansiktet er bra og velger **Bruk som hovedbilde for** personen. Det virker også i Immich.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
 - Er to ansikter samme person, velger du begge og trykker **Slå sammen …**, eller gir dem samme navn.
@@ -75,21 +75,25 @@ lastet opp, finnes fra før eller feilet. Klikk et bilde for å åpne det. Filen
 
 ## Rydde duplikater
 
-**Duplikater** i sidelisten viser gruppene Immich har funnet. Det beste bildet er valgt på forhånd: flest piksler, deretter størst fil.
+**Duplikater** i sidelisten finnes både for Immich og for lokale filer. For Immich vises gruppene Immich selv har funnet. For lokale filer
+leter ImmiCasa etter nøyaktig samme fil, og etter samme bilde i en annen størrelse eller kvalitet. Første søk tar en stund, de neste går fort.
 
-- **Enter** rydder gruppene du ser på skjermen, og viser de neste. **Angre** (Ctrl+Z) virker i seks sekunder, og ingenting sendes til Immich før det.
+Det beste bildet er valgt på forhånd: flest piksler, deretter størst fil. Er filene helt like, beholdes den uten «(2)» i navnet.
+
+- **Enter** rydder gruppene du ser på skjermen, og viser de neste. **Angre** (Ctrl+Z) virker i seks sekunder, og ingenting flyttes før det.
 - **Klikk** et bilde for å beholde det i stedet. Ctrl+klikk beholder flere, og B beholder alle.
 - **Mellomrom** viser bildene store, side om side.
 - **Rydd alle** tar alt i listen på én gang, etter en bekreftelse.
 
 Listen kan deles opp:
 
-- **Sikre:** samme navn, tidspunkt og utsnitt.
+- **Sikre:** nøyaktig samme fil, eller samme navn, tidspunkt og utsnitt.
 - **Se over:** navnet eller tidspunktet er forskjellig, eller gruppen har flere ulike bilder. Det beste av hvert bilde beholdes.
 - **Trolig ulike:** for eksempel bilder tatt rett etter hverandre. Her foreslås ingenting fjernet.
-- **Video:** Immich har bare sammenlignet ett stillbilde.
+- **Video:** bare ett stillbilde er sammenlignet, med mindre filene er helt like.
 
-Filene som ikke beholdes, flyttes til papirkurven i Immich. Når ett bilde beholdes, får det med seg album, stjerne og etiketter fra de andre. Beholdes flere, flyttes ikke dette.
+Filene som ikke beholdes, flyttes til papirkurven i Immich, eller i Windows for lokale filer. En lokal fil flyttes bare når den som skal
+beholdes, fortsatt ligger der uendret. Grupper der du beholder flere, dukker ikke opp igjen. Når ett bilde beholdes, får det med seg album, stjerne og etiketter fra de andre. Beholdes flere, flyttes ikke dette.
 
 ## Hvor filen ligger
 

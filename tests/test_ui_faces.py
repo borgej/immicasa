@@ -17,6 +17,7 @@ from core.engine import Stopped
 from test_faces import who
 from test_ui import app, wait  # noqa: F401 (a fixture)
 from test_ui_local import picture, win  # noqa: F401 (a fixture)
+from ui import sidebar
 from ui.faces import ASKING, DONE, OFF, PAUSED
 
 RED, BLUE = "#cc2020", "#2020cc"
@@ -420,7 +421,7 @@ def test_a_person_is_shown_with_the_face_that_is_chosen(lib, monkeypatch):
 
     class Menu(info.Menu):
         def exec(self, _p):
-            chosen.extend(a for a in self.actions() if "personbilde" in a.text())
+            chosen.extend(a for a in self.actions() if "hovedbilde" in a.text())
             chosen[0].trigger()
     monkeypatch.setattr(info, "Menu", Menu)
     forgotten, real = [], lib.thumbs.forget_faces
@@ -442,3 +443,49 @@ def test_a_closer_look_takes_the_videos_again(lib):
         db.execute("UPDATE files SET image = 0 WHERE id = ?", (one,))
     c.look_again_in_videos()
     assert c.face_facts()["seen"] == seen - 1 and c.db.execute("SELECT COUNT(*) FROM faces").fetchone()[0] == faces
+
+
+def test_the_others_keep_their_faces_when_somebody_is_hidden(lib):
+    turn_on(lib)
+    lib._show_people()
+    page = lib.people
+    keys = [page.list.item(i).data(sidebar.SPEC) for i in range(page.list.count())]
+    lib.until(lambda: all(lib.thumbs.get(k) for k, _i in keys))
+    (gone, ident), (stays, _i) = keys
+    asked, real = [], lib.thumbs.want
+    lib.thumbs.want = lambda items, replace=True: (asked.extend(k for k, *_ in items if k not in lib.thumbs._memory or k in lib.thumbs._old), real(items, replace))
+    before = lib.thumbs.get(stays)
+    lib._hide_persons([ident], True)
+    lib.until(lambda: page.list.count() == 1)
+    wait(300)
+    assert lib.thumbs.get(stays) is before and not [k for k in asked if k.startswith("person-")]
+    lib._persons_changed()                      # and when they are to be drawn again, the old one stays until then
+    assert lib.thumbs.get(stays) is before
+    lib.until(lambda: lib.thumbs.get(stays) is not before)
+
+
+def test_a_picture_of_a_person_becomes_the_one_they_are_shown_with(lib, monkeypatch):
+    from PySide6.QtCore import QPoint
+    turn_on(lib)
+    ident = lib.people.people[0]["id"]
+    answer(monkeypatch, window_module, None, "Ane & Co")
+    lib._name_person(ident, "")
+    lib.until(lambda: "Ane & Co" in names(lib))
+    lib.tree.setCurrentItem(lib._item_for(lib.tree.invisibleRootItem(), ("person", ident)))
+    lib.until(lambda: len(lib.box.loaded_assets()) == 4)
+    seen = []
+    monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(a for a in self.actions() if "hovedbilde" in a.text()) or [a.trigger() for a in seen])
+    lib.box.go_to((0, 2))
+    chosen = next(iter(lib.box.selected))
+    lib.thumbs.want([("person-" + ident, "person", ident)], replace=False)
+    lib.until(lambda: lib.thumbs.get("person-" + ident))
+    before = lib.thumbs.get("person-" + ident)
+    lib._context_menu(QPoint())
+    assert [a.text() for a in seen] == ["&Bruk som hovedbilde for Ane && Co"]
+    lib.until(lambda: [r[0] for r in lib.catalog.db.execute("SELECT file FROM faces WHERE cover")] == [chosen])
+    lib.until(lambda: lib.thumbs.get("person-" + ident) is not before)
+    lib.tree.setCurrentItem(lib.tree.topLevelItem(0))
+    lib.until(lambda: len(lib.box.loaded_assets()) == 11)
+    seen.clear()
+    lib._context_menu(QPoint())
+    assert not seen                             # these are not the pictures of one person

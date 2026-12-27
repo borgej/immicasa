@@ -55,7 +55,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 
 1. Click **People** in the side list and then **Turn on …**. About 220 MB is downloaded the first time: the model InsightFace buffalo_l from huggingface.co, which is for **non-commercial use only**, and two libraries from pypi.org.
 2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
-3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each. Turn on **Look more closely in videos** in the settings to look at one picture a second. It takes longer, but finds more of those who are only there for a moment. If you want another picture of a person, open one where the face is good, click the three dots beside the name and choose **Use as main picture**.
+3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each. Turn on **Look more closely in videos** in the settings to look at one picture a second. It takes longer, but finds more of those who are only there for a moment. If you want another picture of a person, click the person, right-click a picture where the face is good and choose **Use as main picture for** the person. It works in Immich too.
 
 - Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
 - If two faces are the same person, choose both and press **Join them …**, or give them the same name.
@@ -75,21 +75,26 @@ uploaded, was already there or failed. Click a picture to open it. The files on 
 
 ## Cleaning up duplicates
 
-**Duplicates** in the side list shows the groups Immich has found. The best picture is chosen for you: most pixels, then the largest file.
+**Duplicates** is in the side list both for Immich and for local files. For Immich it shows the groups Immich itself has found. For local
+files, ImmiCasa looks for exactly the same file, and for the same picture in another size or quality. The first search takes a while, the
+next ones are quick.
 
-- **Enter** cleans up the groups on the screen and shows the next ones. **Undo** (Ctrl+Z) works for six seconds, and nothing is sent to Immich before that.
+The best picture is chosen for you: most pixels, then the largest file. If the files are identical, the one without “(2)” in its name is kept.
+
+- **Enter** cleans up the groups on the screen and shows the next ones. **Undo** (Ctrl+Z) works for six seconds, and nothing is moved before that.
 - **Click** a picture to keep that one instead. Ctrl+click keeps more, and B keeps all.
 - **Space** shows the pictures large, side by side.
 - **Clean up all** takes everything in the list at once, after asking you.
 
 The list can be divided:
 
-- **Certain:** same name, time and framing.
+- **Certain:** exactly the same file, or the same name, time and framing.
 - **Check:** the name or the time differs, or the group has several different pictures. The best of each picture is kept.
 - **Probably different:** such as pictures taken right after each other. Nothing is suggested for removal here.
-- **Video:** Immich has only compared one still picture.
+- **Video:** only one still picture has been compared, unless the files are identical.
 
-The files that are not kept are moved to the trash in Immich. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
+The files that are not kept are moved to the trash in Immich, or to the recycle bin in Windows for local files. A local file is only moved
+while the one to keep is still there, unchanged. Groups where you keep several do not come back. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
 
 ## Where the file is
 

@@ -254,7 +254,7 @@ class _FaceRow(QWidget):
         mark(menu.addAction(tr("&Dette er en annen …") if self.name else tr("&Hvem er dette? …"),
                             lambda: self.panel.named.emit(self.face)), "people" if self.name else "add_person")
         if self.name and self.panel.local:
-            mark(menu.addAction(tr("Bruk som &personbilde"), lambda: self.panel.chosen.emit(self.face)), "photos")
+            mark(menu.addAction(tr("&Bruk som hovedbilde"), lambda: self.panel.chosen.emit(self.face)), "photos")
         mark(menu.addAction(tr("&Fjern fra bildet …"), lambda: self.panel.removed.emit(self.face)), "close")
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()

@@ -91,6 +91,14 @@ class Faces:
             db.execute("UPDATE faces SET cover = 0 WHERE person = ?", (person_id,))
             db.execute("UPDATE faces SET cover = 1, said = 1 WHERE id = ? AND person = ?", (face_id, person_id))
 
+    def show_with(self, person_id: str, asset_id: str) -> None:
+        """The person is shown with the face in this picture."""
+        face = self.db.execute("SELECT id FROM faces WHERE person = ? AND file = ? AND NOT gone ORDER BY sure DESC, id LIMIT 1",
+                               (person_id, asset_id)).fetchone()
+        if face is None:
+            raise ValueError(tr("Personen er ikke lenger med på dette bildet."))
+        self.set_cover(person_id, face[0])
+
     def create_person(self, name: str) -> str:
         ident = uuid.uuid4().hex
         with self.write() as db:

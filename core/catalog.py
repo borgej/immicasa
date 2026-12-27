@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS moving (
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS apart (a TEXT, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sums (file TEXT PRIMARY KEY, version TEXT, sum TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
 """
@@ -568,6 +569,39 @@ class Catalog(Faces):
         rows = self.db.execute(f"SELECT id, size, mtime, path, folder, sums.version, sum FROM files LEFT JOIN sums ON file = id "
                                f"WHERE {where} ORDER BY taken DESC, id", values)
         return [(r["id"], v := _version(r), r["path"], r["folder"], r["sum"] if r["version"] == v else None) for r in rows]
+
+    def same_size(self) -> list[str]:
+        """Those that may be the same file as another one."""
+        return [r[0] for r in self.db.execute("SELECT id FROM files WHERE whole AND size IN "
+                                              "(SELECT size FROM files WHERE whole GROUP BY size HAVING COUNT(*) > 1)")]
+
+    def copies(self, ids: list[str]) -> list[dict]:
+        """The pictures, and what tells which of several copies is the best."""
+        rows = self.db.execute("SELECT * FROM files LEFT JOIN marks ON file = id WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),))
+        return [self._dto(r) | {"size": r["size"], "folder": r["folder"], "known": sum(
+            bool(r[k]) for k in ("make", "model", "aperture", "iso", "lat", "caption", "note", "star"))} for r in rows]
+
+    def told_apart(self) -> set[tuple[str, str]]:
+        """Pairs the user has kept both of, so they are no longer duplicates. The smallest id first."""
+        return {(r[0], r[1]) for r in self.db.execute("SELECT a, b FROM apart")}
+
+    def tell_apart(self, pairs: list[tuple[str, str]]) -> None:
+        with self.write() as db:
+            db.execute("DELETE FROM apart WHERE a NOT IN (SELECT id FROM files) OR b NOT IN (SELECT id FROM files)")
+            db.executemany("INSERT OR IGNORE INTO apart VALUES (?, ?)", pairs)
+
+    def hand_over(self, to: str, ids: list[str]) -> None:
+        """The one that is kept gets the albums, the star and the labels of the others."""
+        with self.write() as db:
+            marks = ", ".join("?" * len(ids))
+            db.execute(f"INSERT OR IGNORE INTO album_files SELECT DISTINCT album, ? FROM album_files WHERE file IN ({marks})", (to, *ids))
+            star = db.execute(f"SELECT 1 FROM marks WHERE star AND file IN ({marks})", ids).fetchone()
+            own = {r[0] for r in db.execute("SELECT tag FROM tags WHERE file = ?", (to,))}
+            labels = [t for r in db.execute(f"SELECT DISTINCT tag FROM tags WHERE file IN ({marks})", ids) if (t := r[0]) not in own]
+            if star:
+                self.update_assets([to], isFavorite=True)
+            if labels:
+                self.change_labels([to], labels, [])
 
     def forget_sums(self) -> None:
         """Those of files that are gone."""

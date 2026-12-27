@@ -337,6 +337,10 @@ class ImmichClient:
     def name_person(self, person_id: str, name: str) -> None:
         self.request("PATCH", f"/people/{person_id}", json={"name": name})
 
+    def show_with(self, person_id: str, asset_id: str) -> None:
+        """The person is shown with the face in this picture. Immich cuts it out in its own time."""
+        self.request("PATCH", f"/people/{person_id}", json={"featureFaceAssetId": asset_id})
+
     def hide_persons(self, person_ids: list[str], hidden: bool = True) -> None:
         self._all_well(self.request("PUT", "/people", json={"people": [{"id": i, "isHidden": hidden} for i in person_ids]}))
 

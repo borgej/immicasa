@@ -20,7 +20,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **Organise.** Labels in levels (`Holiday/Italy`), stars, albums, names on faces in Immich and in local files (found on your own PC), and new names for many files with undo.
 - **Upload to Immich.** Drag in files or folders. Pictures that are there already are not uploaded again, and labels and captions come along.
 - **Glass look** in light and dark, with the colours of the pictures behind it. It can be turned off.
-- **Clean up duplicates** that Immich has found, with the best picture suggested.
+- **Clean up duplicates**, both those Immich has found and those on the PC, with the best picture suggested.
 
 ## What you can do with a picture
 
@@ -92,7 +92,7 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 
 ## Planned
 
-Duplicates on the PC, export to more formats, and scanning of old paper photos.
+Export to more formats, and scanning of old paper photos.
 
 ## Photographs
 

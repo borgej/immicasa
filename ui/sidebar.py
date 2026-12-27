@@ -368,7 +368,7 @@ class PeoplePage(QWidget):
         self.list.setAccessibleName(tr("Personer"))
         self.list.itemClicked.connect(self._clicked)
         self._look = QTimer(self, singleShot=True, interval=LOOK_MS)
-        self._look.timeout.connect(self._fetch_hidden)
+        self._look.timeout.connect(self._fetch_seen)
         self.list.verticalScrollBar().valueChanged.connect(lambda _v: self._look.start())
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
@@ -448,6 +448,7 @@ class PeoplePage(QWidget):
         self.list.scrollToTop()
 
     def _arrange(self) -> None:
+        self._look.start()
         people = in_order(self.people, "name" if self.order.currentIndex() else "count", self.counts)
         place, now = self.list.verticalScrollBar().value(), self.list.currentItem()
         current = now.data(SPEC) if now else None
@@ -478,22 +479,25 @@ class PeoplePage(QWidget):
 
     def fetch_faces(self) -> None:
         self._look.start()
-        specs = [i.data(SPEC) for i in map(self.list.item, range(self.list.count())) if not i.data(HIDDEN)]
-        self.thumbs.want([(key, "person", ident) for key, ident in specs], replace=False)
         if self._counts_old and self.people:
             self._counts_old = False
             self.counts_wanted.emit([p["id"] for p in self.people if not p["isHidden"]])
 
-    def _fetch_hidden(self) -> None:
-        """There can be thousands of them in Immich: only those on the screen are asked about."""
+    def _fetch_seen(self) -> None:
+        """There can be thousands of them: those on the screen, and then the ones a page further on."""
+        if not self.isVisible():
+            return
         seen = self.list.viewport().rect()
-        items = [i for i in self._shown() if i.data(HIDDEN) and self.list.visualItemRect(i).intersects(seen)]
-        self.thumbs.want([(key, "person", ident) for key, ident in (i.data(SPEC) for i in items)], replace=False)
-        unknown = [i.data(SPEC)[1] for i in items if i.data(COUNT) is None]
+        near = [(i, box) for i in self._shown() if (box := self.list.visualItemRect(i)).intersects(seen.adjusted(0, 0, 0, seen.height()))]
+        here = [i for i, box in near if box.intersects(seen)]
+        self.thumbs.want([(key, "person", ident) for key, ident in (i.data(SPEC) for i in here + [i for i, _b in near if i not in here])],
+                         replace=False)
+        unknown = [i.data(SPEC)[1] for i in here if i.data(HIDDEN) and i.data(COUNT) is None]
         if unknown and not self.local:
             self.counts_wanted.emit(unknown)
 
     def _filter(self) -> None:
+        self._look.start()                      # others are on the screen now
         text = self.filter.text().strip().casefold()
         for i in range(self.list.count()):
             self.list.item(i).setHidden(text not in self.list.item(i).text().casefold())
@@ -519,6 +523,7 @@ class PeoplePage(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        self._look.start()
         self.invite.place()
 
     def restyle(self) -> None:
