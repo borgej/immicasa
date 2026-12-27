@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBox
 from shiboken6 import isValid
 
 from core.language import decimal, tr
-from core.config import (ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
+from core.config import (CRISP_FROM, ZOOM_STEPS, ZOOM_WIDTH, STEP_TIGHT, AREA_LEAST, BAR_LEAST, BAR_ROOM, BOTH_ROOM, BUTTON_ZOOM, CAPTION_LINES, CROP_GRIP, CROP_LEAST, DETAIL_WAIT_MS, FACE_LEAST, FACTS_LEAST, GLASS_REST_MS,
                          MAX_ZOOM, GREY_DARK, GREY_REACH, MEND_LEAST, MEND_MOST, MEND_SIZE, DRAW_LEAST, DRAW_MOST, DRAW_SHORT, DRAW_SIZE, DRAW_STEP, SHAPES_KEPT, SPLIT_GAP, MOVING, MOVING_MOST, REDRAW_MS, SAME_SHAPE, SEEK_LEAST, SEEK_STEP_MS, SIDE, STEP_ICON, STEP_WIDTH, STRAIGHTEN, TEXT_FAINT, TEXT_FONTS, TEXT_LEAST, TEXT_MOST, TEXT_PLACE, TEXT_SIZE, TILES_MS, TOOLS_LEAST, TOOLS_ROOM, VIDEO_ROOM, WHEEL_ZOOM)
 from core.api import ImmichError
 from core.edits import FULL, Edits, Mend, Sheet, Stroke, Text, original_size
@@ -39,6 +39,7 @@ from ui.glide import Glide
 from ui.letters import laid, lettered
 from ui.screen import LIVE, Screen
 from ui.sheet import laid_on, opening, seen_opening
+from ui.overview import Overview
 from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme
@@ -229,12 +230,14 @@ class Canvas(QWidget):
         self._calm = QTimer(self, singleShot=True, interval=GLASS_REST_MS)      # not for every step of a slider
         self._calm.timeout.connect(self.coloured)
         self.setMouseTracking(True)
+        self.overview = Overview(self)
 
     def set_inset(self, inset: QMargins) -> None:
         if inset != self._inset:
             self._inset = inset
             self._held()
             self.update()
+            self.overview.follow()
             self.zoomed.emit()
 
     def free(self) -> QRectF:
@@ -266,11 +269,13 @@ class Canvas(QWidget):
             self.zoomed.emit()
         self.before = image
         self.update()
+        self.overview.follow()
 
     def _draw(self) -> None:
         """Only where the picture is: everything that lies over the rest would have to be drawn again too."""
         spread = self.before is not None or self.image is not None and not self.free().contains(self.target())
         self.update() if spread or self._spread else self.update(self.free().toAlignedRect())
+        self.overview.follow()
 
     def behind(self, area: QRect) -> QPixmap:
         """What lies under a bar, out of focus, in the light from the picture. area: on the screen."""
@@ -356,7 +361,15 @@ class Canvas(QWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._held()
+        self.overview.follow()
         self.zoomed.emit()
+
+    def look_at(self, place: QPointF) -> None:
+        """A place in the picture, in fractions, comes to the middle."""
+        t, room = self.target(), self.free()
+        x, y = (max(0.0, (a - b) / 2) for a, b in ((t.width(), room.width()), (t.height(), room.height())))     # no further than to its edge
+        self.offset = QPointF(min(x, max(-x, (.5 - place.x()) * t.width())), min(y, max(-y, (.5 - place.y()) * t.height())))
+        self._draw()
 
     def set_image(self, image: QImage | None, keep_zoom: bool = False) -> None:
         self.image, self.detail = image, None
@@ -392,6 +405,9 @@ class Canvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = self.target()
         self._spread = not self.free().contains(r)
+        there = self.detail or self.image       # a smaller one, while the picture itself is on its way, has other points
+        if prefs.crisp and self.real and self.scale / self.real >= CRISP_FROM and max(there.width(), there.height()) >= max(self.whole):
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         if self.before is not None:
             self._paint_before(p)
         p.drawImage(r, self.image if self.detail is None or self.scale <= 1.0 else self.detail)
@@ -2644,6 +2660,7 @@ class Viewer(QWidget):
         if whole != self.canvas.whole:
             self.canvas.whole = whole
             self.canvas.update()
+        self.canvas.overview.follow()           # also when a tool was taken up or put away
         dirty, lit = self.edits != self.saved, self._lit
         self._show_sheet()
         ready = image and known and self._plain is not None and not self.storing

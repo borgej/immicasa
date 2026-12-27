@@ -52,6 +52,8 @@ class SettingsDialog(Dialog):
         self.fit.set_glyphs("whole", "own_size", "actual", "width", "height", "fill")
         self.fit.setAccessibleName(tr("Størrelsen bildene vises i"))
         self.keep_zoom = Check(tr("&Behold zoom og utsnitt når du blar"), checked=conf["keep_zoom"])
+        self.crisp = Check(tr("Skarpe piksler ved &høy zoom"), checked=conf["crisp"])
+        self.crisp.setToolTip(tr("Viser hvert punkt i bildet som en firkant i stedet for å glatte det ut"))
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
         self.loop = Check(tr("Spill &om igjen til jeg blar videre"), checked=conf["loop"])
         self.in_files = Check(tr("Lagre også i bil&defilene"), checked=conf["in_files"])
@@ -118,7 +120,7 @@ class SettingsDialog(Dialog):
                  ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
                 (1, tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
                  "zoomer alltid."),
-                 ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), (tr("&Zoom til område"), self.area), (tr("&Rulling med hjulet"), self.wheel))),
+                 ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area), (tr("&Rulling med hjulet"), self.wheel))),
                 (0, tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
                 (0, tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
@@ -196,7 +198,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_closely": self.faces_closely.isChecked(), "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100}

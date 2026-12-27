@@ -18,6 +18,21 @@ ROOT = Path(__file__).parent
 VERSION = ROOT / "version.py"
 
 
+def make_way(stable: Path) -> None:
+    """A running .exe can be renamed, not replaced. While it is starting it can be neither, so it is tried for a while."""
+    for wait in (*[1] * 20, None):
+        try:
+            return stable.unlink(missing_ok=True)
+        except OSError:
+            try:
+                stable.rename(stable.with_name(f"ImmiCasa.old-{int(time.time())}.exe"))
+                return
+            except OSError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-bump", action="store_true")
@@ -38,11 +53,7 @@ def main() -> None:
             old.unlink()
         except OSError:
             pass                        # still running
-    if stable.exists():
-        try:
-            stable.unlink()
-        except OSError:                 # a running .exe can be renamed, not replaced
-            stable.rename(stable.with_name(f"ImmiCasa.old-{int(time.time())}.exe"))
+    make_way(stable)
     shutil.copy2(exe, stable)
     print(f"Built {exe.name} ({exe.stat().st_size / 1e6:.0f} MB) and {stable.name}")
 

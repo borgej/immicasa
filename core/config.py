@@ -153,6 +153,11 @@ COLLAGE_EDGE, COLLAGE_SHADOW, COLLAGE_NAMES = 0.045, 0.012, 0.032       # the wh
 COLLAGE_SIDE = 4096             # pixels, the longest side of what is saved
 COLLAGE_MOST, COLLAGE_SMALL = 100, 640  # pictures in one, and how large they are in the window
 COLLAGE_BOARD, COLLAGE_WINDOW, COLLAGE_CHOICES, COLLAGE_LEAST = (480, 320), (1280, 800), 284, 160       # and the least height of the choices
+# Zoomed in: a small picture of all of it in the corner
+OVERVIEW_SIDE, OVERVIEW_LEAST, OVERVIEW_EDGE = 170, 28, 14     # its longest side, its shortest, and how far from the corner
+OVERVIEW_BAR = 96               # in full screen a bar comes up from below
+OVERVIEW_ROOM = 340             # with less room than this it would only be in the way
+CRISP_FROM = 2.0                # points on the screen for each in the picture, before they are shown as squares
 # A face film
 FACEFILM_RATE, FACEFILM_WAIT_S = 30, 20         # pictures a second, and how long Windows may take over one of them
 FACEFILM_FADE = 0.5             # of the time a picture has, for gliding into the next

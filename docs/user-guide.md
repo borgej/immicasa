@@ -23,6 +23,7 @@ Switch between **Locally** and **Immich** at the top left. The app is not made b
 - **Video and animations:** click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
 - **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn, mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
 - **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
+- **Overview:** when you are zoomed in, a small picture at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
 - **Editing:** see below.
 - **Slide show and export.**
 

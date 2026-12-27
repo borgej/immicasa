@@ -23,6 +23,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Appen er ikke la
 - **Video og animasjoner:** klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
 - **Lys, effekter og zoom i en video:** trykk **Rediger** (E) mens den spiller for å rotere, speile og endre lys, farge og effekt. Zoom med Ctrl og musehjulet eller knappene nederst, og dra for å flytte deg rundt. Hold inne knappen med to piler for å se den som den var, og trykk **Original** for å begynne på nytt. Bare visningen endres, aldri filen, og neste gang du åpner videoen, er den som før.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
+- **Oversikt:** når du er zoomet inn, viser et lite bilde nederst til venstre hvor i bildet du er. Klikk eller dra i det for å flytte deg. Med **Skarpe piksler ved høy zoom** i innstillingene vises hvert punkt som en firkant i stedet for å glattes ut.
 - **Redigering:** se under.
 - **Lysbilder og eksport.**
 

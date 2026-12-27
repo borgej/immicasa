@@ -865,6 +865,10 @@ WORDS: dict[str, str] = {
     "Filene ligger fortsatt i den nye mappen.": "The files are still in the new folder.",
     "Ingen filer ble flyttet.": "No files were moved.",
     "Filer kan bare flyttes til en mappe på samme disk. Bruk «Kopier til mappe» i stedet.": "Files can only be moved to a folder on the same disk. Use “Copy to folder” instead.",
+    "Dra for å flytte utsnittet": "Drag to move the part that is shown",
+    "Oversikt over bildet": "Overview of the picture",
+    "Skarpe piksler ved &høy zoom": "Sharp pi&xels when zoomed far in",
+    "Viser hvert punkt i bildet som en firkant i stedet for å glatte det ut": "Shows each point in the picture as a square instead of smoothing it out",
     "Let mer gr&undig i videoer (tar lengre tid)": "Look &more closely in videos (takes longer)",
     "Ser på et bilde i sekundet i stedet for hvert tredje, og finner flere av dem som bare er med et øyeblikk. Gjelder videoer på PC-en.":
         "Looks at one picture a second instead of every third, and finds more of those who are only there for a moment. For videos on this PC.",
