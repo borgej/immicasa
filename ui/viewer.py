@@ -301,10 +301,23 @@ class Canvas(QWidget):
         if prefs.fit in ("own", "actual"):
             if not self.whole:
                 return 1.0
-            real = max(self.whole) / self.devicePixelRatioF() / max(size.width(), size.height())
-            return min(1.0 if prefs.fit == "own" else MAX_ZOOM, real)
+            return min(1.0 if prefs.fit == "own" else MAX_ZOOM, self.real)
         across, down = area.width() / size.width(), area.height() / size.height()
         return min(MAX_ZOOM, {"width": across, "height": down}.get(prefs.fit, max(across, down)))
+
+    @property
+    def real(self) -> float:
+        """The size where each point in the picture is one on the screen. 0: not known."""
+        if self.image is None or self.image.isNull() or not self.whole:
+            return 0.0
+        size = QSizeF(self.image.size()).scaled(self.free().size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return 0.0 if size.isEmpty() else max(self.whole) / self.devicePixelRatioF() / max(size.width(), size.height())
+
+    def show_scale(self, scale: float) -> None:
+        self.zoomed_to = None if scale == self.home else min(MAX_ZOOM, scale)
+        self.offset = QPointF()
+        self._draw()
+        self.zoomed.emit()
 
     @property
     def scale(self) -> float:
@@ -774,6 +787,7 @@ class Viewer(QWidget):
     carried = Signal(str, object)               # name, Tone: to be used on other pictures
     people_changed = Signal()
     cover_changed = Signal()
+    chosen = Signal(str, object)                # from the menu, for the window to do: what, and the Asset
 
     def __init__(self, box, thumbs, tasks):
         super().__init__()
@@ -2745,6 +2759,10 @@ class Viewer(QWidget):
         self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None), keep_zoom=same_cut))
         self._refresh()
 
+    def _crop_at_once(self) -> None:
+        self._set_editing(True)
+        self._crop_start()
+
     def _crop_start(self) -> None:
         self._mend("")
         def begin():
@@ -2892,11 +2910,35 @@ class Viewer(QWidget):
     def contextMenuEvent(self, e) -> None:
         by_mouse = e.reason() == e.Reason.Mouse
         if (not self.asset or self.editing or self.in_trash or self.full.on or by_mouse and (
-                prefs.area == "right" or not self.canvas.target().contains(QPointF(self.canvas.mapFrom(self, e.pos()))))):
+                prefs.area == "right" or not self.showing_video and not self.canvas.target().contains(QPointF(self.canvas.mapFrom(self, e.pos()))))):
             return super().contextMenuEvent(e)
-        menu, asset = Menu(self), self.asset
+        menu, asset, canvas = Menu(self), self.asset, self.canvas
+        wish = lambda what: lambda: self.chosen.emit(what, asset)
+
+        def add(glyph, text, slot, on=True) -> None:
+            menu.addAction(icon(glyph), text, slot).setEnabled(bool(on))
+        add("full", tr("F&ullskjerm\tF11"), self.toggle_full)
+        add("slides", tr("&Lysbilder herfra"), self.slideshow_wanted.emit)
+        if asset.is_image:
+            add("whole", tr("&Hele bildet"), lambda: canvas.show_scale(1.0), canvas.scale != 1.0)
+            add("actual", tr("Fak&tisk størrelse (100 %)"), lambda: canvas.show_scale(canvas.real), canvas.real)
+            menu.addSeparator()
+            add("crop", tr("&Beskjær"), self._crop_at_once, self.b_crop.isEnabled())
+        menu.addSeparator()
+        add("duplicates", tr("Kop&ier\tCtrl+C"), wish("copy"), self.local or asset.is_image)
+        add("save_copy", tr("K&opier til mappe …"), wish("export"))
+        if self.local:
+            add("folder", tr("Flytt til m&appe …"), wish("move"))
+            add("letters", tr("Gi &nytt navn …\tF2"), wish("rename"))
+        add("trash", tr("&Papirkurv\tDelete"), wish("trash"), self.b_trash.isEnabled())
+        menu.addSeparator()
+        if self.local:
+            add("export", tr("&Åpne med …"), wish("open"))
+            add("pc", tr("&Vis i Utforsker"), wish("show"))
+            add("file", tr("E&genskaper"), wish("properties"))
+            menu.addSeparator()
         for glyph, text, kind in (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Sa&mme dag hvert år"), "yearly")):
-            menu.addAction(icon(glyph), text, lambda k=kind: self._follow((k, asset, "")))
+            add(glyph, text, lambda k=kind: self._follow((k, asset, "")))
         menu.exec(e.globalPos())
         menu.deleteLater()
 
@@ -2921,6 +2963,10 @@ class Viewer(QWidget):
             self.volume.step(1 if e.key() == K.Key_Up else -1)
         elif e.key() == K.Key_M and not ctrl and self.showing_video:
             self.volume.toggle()
+        elif ctrl and e.key() == K.Key_C and self.asset and not self.in_trash and (self.local or self.asset.is_image):
+            self.chosen.emit("copy", self.asset)
+        elif e.key() == K.Key_F2 and self.asset and self.local and not self.editing:
+            self.chosen.emit("rename", self.asset)
         elif e.key() == K.Key_E and not ctrl:
             self.toggle_editing()
         elif e.key() == K.Key_T and not ctrl:

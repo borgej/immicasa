@@ -32,6 +32,9 @@ Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk 
 undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
 
 - Bildefilene endres bare når du lagrer en redigering på bildet, og da tas originalen vare på. Stjerner, album, etiketter og bildetekster lagres i appens egen database. Du kan velge at bildetekst og etiketter skal lagres i filene også, se [Etiketter](#etiketter).
+- **Høyreklikk et åpent bilde** for fullskjerm, lysbilder, hele bildet eller 100 %, beskjæring, kopiering og papirkurv. For filer på PC-en finner du også **Åpne med**, **Vis i Utforsker** og **Egenskaper**.
+- **Kopier** (Ctrl+C) legger bildet på utklippstavlen. For filer på PC-en følger filene med, så de kan limes inn i Utforsker. Fra Immich kopieres ett bilde om gangen.
+- **Flytt til mappe** flytter filer på PC-en til en annen mappe i biblioteket på samme disk. Stjerner, etiketter og personer følger med, og du kan angre. Er navnet tatt, får filen et nummer.
 - **Gi nytt navn** (F2) gir de valgte filene et felles navn med nummer, og datoen foran om du vil. Stjerner, album og etiketter følger med, og det gjør også XMP-filer fra Lightroom, darktable og digiKam. Ctrl+Z angrer. Blir appen stoppet midt i, får filene de gamle navnene igjen neste gang den starter. Er en fil i bruk i et annet program, får den navnet sitt når den er ledig.
 - Fargene i bildene finnes første gang du bruker fargefilteret. Det går i bakgrunnen, og bare én gang for hvert bilde. Bilder på en disk som ikke er koblet til, tas når den er tilbake.
 - **Papirkurv** legger filene i papirkurven i Windows.
@@ -200,6 +203,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | E | Rediger / ferdig |
 | Ctrl+E | Rediger alle de valgte bildene |
 | F2 | Gi filene på PC-en nytt navn |
+| Ctrl+C | Kopier bildet eller de valgte filene |
 | Ctrl+Shift+F | Finn bilder etter farge |
 | Ctrl+Shift+C | Kopier redigeringen fra bildet, til bruk på andre |
 | F11 | Fullskjerm |

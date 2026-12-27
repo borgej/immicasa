@@ -29,6 +29,30 @@ class _Stop:
         return self.outdated or self._cancel.is_set()
 
 
+def passed_over(name: str, info: os.stat_result) -> bool:
+    """What Windows and other programs keep for themselves, and links: they may lead round in circles."""
+    flags = info.st_file_attributes
+    return bool(name.startswith(("$", ".")) or flags & SYSTEM
+                or flags & LINK and info.st_reparse_tag & 0xFFFF0FFF != CLOUD_TAG
+                or flags & 0x10 and flags & HIDDEN)
+
+
+def covers(catalog: Catalog, folder: str) -> bool:
+    """Whether a search comes to this folder, so that pictures there are in the library."""
+    modes = catalog.modes()
+    if catalog.mode_of(folder, modes) == NEVER:
+        return False
+    tops = {os.path.normcase(p).rstrip("\\") for p, mode in modes.items() if mode != NEVER}
+    while os.path.normcase(folder).rstrip("\\") not in tops:
+        try:
+            if passed_over(os.path.basename(folder), os.lstat(folder)):
+                return False
+        except OSError:
+            return False
+        folder = os.path.dirname(folder)
+    return True
+
+
 def scan(catalog: Catalog, found: Callable[[int, int, str], None], cancel: threading.Event, everything: bool = False) -> int:
     """found(pictures seen, changes stored, folder) is called now and then. Returns the number of changes."""
     changed = 0
@@ -96,13 +120,10 @@ def _scan(catalog: Catalog, found: Callable[[int, int, str], None], cancel: _Sto
                     except (OSError, UnicodeEncodeError):
                         continue
                     flags = info.st_file_attributes
-                    if e.name.startswith(("$", ".")) or flags & SYSTEM:
+                    if passed_over(e.name, info):
                         continue
-                    if flags & LINK and info.st_reparse_tag & 0xFFFF0FFF != CLOUD_TAG:
-                        continue                # a link may lead round in circles
                     if flags & 0x10:
-                        if not flags & HIDDEN:
-                            left.append(e.path)
+                        left.append(e.path)
                     elif wanted and os.path.splitext(e.name)[1].lower() in config.PICKED and info.st_size:
                         files[e.path] = info.st_size, info.st_mtime, not flags & IN_CLOUD
                 if not wanted:

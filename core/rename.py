@@ -172,6 +172,33 @@ def move(a: str, b: str, waits: tuple[float, ...] | None = None) -> None:
             time.sleep(wait)
 
 
+def moved(paths: list[str], folder: str) -> list[str]:
+    """What the files are to be called in another folder: as now, or with a number where the name is taken there. A raw file
+    and its JPEG go on having the same name, and nobody's notes will be taken for those of another picture."""
+    key = os.path.normcase
+    try:
+        taken = {os.path.splitext(key(e.name))[0] for e in os.scandir(folder)}      # of IMG.jpg.xmp this is IMG.jpg
+    except OSError as exc:
+        raise FileNotFoundError(errno.ENOENT, "", folder) from exc
+    if any(os.stat(p).st_dev != os.stat(folder).st_dev for p in paths):
+        raise ValueError(tr("Filer kan bare flyttes til en mappe på samme disk. Bruk «Kopier til mappe» i stedet."))
+    together: dict[str, list[str]] = {}
+    for path in paths:
+        together.setdefault(key(os.path.splitext(path)[0]), []).append(path)
+    new = {}
+    for files in together.values():
+        n, number = 1, ""
+        while any({key(stem + number), key(stem + number + end)} & taken
+                  for stem, end in (os.path.splitext(os.path.basename(p)) for p in files)):
+            n += 1
+            number = f" ({n})"
+        for path in files:
+            stem, end = os.path.splitext(os.path.basename(path))
+            new[path] = os.path.join(folder, stem + number + end)
+        taken |= {key(os.path.splitext(os.path.basename(new[p]))[0]) for p in files} | {key(os.path.basename(new[p])) for p in files}
+    return [new[p] for p in paths]
+
+
 class Halfway(OSError):
     """Something failed, and not every file could get the name it had back at once. moved: (that name, the one it has now).
     waiting: how many get theirs back later, when they are no longer in use or their disk is there again.

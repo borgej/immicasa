@@ -1066,7 +1066,7 @@ def test_the_menu_of_an_open_picture(win, monkeypatch):
     v = win.viewer
     win.until(lambda: v._plain is not None)
     asset = v.asset
-    monkeypatch.setattr("ui.viewer.Menu.exec", lambda self, _pos: self.actions()[0].trigger())
+    monkeypatch.setattr("ui.viewer.Menu.exec", lambda self, _pos: next(x for x in self.actions() if x.text() == "&Finn like bilder").trigger())
     v.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Reason.Mouse, v.canvas.mapTo(v, v.canvas.target().center().toPoint()), QPoint()))
     win.until(lambda: win.box.view_data and win.box.view_data.title == "Like bilder")
     assert win.box.view_data.sections[0].assets[0].id == asset.id

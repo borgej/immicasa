@@ -154,6 +154,34 @@ def show_file(path: str) -> None:
     subprocess.Popen(f'explorer /select,"{path}"')
 
 
+def _there(path: str) -> str:
+    if not os.path.exists(path):
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+    return path
+
+
+def open_with(path: str) -> None:
+    """Windows asks which program."""
+    os.startfile(_there(path), "openas")
+
+
+class _Ask(Structure):
+    _fields_ = [("size", wintypes.DWORD), ("mask", wintypes.ULONG), ("window", wintypes.HWND), ("verb", c_wchar_p), ("file", c_wchar_p),
+                ("parameters", c_wchar_p), ("folder", c_wchar_p), ("show", c_int), ("instance", wintypes.HINSTANCE), ("ids", c_void_p),
+                ("kind", c_wchar_p), ("key", wintypes.HKEY), ("hotkey", wintypes.DWORD), ("icon", wintypes.HANDLE), ("process", wintypes.HANDLE)]
+
+
+BY_THE_LIST = 0xC                               # "properties" is not a verb of the file type, but one Windows has for all files
+
+
+def properties(path: str, window: int = 0) -> None:
+    """Windows' own window about the file. From the thread the windows are on: it lives there."""
+    ask = _Ask(mask=BY_THE_LIST, window=window, verb="properties", file=_there(path), show=1)
+    ask.size = ctypes.sizeof(ask)
+    if not _shell.ShellExecuteExW(ctypes.byref(ask)):
+        raise OSError(tr("Windows kunne ikke vise egenskapene."))
+
+
 def recycle(path: str) -> bool:
     """To the Windows recycle bin. False, and nothing done, where there is none."""
     def moved() -> bool:

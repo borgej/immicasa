@@ -32,6 +32,9 @@ Press **Folders** and choose what to include. Each folder can be set to **Always
 subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
 
 - The picture files are only changed when you save an edit on the picture, and then the original is kept. Stars, albums, labels and captions are stored in the app's own database. You can choose to save captions and labels in the files too, see [Labels](#labels).
+- **Right-click an open picture** for full screen, slide show, the whole picture or 100%, cropping, copying and trash. For files on this PC there are also **Open with**, **Show in File Explorer** and **Properties**.
+- **Copy** (Ctrl+C) puts the picture on the clipboard. For files on this PC the files come along, so they can be pasted in File Explorer. From Immich, one picture at a time is copied.
+- **Move to folder** moves files on this PC to another folder in the library on the same disk. Stars, labels and people go with them, and you can undo it. If the name is taken, the file gets a number.
 - **Rename** (F2) gives the selected files a common name with numbers, and the date first if you like. Stars, albums and labels come along, and so do XMP files from Lightroom, darktable and digiKam. Ctrl+Z undoes it. If the app is stopped half-way, the files get their old names back the next time it starts. A file that is in use by another program gets its name when it is free.
 - The colours of the pictures are found the first time you use the colour filter. That happens in the background, and only once for each picture. Pictures on a disk that is not connected are done when it is back.
 - **Trash** puts the files in the Recycle Bin in Windows.
@@ -201,6 +204,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | E | Edit / done |
 | Ctrl+E | Edit all the selected pictures |
 | F2 | Rename the files on the PC |
+| Ctrl+C | Copy the picture or the chosen files |
 | Ctrl+Shift+F | Find pictures by colour |
 | Ctrl+Shift+C | Copy the edit from the picture, to use on others |
 | F11 | Full screen |

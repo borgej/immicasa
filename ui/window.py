@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
@@ -26,12 +26,13 @@ from core.atlas import Atlas
 from core import alike, colours, config, credentials, parts, settings, transfer
 from core.config import (WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
-from core.catalog import Catalog, Refused
+from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ReadOnlyError, is_key, normalize_server
 from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, yearly_view)
 from core.people import together, find, in_order
 from core.problems import explain
-from core.rename import Folders, Halfway, plain, plan
+from core.rename import Folders, Halfway, moved, plain, plan
+from core.scanner import covers
 from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
@@ -579,6 +580,9 @@ class Window(QMainWindow):
         self.viewer.labels_wanted.connect(lambda a: self.label([a]))
         self.viewer.trash_wanted.connect(lambda a: self.trash([a]))
         self.viewer.slideshow_wanted.connect(self.slideshow)
+        self.viewer.chosen.connect(self._from_menu)
+        self._clips = 0                         # how often something was copied, by anyone
+        QApplication.clipboard().dataChanged.connect(self._clip_changed)
         self.viewer.file_wanted.connect(self.show_in_explorer)
         self.viewer.changed.connect(self._picture_changed)
         self.viewer.linked.connect(self._follow)
@@ -1248,7 +1252,7 @@ class Window(QMainWindow):
             a.triggered.connect(lambda _c=False, s=slot: s())
             self.search.addAction(a)
         for keys, slot in (("Ctrl+A", self.select_all), ("F11", self.full_screen), ("Space", self.star), ("T", self.label), ("Delete", self.trash),
-                           ("F2", self.rename_files), ("Ctrl+E", self.edit_many), ("Ctrl+Z", self.regret),
+                           ("F2", self.rename_files), ("Ctrl+C", self.copy), ("Ctrl+E", self.edit_many), ("Ctrl+Z", self.regret),
                            ("Esc", self._leave_hits)):      # only while browsing
             a = QAction(self.box, shortcut=QKeySequence(keys),
                         shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -2314,11 +2318,13 @@ class Window(QMainWindow):
                         (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
+        menu.addAction(icon("duplicates"), tr("Kop&ier\tCtrl+C"), self.copy).setEnabled(self.local or len(self.tray()) == 1)
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
         if self.local:
             menu.addSeparator()
             menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
+            menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
             menu.addAction(self.b_folders.icon(), tr("&Vis i Utforsker"), self.show_in_explorer)
         menu.exec(pos)
@@ -2684,9 +2690,98 @@ class Window(QMainWindow):
             return self.toast(tr("Skrivebeskyttet: ingenting ble endret."), again)
         self._transfer(tr("Angrer …"), lambda p, x: batch.take_back(c, before, p, x), done)
 
-    def rename_files(self) -> None:
+    def _from_menu(self, what: str, asset: Asset) -> None:
+        """Chosen in the menu of an open picture."""
+        items, c = [asset], self.client
+        about = {"open": shell.open_with, "properties": lambda path: shell.properties(path, int(self.winId()))}
+        if what in about:
+            try:                                # here, not in the background: the window that opens belongs to this thread
+                about[what](c.path(asset.id))
+            except (OSError, ValueError) as exc:        # it may be gone
+                self._failed(exc)
+            return
+        {"copy": self.copy, "export": self.export, "move": self.move_files, "rename": self.rename_files,
+         "trash": self.trash, "show": lambda _items: self.show_in_explorer(asset)}[what](items)
+
+    def _clip_changed(self) -> None:
+        self._clips += 1
+
+    def copy(self, items: list[Asset] | None = None) -> None:
+        """To the clipboard: the files, and the picture itself when there is only one."""
+        items, c = items or self.tray(), self.client
+        if not items or not c:
+            return
+        if not self.local and len(items) > 1:
+            return self.toast(tr("Ett bilde om gangen kan kopieres fra Immich. Bruk «Eksporter» for flere."))
+        one = items[0] if len(items) == 1 and items[0].is_image else None
+        if not self.local and not one:
+            return self.toast(tr("Videoer i Immich kan ikke kopieres. Bruk «Eksporter»."))
+
+        self._clips += 1
+        ticket, local = self._clips, self.local
+
+        def work():
+            paths = [path for _i, path, _taken in c.listed([a.id for a in items])] if local else []
+            if local and not paths:
+                raise FileNotFoundError(errno.ENOENT, "", items[0].name)
+            image = None
+            if one and not (paths and os.stat(paths[0]).st_file_attributes & IN_CLOUD):     # reading it would download it
+                try:
+                    image = render.decode(c.original(one.id))
+                except Exception:               # a format Qt does not know: as Immich or Windows shows it
+                    image = render.decode(c.thumbnail(one.id, "preview"))
+            return paths, image
+
+        def done(result) -> None:
+            if ticket != self._clips:           # something else was copied meanwhile, here or in another program
+                return
+            paths, image = result
+            data = QMimeData()
+            if paths:
+                data.setUrls([QUrl.fromLocalFile(p) for p in paths])
+            if image is not None and not image.isNull():
+                data.setImageData(image)
+            QApplication.clipboard().setMimeData(data)
+            self.toast(many(len(items), "Kopiert. Lim inn med Ctrl+V i et annet program.", "{n} filer er kopiert. Lim inn med Ctrl+V i et annet program."))
+        self.tasks.run(work, done, self._failed)
+
+    def move_files(self, items: list[Asset] | None = None) -> None:
+        """To another folder in the library, on the same disk. Stars, labels and people go with them."""
+        items, c = items or self.tray(), self.client
+        if not items or not c or not self.local:
+            return
+        ids = [a.id for a in items]
+        there = [(i, path) for i, path, _taken in c.listed(ids)]
+        if not there:
+            return self.toast(tr("Filene finnes ikke lenger."))
+        first = os.path.dirname(there[0][1])
+        folder = QFileDialog.getExistingDirectory(self, tr("Velg mappen filene skal flyttes til"), first)
+        if not folder or c is not self.client:
+            return
+        folder = os.path.normpath(folder)
+        if not covers(c, folder):
+            return self.toast(tr("Mappen er ikke med i biblioteket. Legg den til under «Mapper» først, eller bruk «Kopier til mappe»."))
+        same = {}                               # the same folder may have two addresses
+        for at in {os.path.dirname(path) for _i, path in there}:
+            try:
+                same[at] = os.path.samefile(at, folder)
+            except OSError:
+                same[at] = False
+        files = [(i, path) for i, path in there if not same[os.path.dirname(path)]]
+        if not files:
+            return self.toast(tr("Filene ligger i den mappen fra før."))
+
+        def work():
+            c.recover()
+            now = [(i, plain(c.path(i))) for i, _path in files]
+            return c.rename(list(zip((i for i, _p in now), moved([p for _i, p in now], folder))))
+        name = os.path.basename(folder) or folder
+        self._give_names(c, {i for i, _p in files}, work,
+                         lambda: many(len(files), "Flyttet 1 fil til «{name}».", "Flyttet {n} filer til «{name}».", name=name), moving=True)
+
+    def rename_files(self, items: list[Asset] | None = None) -> None:
         """New names for the chosen files. Only on this PC."""
-        items, c = self.tray(), self.client
+        items, c = items or self.tray(), self.client
         if not items or not c or not self.local:
             return
 
@@ -2705,14 +2800,14 @@ class Window(QMainWindow):
             dialog = batch.RenameDialog(self, named, folders)
             yes, wish = dialog.exec(), dialog.wish
             dialog.deleteLater()
-            self.box.setFocus()
+            (self.viewer if self.pages.currentWidget() is self.viewer else self.box).setFocus()
             if yes and c is self.client:
                 count = many(len(files), "1 fil har fått nytt navn.", "{n} filer har fått nytt navn.")
                 work = lambda: c.rename([(i, new) for (i, *_), (_old, new) in zip(files, plan(named, wish))])
                 self._give_names(c, {i for i, *_ in files}, work, lambda: count)
         self.tasks.run(look, found, self._failed)
 
-    def _names_back(self, c, undo: list[tuple[str, str]]) -> None:
+    def _names_back(self, c, undo: list[tuple[str, str]], moving: bool = False) -> None:
         """undo: (id, the name it had)"""
         there = undo
 
@@ -2722,16 +2817,19 @@ class Window(QMainWindow):
             there = [(i, old) for i, old in undo if i in paths and os.path.exists(paths[i])]        # some may have been deleted since
             if not there:
                 raise FileNotFoundError(errno.ENOENT, "", paths.get(undo[0][0], undo[0][1]))
+            for folder in {os.path.dirname(old) for _i, old in there} if moving else ():
+                os.makedirs(folder, exist_ok=True)      # it may have been taken away when it was empty
             return c.rename(there, back=True)
 
         def told() -> str:
             n, lost = len(there), len(undo) - len(there)
-            return ((many(n, "Filen har det gamle navnet igjen.", "{n} filer har de gamle navnene igjen."))
+            return ((many(n, "Filen er tilbake der den var.", "{n} filer er tilbake der de var.") if moving else
+                     many(n, "Filen har det gamle navnet igjen.", "{n} filer har de gamle navnene igjen."))
                     + (" " + many(lost, "1 fil finnes ikke lenger.", "{n} filer finnes ikke lenger.") if lost else ""))
         if c is self.client:
-            self._give_names(c, {i for i, _old in undo}, work, told, lambda: self._names_back(c, undo))
+            self._give_names(c, {i for i, _old in undo}, work, told, lambda: self._names_back(c, undo, moving), moving)
 
-    def _give_names(self, c, ids: set[str], work, told, undoing=None) -> None:
+    def _give_names(self, c, ids: set[str], work, told, undoing=None, moving: bool = False) -> None:
         """ids: the pictures it is about. told: what to say. undoing: this is an undo, and what to offer again if it fails."""
         played = self.viewer.let_go(ids)
 
@@ -2749,14 +2847,15 @@ class Window(QMainWindow):
 
         def done(undo):
             after(True)
-            self.toast(told(), None if undoing or not undo or c is not self.client else lambda: self._names_back(c, undo))
+            self.toast(told(), None if undoing or not undo or c is not self.client else lambda: self._names_back(c, undo, moving))
 
         def failed(exc):
             halfway = isinstance(exc, Halfway)
             after(halfway)
             if halfway:
                 self.find_pictures()            # tries to give back the last names as well
-            still = tr("Filene har fortsatt de nye navnene.") if undoing else tr("Ingen filer fikk nytt navn.")
+            still = ((tr("Filene ligger fortsatt i den nye mappen.") if undoing else tr("Ingen filer ble flyttet.")) if moving else
+                     tr("Filene har fortsatt de nye navnene.") if undoing else tr("Ingen filer fikk nytt navn."))
             self.toast(str(exc) if halfway else f"{still} {explain(exc)}", undoing if c is self.client else None)
         self.tasks.run(work, done, failed)
 
@@ -2822,8 +2921,8 @@ class Window(QMainWindow):
         box.exec()
         box.deleteLater()
 
-    def export(self) -> None:
-        ids, c = [a.id for a in self.tray()], self.client
+    def export(self, items: list[Asset] | None = None) -> None:
+        ids, c = [a.id for a in items or self.tray()], self.client
         if not ids or not c:
             return
         folder = QFileDialog.getExistingDirectory(self, tr("Velg mappe for kopiene"))
