@@ -783,7 +783,13 @@ def test_what_is_said_about_the_old_picture_meanwhile_follows(monkeypatch):
 
 def test_the_same_day_every_year_by_the_clock_where_it_was_taken():
     class Client:
-        is_local, asked = False, []
+        is_local, asked, hidden = False, [], ()
+
+        def me(self):
+            return {"id": "me"}
+
+        def search(self, _words, _smart, _page, _size, **_f):
+            return {"items": [{"id": "2026b", "ownerId": "me", "originalFileName": "Screenshot 1.png", "localDateTime": "2026-12-26T11:00:00.000Z"}]}
 
         def buckets(self, **_f):
             return [{"timeBucket": m, "count": 2} for m in ("2026-12-01", "2026-11-01", "2020-12-01", "2018-12-01")]
@@ -803,6 +809,11 @@ def test_the_same_day_every_year_by_the_clock_where_it_was_taken():
     assert sorted(c.asked) == ["2018-12-01", "2020-12-01", "2026-12-01"]       # only the months it can be in
     assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", by="oldest").sections] == ["2020", "2026"]
     assert [s.bucket[:4] for s in window_module.yearly_view(c, "2026-12-26", kind="video").sections] == ["2026"]
+    c.hidden = ("screenshot*",)
+    ids = lambda view: [a.id for s in view.sections for a in s.assets]
+    assert ids(window_module.yearly_view(c, "2026-12-26", ago=True)) == ["2020a"] and not ids(window_module.day_view(c, "2026-12-26"))
+    assert ids(window_module.yearly_view(c, "2026-12-26", of="2026b")) == ["2026b", "2020a"]     # asked from the screenshot itself
+    assert ids(window_module.yearly_view(c, "2026-12-26", of="2020a")) == ["2020a"]
 
 
 def test_a_failed_copy_keeps_the_changes(win, monkeypatch):

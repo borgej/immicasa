@@ -1009,10 +1009,10 @@ class Window(QMainWindow):
             return self.find_alike(value) if kind == "alike" else self.same_day(value)
         c = self.client
         order = lambda: self._as_shown          # not the boxes themselves: this runs on another thread
-        jobs = {"day": lambda: day_view(c, value, **order()), "person": lambda: timeline_view(c, title, personId=value, **order()),
+        jobs = {"day": lambda: day_view(c, value, of=asset.id, **order()), "person": lambda: timeline_view(c, title, personId=value, **order()),
                 "folder": lambda: timeline_view(c, title, folder=value, **order()),
                 "tag": lambda: timeline_view(c, title, tagId=value, **order()),
-                "filter": lambda: filter_view(c, title, **value, **order())}
+                "filter": lambda: filter_view(c, title, of=asset.id, **value, **order())}
         asset, searched = self.viewer.asset, self._on_hits() or bool(self.search.text().strip())
         leaves = kind == "day" and self._make is not None and not searched
         self._visit(title, jobs[kind], asset)
@@ -1022,7 +1022,7 @@ class Window(QMainWindow):
     def same_day(self, opened: Asset | None = None) -> None:
         """The day of the chosen picture, in every year."""
         (asset,), c = [opened] if opened else self.box.selected.values(), self.client
-        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], **self._as_shown), opened or None)
+        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], of=asset.id, **self._as_shown), opened or None)
 
     def find_alike(self, opened: Asset | None = None) -> None:
         """The same picture elsewhere in what is open: the PC, or Immich."""

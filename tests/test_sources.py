@@ -127,7 +127,7 @@ def test_a_place_with_very_many_pictures(monkeypatch):
     monkeypatch.setattr(config, "FILTER_PAGE", 10)
 
     class Server:
-        is_local, asked = False, []
+        is_local, asked, hidden = False, [], ()
 
         def search(self, _query, _smart, page, size, **_f):
             self.asked.append(page)

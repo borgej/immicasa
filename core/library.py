@@ -328,10 +328,10 @@ def _one_kind(client, view: View, filters: dict, by: str, kind: str) -> View:
 
 
 @_by_colour
-def day_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> View:
+def day_view(client, day: str, by: str = NEWEST, kind: str = "", of: str = "", **filters) -> View:
     """Every picture from one day ('2026-12-24'), by the clock where it was taken."""
     if client.is_local:
-        found = filter_view(client, day_title(day), by, kind, day=day, **filters)
+        found = filter_view(client, day_title(day), by, kind, of, day=day, **filters)
         assets = [a for s in found.sections for a in s.assets]
         return View(found.title, [Section(found.title, len(assets), day, assets)] if assets else [], filters=found.filters)
     d = client.bucket(day[:8] + "01", visibility="timeline", withStacked=True)
@@ -339,7 +339,11 @@ def day_view(client, day: str, by: str = NEWEST, kind: str = "", **filters) -> V
     if by == OLDEST:
         assets.reverse()
     title = day_title(day)
-    return View(title, [Section(title, len(assets), day, assets)] if assets else [])
+
+    def make(hidden: tuple) -> View:
+        view = View(title, [Section(title, len(assets), day, assets)] if assets else [])
+        return _without_hidden(client, view, {"visibility": "timeline"}, kind) if hidden else view
+    return _hiding(client, of, make)
 
 
 def _from_day(bucket: dict, day: str, kind: str) -> list[Asset]:
@@ -357,12 +361,12 @@ def _ago(day: str, today: str) -> str:
 
 
 @_by_colour
-def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = False, **filters) -> View:
+def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = False, of: str = "", **filters) -> View:
     """Every picture from the same day of the year as `day`, with a heading for each year. ago: `day` is today, so say how long ago."""
     heading = (lambda that: _ago(that, day)) if ago else day_title
     title = f"{int(day[8:10])}{'' if language.english else '.'} {MONTHS[int(day[5:7]) - 1]}"
     if client.is_local:
-        found = filter_view(client, title, by, kind, yearly=day[5:10], **filters)
+        found = filter_view(client, title, by, kind, of, yearly=day[5:10], **filters)
         for s in found.sections:
             if s.bucket:
                 s.title = heading(s.bucket[:8] + day[8:10])
@@ -370,13 +374,17 @@ def yearly_view(client, day: str, by: str = NEWEST, kind: str = "", ago: bool = 
         return found
     months = [b["timeBucket"] for b in client.buckets(visibility="timeline", withStacked=True) if b["timeBucket"][5:7] == day[5:7]]
 
-    def of(month: str) -> Section:
+    def in_year(month: str) -> Section:
         that = month[:8] + day[8:10]
         assets = _from_day(client.bucket(month, visibility="timeline", withStacked=True), that, kind)
         return Section(heading(that), len(assets), that, assets[::-1] if by == OLDEST else assets)
     with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
-        sections = [s for s in pool.map(of, sorted(months, reverse=by != OLDEST)) if s.count]
-    return View(title, sections, memories=day if ago else "")
+        sections = [s for s in pool.map(in_year, sorted(months, reverse=by != OLDEST)) if s.count]
+
+    def make(hidden: tuple) -> View:
+        view = View(title, [replace(s) for s in sections], memories=day if ago else "")
+        return _without_hidden(client, view, {"visibility": "timeline"}, kind) if hidden else view
+    return _hiding(client, of, make)
 
 
 def pictures(n: int) -> str:
@@ -411,9 +419,26 @@ def videos_view(client, title: str, **shown) -> View:
     return view
 
 
+def _hiding(client, of: str, make) -> View:
+    """make(hidden), without what the user has hidden. of: the picture this was asked from. If that is a hidden one, nothing is hidden."""
+    view = make(client.hidden)
+    if client.hidden and of and not any(a.id == of for s in view.sections for a in s.assets or ()):
+        return make(())
+    return view
+
+
 @_by_colour
-def filter_view(client, title: str, by: str = NEWEST, kind: str = "", **filters) -> View:
+def filter_view(client, title: str, by: str = NEWEST, kind: str = "", of: str = "", **filters) -> View:
     """Everything the server finds for e.g. city='Tromsø', newest first unless told otherwise."""
+    def make(hidden: tuple) -> View:
+        if client.is_local:
+            return _filtered(client, title, by, kind, filters | ({"hidden": hidden} if hidden else {}))
+        view = _filtered(client, title, by, kind, dict(filters))
+        return _without_hidden(client, view, {"visibility": "timeline"}, kind) if hidden else view
+    return _hiding(client, of, make)
+
+
+def _filtered(client, title: str, by: str, kind: str, filters: dict) -> View:
     asked = dict(filters)
     filters |= _order(client, by, kind)
     if not client.is_local:

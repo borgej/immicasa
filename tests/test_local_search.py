@@ -240,6 +240,21 @@ def test_the_pictures_follow_the_folders_and_the_name_of_the_label(some, monkeyp
     win.until(lambda: win.box.view_data and win.box.view_data.total == every and win.tree.currentItem() and win.tree.currentItem().text(0) == "Alle bilder")
 
 
+def test_screenshots_are_hidden_on_this_day_too(some):
+    from core.library import day_view, filter_view, yearly_view
+    c = some.catalog
+    shot, taken = c.db.execute("SELECT id, taken FROM files WHERE name LIKE 'strand_%' ORDER BY name").fetchone()
+    day = taken[:10]
+    ids = lambda view: [a.id for s in view.sections for a in s.assets]
+    views = (lambda **m: yearly_view(c, day, ago=True, **m), lambda **m: day_view(c, day, **m), lambda **m: filter_view(c, "x", **m))
+    before = [ids(v()) for v in views]
+    assert all(shot in b for b in before)
+    c.label_shots(("strand_*",), "Skjermbilde")
+    c.hidden = ("Skjermbilde",)
+    assert not any(shot in ids(v()) for v in views)
+    assert [ids(v(of=shot)) for v in views] == before            # asked from the screenshot itself
+
+
 def test_a_new_screenshot_is_out_of_sight_at_once(some, monkeypatch):
     from core.library import timeline_view
     from ui.settings_dialog import SettingsDialog
