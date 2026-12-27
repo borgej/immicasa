@@ -24,7 +24,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label of their own and can be hidden with one click. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - The same picture elsewhere: exact copies, other versions of it, and those very much like it.
 - A map from OpenStreetMap with your pictures where they were taken.

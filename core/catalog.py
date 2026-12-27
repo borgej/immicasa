@@ -30,7 +30,7 @@ from core.faces import KEPT, SCHEMA as FACES, Faces
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES, cache_key
 from core.shared import Shared
 from core.transfer import free_path, safe_name
-from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, foldered, named, wild
+from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, below, foldered, named, wild
 
 ALWAYS, ONCE, NEVER = "always", "once", "never"
 IN_CLOUD = 0x400000 | 0x1000                    # a file attribute in Windows: reading the file would download it
@@ -187,7 +187,7 @@ class Catalog(Faces):
             db.row_factory = sqlite3.Row
             db.create_function("natural", 1, _natural_kept, deterministic=True)
             db.create_function("initial", 1, initial, deterministic=True)
-            for how in (named, foldered, fits):
+            for how in (named, foldered, below, fits):
                 db.create_function(how.__name__, 2, how, deterministic=True)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
@@ -540,13 +540,13 @@ class Catalog(Faces):
         return " AND ".join(sql), values
 
     hidden: tuple[str, ...] = ()                # labels that are left out of the timeline: see core/library.py
-    shots: tuple[tuple[str, ...], str] = (), ""     # the names of screenshots, and the label they get
+    shots: tuple[tuple[str, ...], str, tuple[str, ...]] = (), "", ()    # the names of screenshots, the label they get, and folders with nothing else
 
     # ---- a label on the screenshots
-    def label_shots(self, names: tuple[str, ...], label: str) -> int:
-        """From now on those with one of these names, or in a folder with one, have the label. How many were changed.
+    def label_shots(self, names: tuple[str, ...], label: str, folders: tuple[str, ...] = ()) -> int:
+        """From now on those with one of these names, or in a folder with one, or anywhere in one of `folders`, have the label. How many were changed.
         Labels put on by this are taken off again when they no longer fit. What the user does by hand always goes first."""
-        self.shots = (names, label) if label else ((), "")
+        self.shots = (names, label, folders) if label else ((), "", ())
         with self.write() as db:
             part, values = self._shot()
             stale = [tuple(r) for r in db.execute(f"SELECT file, tag FROM auto LEFT JOIN files ON id = file WHERE tag != ? OR id IS NULL OR NOT {part}",
@@ -557,8 +557,9 @@ class Catalog(Faces):
             return len(stale) + self._label_new(db)
 
     def _shot(self) -> tuple[str, list]:
-        names = self.shots[0]
-        return f"({' OR '.join(['0', *['named(?, name) OR foldered(?, folder)'] * len(names)])})", [n for n in names for _ in range(2)]
+        names, _label, places = self.shots
+        return (f"({' OR '.join(['0', *['named(?, name) OR foldered(?, folder)'] * len(names), *['below(?, folder)'] * len(places)])})",
+                [*(n for n in names for _ in range(2)), *places])
 
     def _label_new(self, db, ids: list[str] | None = None) -> int:
         """ids: only these, which have just been read."""

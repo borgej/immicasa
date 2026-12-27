@@ -162,6 +162,84 @@ def test_what_is_said_by_hand_about_a_screenshot_stays(some):
     assert label in c.labels_of([a[0]]) and c.labels_of([other[0]]) == {"Tur": 1}
 
 
+def test_whole_folders_of_screenshots_and_their_place_in_the_list(some, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    from ui.settings_dialog import SettingsDialog
+    win, c = some, some.catalog  # noqa: F811
+    folder = win.pictures / "Fra telefonen" / "Diverse"
+    picture(folder / "abc.png", "#123456")
+    picture(win.pictures / "Fra telefonen 2" / "def.png", "#654321")
+    win.refresh()
+    win.until(lambda: c.at(str(folder / "abc.png")) and c.total() == 9 and not win.finder.running)
+    spots = lambda: [i.text(0) for i in map(win.tree.topLevelItem, range(win.tree.topLevelItemCount()))]
+    assert "Skjermbilder" not in spots()
+
+    def use(dialog):
+        monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda _p, _t, first: started.append(first) or str(folder.parent).replace("\\", "/"))
+        for _ in range(2):                      # the same one twice is there once
+            dialog._choose_folder()
+        assert dialog.shots.isChecked() and dialog.values()["shots_folders"] == [str(folder.parent)]
+        return 1
+    started = []
+    monkeypatch.setattr(SettingsDialog, "exec", use)
+    win.open_settings()
+    win.until(lambda: "Skjermbilder" in spots())
+    assert started[0] == str(win.pictures) and c.labelled("Skjermbilde") == 1 and "Skjermbilde" in c.labels_of([c.at(str(folder / "abc.png"))])
+    win.tree.setCurrentItem(win.tree.topLevelItem(spots().index("Skjermbilder")))
+    win._open_item(win.tree.currentItem())
+    win.until(lambda: win.box.view_data and win.box.view_data.total == 1)
+
+    def drop(dialog):
+        dialog.shots_folders.setCurrentRow(0)
+        dialog._drop_folder()
+        dialog.shots.setChecked(False)
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", drop)
+    win.open_settings()
+    win.until(lambda: "Skjermbilder" not in spots() and c.labelled("Skjermbilde") == 0)
+
+
+def test_folders_of_screenshots_are_found_whatever_the_capitals():
+    from core.wanted import below
+    assert below("D:\\Bilder\\SKJERM Å", "d:\\bilder\\skjerm å") and below("D:\\", "D:\\Bilder") and below("D:\\", "D:\\") and below("D:\\a", "D:\\A\\b")
+    assert not below("D:\\Bilder", "D:\\Bilder 2") and not below("D:\\Bilder\\a", "D:\\Bilder")
+
+
+def test_the_pictures_follow_the_folders_and_the_name_of_the_label(some, monkeypatch):
+    from ui.settings_dialog import SettingsDialog
+    win, c = some, some.catalog  # noqa: F811
+    folder = win.pictures / "Diverse"
+    picture(folder / "abc.png", "#123456")
+    win.refresh()
+    win.until(lambda: c.at(str(folder / "abc.png")) and not win.finder.running)
+
+    def choose(**new):
+        def use(dialog):
+            values = dialog.values() | new
+            dialog.values = lambda: values
+            return 1
+        monkeypatch.setattr(SettingsDialog, "exec", use)
+        win.open_settings()
+    choose(shots=True, hide=True, hide_names="Finnes ikke*")
+    win.until(lambda: win.catalog.hidden and win.box.view_data)
+    win.tree.setCurrentItem(win._item_for(win.tree.invisibleRootItem(), ("timeline", "Alle bilder", {})))
+    win._open_item(win.tree.currentItem())
+    win.until(lambda: win.box.view_data)
+    every = win.box.view_data.total
+    choose(shots_folders=[str(folder).upper()])
+    win.until(lambda: win.box.view_data and win.box.view_data.total == every - 1)       # out of sight without F5
+    win.until(lambda: win._item_for(win.tree.invisibleRootItem(), ("shots",)))
+    win.tree.setCurrentItem(win._item_for(win.tree.invisibleRootItem(), ("shots",)))
+    win._open_item(win.tree.currentItem())
+    win.until(lambda: win.box.view_data and win.box.view_data.total == 1)
+    choose(shots_label="Skjerm")
+    win.until(lambda: c.labelled("Skjerm") == 1)
+    win.until(lambda: win.box.view_data and win.box.view_data.total == 1 and win.tree.currentItem() and win.tree.currentItem().text(0) == "Skjermbilder")
+    choose(shots=False, hide=False)
+    win.until(lambda: win.box.view_data and win.box.view_data.total == every and win.tree.currentItem() and win.tree.currentItem().text(0) == "Alle bilder")
+
+
 def test_a_new_screenshot_is_out_of_sight_at_once(some, monkeypatch):
     from core.library import timeline_view
     from ui.settings_dialog import SettingsDialog

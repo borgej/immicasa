@@ -567,3 +567,12 @@ def test_another_model_looks_at_everything_and_keeps_the_names(lib, monkeypatch)
     assert lib.conf["faces_model"] == "buffalo_s" and turn_on.same == pytest.approx(lib.conf["faces_same"] - .1)
     lib.until(lambda: turn_on.state == DONE and lib.catalog.db.execute("SELECT model, done FROM printed").fetchone()["done"] == 1)
     assert sorted(r[0] for r in lib.catalog.db.execute("SELECT file FROM faces WHERE person = ? AND print IS NOT NULL", (person,))) == before
+
+
+def test_the_wait_for_another_model_is_told():
+    from types import SimpleNamespace
+
+    from ui.faces import WORKING, words
+    facts = {"left": 42321, "seen": 0, "faces": 0, "loose": 0}
+    assert words(SimpleNamespace(state=WORKING, facts=facts | {"again": (3, 40)})) == ("Gjør klar den nye modellen", "3 av 40 ansikter")
+    assert words(SimpleNamespace(state=WORKING, facts=facts))[0] == "Finner ansikter"

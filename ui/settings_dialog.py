@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from core import opener, parts
@@ -16,7 +18,7 @@ from ui.glass import Dialog
 from ui.faces import DONE, OFF, words as faces_words
 from ui.folders import ContactLine
 from ui.seeing import words as content_words
-from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed
+from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
 AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
 WHEELS = (("step", tr("Blar mellom bilder")), ("zoom", tr("Zoomer inn og ut")))
@@ -96,7 +98,8 @@ GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 class SettingsDialog(Dialog):
     gamma_moved = Signal(float)
 
-    def __init__(self, parent, conf: dict):
+    def __init__(self, parent, conf: dict, first_folder: str = ""):
+        """first_folder: where to begin when a folder is to be chosen."""
         super().__init__(parent)
         self.setWindowTitle(tr("Innstillinger"))
         self._was = {name: conf[name] for name in TUNED}
@@ -132,6 +135,27 @@ class SettingsDialog(Dialog):
         self.shots_state = QLabel(wordWrap=True)
         self.shots_state.setProperty("muted", True)
         self.shots_state.hide()
+        self.shots_folders = QListWidget()
+        self.shots_folders.setProperty("framed", True)
+        self.shots_folders.setFixedHeight(C.SHOT_FOLDERS)
+        self.shots_folders.setIconSize(QSize(16, 16))
+        self.shots_folders.setAccessibleName(tr("Mapper med skjermbilder"))
+        self.shots_folders.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.shots_folders.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._first_folder = first_folder
+        add = Button("folder", tr("Legg til &mappe …"), slot=self._choose_folder, kind="plain")
+        self.b_drop = Button("close", tr("&Fjern fra listen"), slot=self._drop_folder, kind="plain")
+        self.b_drop.setEnabled(False)
+        self.shots_folders.currentItemChanged.connect(lambda now, _was: self.b_drop.setEnabled(now is not None))
+        for folder in conf["shots_folders"]:
+            self._add_folder(folder)
+        self.b_folders = QWidget()
+        folders = QHBoxLayout(self.b_folders)
+        folders.setContentsMargins(0, 0, 0, 0)
+        folders.setSpacing(8)
+        folders.addWidget(add)
+        folders.addWidget(self.b_drop)
+        folders.addStretch()
         self.shots_label = QLineEdit(conf["shots_label"], placeholderText=tr("Skjermbilde"))
         self.hide_on = Check(tr("Skjul skjermbilder i visningene"), checked=conf["hide"] and conf["shots"])
         self.hide_immich = Check(tr("Skjul dem i Immich også, ut fra filnavnet"), checked=conf["hide_immich"])
@@ -273,6 +297,8 @@ class SettingsDialog(Dialog):
                 ("shots", tr("Skjermbilder i lokale filer"), tr("De kjennes på navnet til filen eller mappen. * står for hva som helst, og ; skiller navnene. "
                  "Tar du etiketten av et bilde, blir den av. Den lagres bare i ImmiCasa, ikke i filene."),
                  ((None, self.shots), (None, self.shots_state), (tr("Navn"), self.hide_names), (tr("Etikett"), self.shots_label))),
+                ("shots", tr("Mapper med skjermbilder"), tr("Alt i disse mappene, og i mappene under dem, regnes som skjermbilder, uansett hva filene heter."),
+                 ((None, self.shots_folders), (None, self.b_folders))),
                 ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker. "
                  "Ctrl+Shift+H og knappen over bildene slår det av og på."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
@@ -358,6 +384,28 @@ class SettingsDialog(Dialog):
         seeing.changed.connect(self._tell_works)
         self._tell_works()
 
+    def _add_folder(self, path: str) -> None:
+        item = QListWidgetItem(icon("folder", theme().muted), path, self.shots_folders)
+        item.setToolTip(path)
+
+    def _folders(self) -> list[str]:
+        return [self.shots_folders.item(i).text() for i in range(self.shots_folders.count())]
+
+    def _choose_folder(self) -> None:
+        there = self._folders()
+        path = QFileDialog.getExistingDirectory(self, tr("Velg en mappe med skjermbilder"), there[-1] if there else self._first_folder)
+        if not path:
+            return
+        path = os.path.normpath(path)
+        same = next((i for i, p in enumerate(there) if p.casefold() == path.casefold()), None)
+        if same is None:
+            self._add_folder(path)
+            self.shots.setChecked(True)         # or it would do nothing
+        self.shots_folders.setCurrentRow(len(there) if same is None else same)
+
+    def _drop_folder(self) -> None:
+        self.shots_folders.takeItem(self.shots_folders.currentRow())
+
     def tell_shots(self, n: int) -> None:
         self.shots_state.setText(many(n, "1 fil har etiketten nå.", "{n} filer har etiketten nå."))
         self.shots_state.show()
@@ -397,7 +445,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

@@ -331,10 +331,11 @@ class Faces:
             return before[0] != model or not before[1]
 
     def without_print(self, most: int) -> list[tuple]:
-        """Some faces of each person that somebody has named, as (id, file, place, moment): the clearest, file by file."""
-        rows = self.db.execute("SELECT * FROM (SELECT faces.id, file, x0, y0, x1, y1, at, ROW_NUMBER() OVER (PARTITION BY person ORDER BY said DESC, sure DESC) AS n "
+        """Some faces of each person that somebody has named, as (id, file, place, moment): the clearest, file by file. Those that have been
+        read count as well, so that it is not begun anew each time the app starts."""
+        rows = self.db.execute("SELECT * FROM (SELECT faces.id, file, faces.print, x0, y0, x1, y1, at, ROW_NUMBER() OVER (PARTITION BY person ORDER BY said DESC, sure DESC, faces.id) AS n "
                                "FROM faces JOIN persons ON persons.id = person JOIN files ON files.id = file "
-                               "WHERE faces.print IS NULL AND NOT gone AND (persons.name != '' OR hidden)) WHERE n <= ? ORDER BY file, at", (most,))
+                               "WHERE NOT gone AND (persons.name != '' OR hidden)) WHERE n <= ? AND print IS NULL ORDER BY file, at", (most,))
         return [(r["id"], r["file"], (r["x0"], r["y0"], r["x1"], r["y1"]), r["at"]) for r in rows]
 
     def set_print(self, face: int, print_: bytes) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime, time, timedelta
 from functools import lru_cache
@@ -72,6 +73,13 @@ def patterns(said: str) -> tuple[str, ...]:
 @lru_cache(4096)
 def foldered(word: str, folder: str) -> bool:
     return fits(word, folder, *(folder.split("\\") if wild(word) else ()))
+
+
+@lru_cache(4096)
+def below(place: str, folder: str) -> bool:
+    """The folder is this one, or somewhere in it. As in Windows, where capital letters say nothing."""
+    start = os.path.normcase(place).rstrip("\\") + "\\"
+    return (os.path.normcase(folder).rstrip("\\") + "\\").startswith(start)
 
 
 def _midnight(day: str, later: int = 0) -> float:

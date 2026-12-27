@@ -381,6 +381,21 @@ def test_the_chosen_face_comes_back_with_its_file(lib):
     assert not lib.db.execute("SELECT 1 FROM faces WHERE cover").fetchone()
 
 
+def test_a_restart_goes_on_with_the_same_faces(lib):
+    with lib.write() as db:
+        db.execute("INSERT INTO persons (id, name) VALUES ('p', 'Anna')")
+    for n in range(4):
+        look(lib, n, (LEFT, who(1)))
+        with lib.write() as db:
+            db.execute("UPDATE faces SET person = 'p'")
+    lib.printed_by("buffalo_s")
+    first = [f[0] for f in lib.without_print(2)]
+    lib.set_print(first[0], who(7))
+    assert [f[0] for f in lib.without_print(2)] == first[1:]
+    lib.set_print(first[1], who(7))
+    assert len(first) == 2 and lib.without_print(2) == []
+
+
 def test_another_model_makes_new_prints_and_the_names_stay(lib):
     a, b = look(lib, 0, (LEFT, who(1))), look(lib, 1, (RIGHT, who(2)))
     face = lib.db.execute("SELECT id FROM faces WHERE file = ?", (a,)).fetchone()[0]

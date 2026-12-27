@@ -1441,7 +1441,8 @@ class Window(QMainWindow):
         self._order_people()
 
     def open_settings(self) -> None:
-        dialog, before, hidden = SettingsDialog(self, self.conf), self.conf["gamma"], self._hides()
+        first = next((p for p, mode in self.catalog.modes().items() if mode != "never"), "") if self.catalog else ""
+        dialog, before, hidden = SettingsDialog(self, self.conf, first), self.conf["gamma"], self._hides()
         before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         dialog.follow(self.recognition, self.seeing)
@@ -1877,9 +1878,10 @@ class Window(QMainWindow):
         elif self.client:
             self._open_all()
 
-    def _shots(self) -> tuple[tuple[str, ...], str]:
-        """The names of screenshots, and the label they get. Nothing when they are to have none."""
-        return (patterns(self.conf["hide_names"]), self.conf["shots_label"] or tr("Skjermbilde")) if self.conf["shots"] else ((), "")
+    def _shots(self) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
+        """The names of screenshots, the label they get, and the folders with nothing else. Nothing when they are to have no label."""
+        return ((patterns(self.conf["hide_names"]), self.conf["shots_label"] or tr("Skjermbilde"), tuple(self.conf["shots_folders"]))
+                if self.conf["shots"] else ((), "", ()))
 
     def _hidden(self, local: bool) -> tuple[str, ...]:
         """What is out of sight among all the others: a label on the PC, and names in Immich."""
@@ -1904,9 +1906,9 @@ class Window(QMainWindow):
         """Screenshots: out of sight, or back again."""
         if not self.local and not self.conf["hide_immich"]:
             return
-        if not self.conf["hide"] and not patterns(self.conf["hide_names"]):
+        if not self.conf["hide"] and not patterns(self.conf["hide_names"]) and not (self.local and self.conf["shots_folders"]):
             self._show_hidden()
-            self.toast(tr("Skriv først hvilke navn det gjelder, i Innstillinger under Skjermbilder."))
+            self.toast(tr("Velg først navn eller mapper i Innstillinger under Skjermbilder."))
             return
         before, on = self._hides(), not self._hidden(self.local)
         self.conf["hide"] = on
@@ -1921,11 +1923,20 @@ class Window(QMainWindow):
         c = self.catalog
         if not c or c.shots == self._shots():
             return self._hide_as_chosen(before)
+        renamed, same = c.shots[1] != self._shots()[1], self._hides() == before
 
         def done(n: int) -> None:
             self._hide_as_chosen(before)
-            if n and self.local:
-                self.reload(tree_only=True)     # the label is there, or gone
+            if not (n or renamed) or not self.local:
+                return
+            if self._spec == ("shots",) and not self.conf["shots"]:         # it leaves the list
+                self._spec = "timeline", tr("Alle bilder"), {}
+                self._select_source(self._spec)
+                self._open_all()
+            elif same:                          # other pictures are out of sight than before
+                self._stale, self._entire = True, None
+                self._edition += 1
+            self.reload(tree_only=not same)     # the label is there, or gone
         self.tasks.run(lambda: c.label_shots(*self._shots()), done, self._failed)
 
     def _hide_as_chosen(self, before: tuple) -> None:
@@ -2467,6 +2478,8 @@ class Window(QMainWindow):
                                     self._videos[1] if self._videos[0] is self.client else None, "movie")
         add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
         add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
+        if self.local and self.conf["shots"]:
+            add(root, tr("Skjermbilder"), ("shots",), self.client.labelled(self._shots()[1]), "crop", "blue")
         self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
         named = [p for p in self.viewer.people if p.get("count") != 0]
         self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
@@ -2621,6 +2634,9 @@ class Window(QMainWindow):
             self._open_all(spec[1])
         elif kind == "today":                   # the date is looked up each time: the window may be open past midnight
             self._fetch_view(lambda: yearly_view(c, date.today().isoformat(), ago=True, **self._as_shown), tr("Denne dagen"), NONE_TODAY)
+        elif kind == "shots":                   # the label may get another name while they are shown
+            self._fetch_view(lambda: timeline_view(c, tr("Skjermbilder"), tagId=self._shots()[1], **self._as_shown), tr("Skjermbilder"),
+                             tr("Ingen skjermbilder her."))
         elif kind == "videos":
             self._fetch_view(lambda: videos_view(c, spec[1], **self._as_shown), spec[1], tr("Ingen videoer her."))
         elif kind == "timeline" and not spec[2]:

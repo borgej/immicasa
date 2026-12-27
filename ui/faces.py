@@ -360,27 +360,45 @@ class Recognition(QObject):
         self._say(cancel, "facts", facts)
         return ASKING if trying and facts["left"] > len(passed) else DONE
 
-    @staticmethod
-    def _print_again(cancel, engine: Engine, catalog) -> None:
+    def _print_again(self, cancel, engine: Engine, catalog) -> None:
         """Another model: those who have a name must be known to it before the pictures are looked through."""
-        drawn = None, None, None
-        for face, file, box, at in catalog.without_print(FACE_AGAIN):
-            if cancel.is_set():
-                return
+        faces, facts, told = catalog.without_print(FACE_AGAIN), catalog.face_facts(), 0.0
+
+        def draw(file: str, at: int | None):
+            """None: it is not there now, or nobody can draw it. The others will do."""
             try:
-                if drawn[:2] != (file, at):
-                    path = catalog.path(file)
-                    if os.stat(path).st_file_attributes & IN_CLOUD:
-                        continue
-                    there = [(0, None)] if at is None else film.pictures_at(path, lambda _length, at=at: [at])
-                    drawn = file, at, pixels(path) if at is None else pixels_of(there[0][1]) if there else None
-                if drawn[2] and (print_ := engine.ask("read", *drawn[2], box)):
-                    catalog.set_print(face, print_)
-            except (Stopped, Broken):
-                raise
-            except Exception:                   # it is not there now, or nobody can draw it: the others will do
-                continue
+                path = catalog.path(file)
+                if cancel.is_set() or os.stat(path).st_file_attributes & IN_CLOUD:
+                    return None
+                if at is None:
+                    return pixels(path)
+                there = film.pictures_at(path, lambda _length: [at])
+                return pixels_of(there[0][1]) if there else None
+            except Exception:
+                return None
+        pictures = deque(dict.fromkeys((file, at) for _face, file, _box, at in faces))
+        with ThreadPoolExecutor(2, thread_name_prefix="faces", initializer=_give_way) as pool:
+            ahead: deque = deque()              # drawn while the one before is read
+            shown, data = None, None
+            for n, (face, file, box, at) in enumerate(faces):
+                if time.monotonic() - told > COLOUR_TELL_S:
+                    told = time.monotonic()
+                    self._say(cancel, "facts", facts | {"again": (n, len(faces))})
+                if shown != (file, at):
+                    while pictures and len(ahead) < FACE_AHEAD:
+                        ahead.append(pool.submit(draw, *pictures.popleft()))
+                    shown, data = (file, at), ahead.popleft().result()
+                if cancel.is_set():
+                    return
+                try:
+                    if data and (print_ := engine.ask("read", *data, box)):
+                        catalog.set_print(face, print_)
+                except (Stopped, Broken):
+                    raise
+                except Exception:               # the others will do
+                    continue
         catalog.all_printed()
+        self._say(cancel, "facts", catalog.face_facts())
 
     @staticmethod
     def _in_video(cancel, engine: Engine, path: str, conf: dict) -> list[tuple]:
@@ -501,6 +519,9 @@ def words(r: Recognition) -> tuple[str, str]:
     left, seen = r.facts["left"], r.facts["seen"]
     if r.state == FETCHING:
         return tr("Laster ned ansiktsgjenkjenning"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(r.size))
+    if r.state == WORKING and "again" in r.facts:
+        n, every = r.facts["again"]
+        return tr("Gjør klar den nye modellen"), tr("{seen} av {all}", seen=number(n), all=many(every, "1 ansikt", "{n} ansikter"))
     if r.state == WORKING:
         return tr("Finner ansikter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
     if r.state == ASKING:
