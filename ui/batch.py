@@ -299,7 +299,7 @@ class BatchDialog(Dialog):
             form.addWidget(words, n, 0)
             form.addWidget(part, n, 1) if isinstance(part, QWidget) else form.addLayout(part, n, 1)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*config.DIALOG_MARGINS)
         lay.setSpacing(16)
         for part in (title, self.samples, self.use, form, self.note, row):
             lay.addWidget(part) if isinstance(part, QWidget) else lay.addLayout(part)
@@ -461,7 +461,7 @@ class RenameDialog(Dialog):
         self.note.setProperty("muted", True)
         self.ok, row = buttons(self, tr("&Gi nytt navn"), "edit")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*config.DIALOG_MARGINS)
         lay.setSpacing(14)
         lay.addWidget(title)
         lay.addWidget(self.name)

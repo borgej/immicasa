@@ -90,7 +90,7 @@ GLYPHS = {
     "down": "\ue70d", "left": "\ue76b", "back": "\ue72b", "slides": "\ue786", "turn": "\ue7ad", "crop": "\ue7a8",
     "movie": "\ue8b2", "undo": "\ue7a7", "save": "\ue74e", "save_copy": "\uea35", "info": "\ue946", "play": "\ue768", "pause": "\ue769", "place": "\ue707",
     "filter": "\ue71c", "camera": "\ue722", "zoom_in": "\ue8a3", "zoom_out": "\ue71f", "check": "\ue73e", "file": "\ue8a5",
-    "grid": "\uf0e2", "print": "\ue749", "plus": "\ue710", "minus": "\ue738", "history": "\ue81c", "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
+    "grid": "\uf0e2", "print": "\ue749", "plus": "\ue710", "minus": "\ue738", "history": "\ue81c", "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "open": "\ue8a7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
 }
 
 
@@ -452,13 +452,13 @@ def stylesheet() -> str:
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}
 
     QKeySequenceEdit {{ background: transparent; border: none; }}
-    QLineEdit, QComboBox, QSpinBox, QDateTimeEdit {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus {{ border: 2px solid {t['accent']}; padding: 0 9px; min-height: 32px; }}
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateTimeEdit {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 0 10px; min-height: 34px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; }}
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateTimeEdit:focus {{ border: 2px solid {t['accent']}; padding: 0 9px; min-height: 32px; }}
     QPlainTextEdit {{ background: {t['field']}; border: 1px solid {t['edge']}; border-radius: 6px; padding: 4px 6px; selection-background-color: {t['accent']}; selection-color: {t['on_accent']}; placeholder-text-color: {t['muted']}; }}
     QPlainTextEdit:focus {{ border: 2px solid {t['accent']}; padding: 3px 5px; }}
     QLineEdit {{ placeholder-text-color: {t['muted']}; }}
     QLineEdit:read-only {{ background: transparent; border-color: transparent; }}
-    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
+    QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
     QDateTimeEdit::drop-down {{ border: none; width: 34px; }}
     QDateTimeEdit::down-arrow {{ image: none; }}
     QDateTimeEdit:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
@@ -513,6 +513,8 @@ def stylesheet() -> str:
     QTreeWidget[framed="true"]::item, QListWidget[framed="true"]::item {{ padding: 4px 6px; border: none; }}
     QTreeWidget[framed="true"]::item:hover, QListWidget[framed="true"]::item:hover {{ background: {t['hover']}; }}
     QTreeWidget[framed="true"]::item:selected, QListWidget[framed="true"]::item:selected {{ background: {t['line']}; color: {t['text']}; }}
+    QTreeWidget[framed="true"] QHeaderView, QTreeWidget[framed="true"] QHeaderView::section {{ background: {t['canvas']}; color: {t['muted']}; border: none; }}
+    QTreeWidget[framed="true"] QHeaderView::section {{ border-bottom: 1px solid {t['line']}; padding: 4px 6px 6px 6px; }}
     QTreeWidget[framed="true"] QScrollBar:vertical {{ background: {t['canvas']}; }}
     QRadioButton {{ background: transparent; spacing: 8px; min-height: 26px; }}
     QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {t['edge']}; border-radius: 8px; background: {t['canvas']}; }}

@@ -101,14 +101,20 @@ def test_the_choice_beside_the_field_searches_at_once(some):
     win.until(lambda: len(win.box.loaded_assets()) == 1)
 
 
+def hide(win, on: bool) -> None:  # noqa: F811
+    """As the settings do it."""
+    before = win._hides()
+    win.conf |= {"hide": on, "shots": win.conf["shots"] or on}
+    win._use_shots(before)
+
+
 def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
     win, c = some, some.catalog  # noqa: F811
     assert w.patterns(" Skjermbilde *; ;Screenshot *;*") == ("skjermbilde *", "screenshot *")
-    assert not win.b_hidden.isVisible()
     win.conf["hide_names"] = "Strand_*; IMG_2023*"
-    win.hide_shots()
+    hide(win, True)
     win.until(lambda: len(win.box.loaded_assets()) == 4)
-    assert win.b_hidden.isChecked() and win.act_hide.isChecked() and win.box.view_data.total == 4
+    assert win.box.view_data.total == 4
     assert found(win, "strand", w.NAME) == ["strand_20240710_120000.jpg"]                       # looked for, and shown
     assert sum(b["count"] for b in c.buckets(folder=str(win.pictures / "Fjell"))) == 2          # and in its folder
     star = next(r["id"] for r in c.db.execute("SELECT id, name FROM files") if r["name"].startswith("strand_"))
@@ -117,13 +123,9 @@ def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
     win.search.setText("strand")
     win._look_up()
     win.until(lambda: len(win.box.loaded_assets()) == 2)
-    win.hide_shots()                                            # while something else is shown: the way back is not to the old pictures
+    hide(win, False)                                            # while something else is shown: the way back is not to the old pictures
     win._leave_hits()
     win.until(lambda: len(win.box.loaded_assets()) == 7)
-    assert win.b_hidden.isVisible() and not win.b_hidden.isChecked()
-    win.conf["hide_names"] = " ; "
-    win.hide_shots()
-    assert not win.conf["hide"] and not win.act_hide.isChecked()
 
 
 def test_the_label_on_screenshots(some, monkeypatch):

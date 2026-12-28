@@ -147,7 +147,7 @@ def test_what_is_seen_after_a_still_and_a_new_size(screen):
     QApplication.processEvents()
     screen.sink.setVideoFrame(QVideoFrame(scene(320, 200)))
     drawn(screen)
-    assert screen.ready and screen._pipe is not made and len(screen._parts) == 8
+    assert screen.ready and screen._pipe is not made and len(screen._parts) == 10
 
 
 def film(win):  # noqa: F811

@@ -14,7 +14,7 @@ from core import language, opener, settings, update
 
 language.use(settings.load()["language"])       # first of all: many texts are read when the modules below are loaded
 
-from ui import dragging                         # noqa: E402
+from ui import dragging, trouble                # noqa: E402
 from ui.theme import set_mode                   # noqa: E402
 from ui.window import Window                    # noqa: E402
 from ui.words import Words                      # noqa: E402
@@ -33,6 +33,7 @@ def main() -> int:
     set_mode(settings.load()["theme"])
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     window = Window(QIcon(str(base / "ImmiCasa.ico")))
+    trouble.listen(settings.data_dir() / "errors.log", window.toast)
     app.styleHints().colorSchemeChanged.connect(lambda _s: window.restyle())
     window.show()
     update.take_part()
@@ -44,6 +45,7 @@ def main() -> int:
         window.tasks.run(opener.keep_up, None, lambda _exc: None, quiet=True)
         window.tasks.run(update.tidy, None, lambda _exc: None, quiet=True)
         window.tasks.run(dragging.tidy, None, lambda _exc: None, quiet=True)
+        window.tasks.run(window.thumbs.tidy, None, lambda _exc: None, quiet=True)
         window.look_for_update()
     answer = app.exec()
     if window.updates.ready:

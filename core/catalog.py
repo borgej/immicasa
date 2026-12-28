@@ -100,6 +100,10 @@ class Refused(ValueError):
         self.ids = ids
 
 
+class Halted(Refused):
+    """The user stopped it."""
+
+
 MARKED = ("(id IN (SELECT file FROM marks) OR id IN (SELECT file FROM album_files) "
           f"OR id IN (SELECT file FROM labels) OR id IN (SELECT file FROM faces WHERE {KEPT}))")
 
@@ -115,17 +119,29 @@ class Catalog(Faces):
         self.database, self._draw, self._recycle = database, draw, recycle
         self._writing, self._opening = threading.RLock(), threading.Lock()
         self._moving = Shared(database)         # files get new names, in any window; always taken before _writing
+        self.damaged: Path | None = None        # where the old library is, if this is a new one because of that, and nobody has been told
+        self._untold = Path(database).with_suffix(".untold")
+        with contextlib.suppress(OSError, ValueError):         # also when there was no room to write the name
+            self.damaged = self._untold.with_name(Path(self._untold.read_text("utf-8")).name)
         self._open: dict[int, sqlite3.Connection] = {}      # by thread; threading.local starts anew for each job in Qt
         try:
             self._prepare()
         except sqlite3.DatabaseError as exc:    # damaged: keep it aside, and start over
             self.close()
-            if isinstance(exc, sqlite3.OperationalError):       # in use, or the disk is full: nothing wrong with it
+            if type(exc) is not sqlite3.DatabaseError:          # in use, the disk is full, or a mistake of ours: nothing wrong with it
                 raise
-            os.replace(database, database.with_suffix(".damaged"))
+            self.damaged = database.with_name(f"{database.stem}-{datetime.now():%Y%m%d-%H%M%S}.damaged")
+            os.replace(database, self.damaged)
+            with contextlib.suppress(OSError):  # a window with one picture has nowhere to say it: the next one does
+                self._untold.write_text(self.damaged.name, "utf-8")
             for extra in ("-wal", "-shm"):
                 Path(str(database) + extra).unlink(missing_ok=True)
             self._prepare()
+
+    def told_damaged(self) -> None:
+        self.damaged = None
+        with contextlib.suppress(OSError):
+            self._untold.unlink(missing_ok=True)
 
     def _prepare(self) -> None:
         with self.write() as db:
@@ -697,9 +713,11 @@ class Catalog(Faces):
     def has_written(self) -> bool:
         return self.db.execute("SELECT 1 FROM written LIMIT 1").fetchone() is not None
 
-    def unread(self, model: str, films: bool = False) -> list[tuple[str, int, float]]:
-        """The pictures this model has not read, as (id, size, time), the newest first. Videos take longer, and come last."""
-        return [tuple(r) for r in self.db.execute(f"SELECT id, files.size, files.mtime {self._UNREAD} ORDER BY image DESC, month DESC", (model, films))]
+    def unread(self, model: str, films: bool = False, most: int = -1, but: set[str] = frozenset()) -> list[tuple[str, int, float]]:
+        """The pictures this model has not read, as (id, size, time), the newest first. Videos take longer, and come last.
+        most: no more than so many. but: pictures to leave out."""
+        return [tuple(r) for r in self.db.execute(f"SELECT id, files.size, files.mtime {self._UNREAD} AND id NOT IN (SELECT value FROM json_each(?)) "
+                                                  "ORDER BY image DESC, month DESC LIMIT ?", (model, films, json.dumps(list(but)), most))]
 
     def read_films_again(self) -> None:
         """What has been read can be searched for until then."""
@@ -1193,15 +1211,23 @@ class Catalog(Faces):
                 {"id": i, "success": False, "error": "duplicate"} for i in ids]
 
     # ---- changes among the files
-    def trash_assets(self, ids: list[str]) -> None:
-        """To the Windows recycle bin. What Windows refuses stays where it is, also in the library."""
-        gone, kept = [], {}
+    def trash_assets(self, ids: list[str], progress=None, cancel=None) -> None:
+        """To the Windows recycle bin. What Windows refuses stays where it is, also in the library. Halted when it was stopped."""
+        gone, kept, halted = [], {}, False
         with self._moving:                      # a file that is getting a new name gets it first
             self.recover()
-            for i in ids:
+            for n, i in enumerate(ids):
+                if halted := bool(cancel and cancel.is_set()):
+                    kept |= dict.fromkeys(ids[n:], "")
+                    break
+                if len(gone) >= config.TRASH_STEP:      # so that little is wrong if the app is closed on the way
+                    self.store([], gone)
+                    gone = []
                 r = self.db.execute("SELECT path FROM files WHERE id = ?", (i,)).fetchone()
                 if r is None:                   # gone already
                     continue
+                if progress:
+                    progress(n, len(ids), Path(r["path"]).name)
                 original = self._kept(r["path"])
                 if original and self._shared(r["path"], original):
                     original = None
@@ -1212,6 +1238,8 @@ class Catalog(Faces):
                 else:
                     kept[i] = r["path"]
             self.store([], gone)
+        if halted:
+            raise Halted(tr("Stoppet. {done} av {n} filer ligger i papirkurven.", done=len(ids) - len(kept), n=len(ids)), list(kept))
         if kept:
             first = tr("«{name}»", name=Path(next(iter(kept.values()))).name)
             raise Refused(tr("{first} kunne ikke legges i papirkurven, og er ikke slettet. Er den i bruk, eller er ikke disken koblet til?", first=first) if len(ids) == 1 else

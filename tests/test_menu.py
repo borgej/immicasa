@@ -49,8 +49,8 @@ def opened(w, at=(0, 0)):
 def test_all_that_can_be_done_with_a_file(win, monkeypatch):  # noqa: F811
     v = opened(win)
     there = menu_of(win, monkeypatch)
-    assert list(there) == ["Fullskjerm", "Lysbilder herfra", "Hele bildet", "Faktisk størrelse (100 %)", "Beskjær", "Kopier",
-                           "Kopier til mappe …", "Skriv ut …", "Flytt til mappe …", "Gi nytt navn …", "Endre dato …", "Papirkurv", "Åpne med …", "Vis i Utforsker",
+    assert list(there) == ["Fullskjerm", "Lysbilder herfra", "Hele bildet", "Faktisk størrelse (100 %)", "Beskjær", "Roter mot venstre", "Roter mot høyre", "Kopier",
+                           "Eksporter …", "Legg i album …", "Skriv ut …", "Flytt til mappe …", "Gi nytt navn …", "Endre dato …", "Papirkurv", "Åpne med …", "Vis i Utforsker",
                            "Egenskaper", "Finn like bilder", "Samme dag hvert år"]
     assert not there["Hele bildet"] and all(on for text, on in there.items() if text != "Hele bildet")
     menu_of(win, monkeypatch, "Faktisk")
@@ -64,7 +64,7 @@ def test_in_immich_nothing_is_about_files(cloud, monkeypatch):  # noqa: F811
     viewing(cloud)
     there = menu_of(cloud, monkeypatch)
     assert not {"Flytt til mappe …", "Gi nytt navn …", "Åpne med …", "Vis i Utforsker", "Egenskaper"} & set(there)
-    assert {"Kopier", "Kopier til mappe …", "Fullskjerm"} <= set(there)
+    assert {"Kopier", "Eksporter …", "Legg i album …", "Flytt til låst mappe …", "Fullskjerm"} <= set(there)
 
 
 def test_windows_is_asked_about_the_file(win, monkeypatch):  # noqa: F811

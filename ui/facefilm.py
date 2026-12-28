@@ -324,6 +324,7 @@ class FaceFilmDialog(Dialog):
         self.facts.setProperty("muted", True)
         self.b_play = Button("pause", tr("&Pause"), "", self._play)
         self.b_save = Button("save", tr("&Lagre filmen …"), "", self.accept, "primary")
+        self.b_save.setDefault(True)
         self.b_save.setEnabled(False)
         b_no = Button("close", tr("&Avbryt"), "", self.reject, "plain")
         side = QVBoxLayout()

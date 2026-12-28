@@ -327,6 +327,7 @@ class CollageDialog(Dialog):
         self.missing = QLabel(wordWrap=True)
         self.missing.hide()
         self.b_save = Button("save", tr("&Lagre som bilde …"), "", self.accept, "primary")
+        self.b_save.setDefault(True)
         self.b_wall = Button("pc", tr("Bruk som bakgrunnsbil&de"), tr("På skrivebordet på denne PC-en"), self._as_wallpaper, "plain")
         self.b_print = Button("print", tr("S&kriv ut …"), tr("Se hvordan den blir på arket, og velg skriver"), self._print, "plain")
         b_no = Button("close", tr("&Avbryt"), "", self.reject, "plain")

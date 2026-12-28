@@ -470,7 +470,7 @@ class Compare(QDialog):
                 f"{Path(c.folder, c.name)}, {moment(c.asset.taken)}", Qt.TextElideMode.ElideMiddle, int(r.width())))
         p.drawText(QRectF(0, self.height() - 32, self.width(), 24), Qt.AlignmentFlag.AlignCenter,
                    (tr("Viser {shown} av {total}. ", shown=len(self.copies), total=len(g.copies)) if len(g.copies) > config.DUP_COMPARE else "") +
-                   tr("Klikk bildet du vil beholde. B beholder alle, piltastene går videre, og Esc lukker"))
+                   tr("Klikk bildet du vil beholde, eller trykk tallet (1 er det første). B beholder alle, piltastene går videre, og Esc lukker"))
 
     def mousePressEvent(self, e) -> None:
         if self.index < 0:

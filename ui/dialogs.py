@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
 from core.api import TO_CHANGE, TO_SEE
-from core.config import FACE, LABELS_SHOWN, SETUP_NAME, SETUPS_KEPT
+from core.config import DIALOG_MARGINS, FACE, LABELS_SHOWN, SETUP_NAME, SETUPS_KEPT
 from core.labels import rank, settle
 from core.library import pictures
 from core.people import key, tidy
@@ -75,7 +75,7 @@ class RightsDialog(Dialog):
         super().__init__(parent)
         self.setWindowTitle(tr("Rettigheter for API-nøkkelen"))
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         title = QLabel(tr("Rettigheter for API-nøkkelen"))
         title.setProperty("title", True)
@@ -183,7 +183,7 @@ def pick(parent, title: str, note: str, items: list[str]) -> tuple[str, bool]:
     box.editTextChanged.connect(lambda t: ok.setEnabled(bool(t.strip())))
     ok.setEnabled(bool(box.currentText().strip()))
     lay = QVBoxLayout(dialog)
-    lay.setContentsMargins(28, 24, 28, 22)
+    lay.setContentsMargins(*DIALOG_MARGINS)
     lay.setSpacing(12)
     for w in (head, text, box):
         lay.addWidget(w)
@@ -259,7 +259,7 @@ class PersonDialog(Dialog):
         row.addWidget(cancel)
         row.addWidget(self.ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         title = QLabel(tr("Hvem er dette?"))
         title.setProperty("title", True)
@@ -393,7 +393,7 @@ class JoinDialog(Dialog):
         self.list.setCurrentRow(0)
         self.list.itemDoubleClicked.connect(lambda _i: self.accept())
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         for w in (title, note, self.list):
             lay.addWidget(w)
@@ -458,6 +458,7 @@ class ShapeDialog(Dialog):
             label.setBuddy(box)
             box.setAccessibleName(name.replace("&", ""))
             box.setGroupSeparatorShown(False)
+            box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)      # the arrow keys and the wheel do it
             col = QVBoxLayout()
             col.addWidget(label)
             col.addWidget(box)
@@ -473,7 +474,7 @@ class ShapeDialog(Dialog):
         buttons.addWidget(cancel)
         buttons.addWidget(ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         lay.addWidget(title)
         lay.addWidget(note)
@@ -515,7 +516,7 @@ class SetupDialog(Dialog):
         buttons.addWidget(cancel)
         buttons.addWidget(self.ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         for w in (title, note, self.words, self.same):
             lay.addWidget(w)
@@ -577,7 +578,7 @@ class LabelDialog(Dialog):
         row.addWidget(cancel)
         row.addWidget(self.ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         for w in (title, self.name, self.list, self.hint):
             lay.addWidget(w)

@@ -6,7 +6,7 @@ from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
-from core.config import LOCAL_SEARCH_WIDTH, PICK_HEIGHT, SEARCH_WIDTH
+from core.config import DIALOG_MARGINS, LOCAL_SEARCH_WIDTH, PICK_HEIGHT, SEARCH_WIDTH
 from core.labels import rank
 from core.language import tr
 from core.wanted import CAMERA, NO_STARS, PLACES
@@ -149,7 +149,7 @@ class LocalSearch(Dialog):
         first.addWidget(self.field, 1)
         first.addWidget(self.modes)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(6)
         lay.addWidget(title)
         lay.addSpacing(6)
@@ -259,7 +259,7 @@ class SearchDialog(Dialog):
         both.addLayout(left, 2)
         both.addLayout(right, 3)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         lay.addWidget(title)
         lay.addLayout(first)

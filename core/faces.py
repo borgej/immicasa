@@ -13,6 +13,7 @@ from array import array
 from operator import mul
 
 from core.config import FACE_OVERLAP, FACE_SAME
+from core.language import tr
 from core.people import key, tidy
 from core.wanted import fits
 

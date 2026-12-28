@@ -16,8 +16,8 @@ from threading import Event
 from typing import BinaryIO
 
 from core import config
-from core.language import tr
-from core.api import ImmichError
+from core.language import many, tr
+from core.api import ImmichError, NoAnswer
 from core.labels import sidecar
 from core.problems import explain
 
@@ -39,9 +39,10 @@ def free_path(folder: Path, name: str) -> Path:
     return path
 
 
-def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Event, make=None) -> tuple[int, list[str]]:
-    """make(info) gives the new file and its ending, or None when the file itself is to be copied. A few are made ahead."""
-    done, errors = 0, []
+def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Event, make=None, notes: list[str] | None = None) -> tuple[int, list[str]]:
+    """make(info) gives the new file and its ending, or None when the file itself is to be copied. A few are made ahead.
+    notes: gets what there is to say about those that were not tried."""
+    done, errors, silent = 0, [], 0
     pool, ahead = ThreadPoolExecutor(config.BATCH_WORKERS) if make else None, deque()
     if make:
         make.stopped = cancel.is_set
@@ -62,21 +63,27 @@ def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Eve
                 break
             while pool and len(ahead) < min(config.BATCH_WORKERS + 1, len(ids) - n):
                 ahead.append(pool.submit(prepared, ids[n + len(ahead)]))
-            got, why = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel, ahead.popleft() if pool else None)
+            got, why, answer = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel, ahead.popleft() if pool else None)
             done += got
             errors += why
+            silent = 0 if answer else silent + 1
+            if silent >= config.BATCH_GIVE_UP and (rest := len(ids) - n - 1):      # each of the others would have waited as long
+                if notes is not None:
+                    notes.append(many(rest, "1 fil ble ikke prøvd, for serveren svarer ikke.", "{n} filer ble ikke prøvd, for serveren svarer ikke."))
+                break
     finally:
         if pool:
             pool.shutdown(cancel_futures=True)
     return done, errors
 
 
-def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tuple[bool, list[str]]:
+def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tuple[bool, list[str], bool]:
+    """Whether it is there, what went wrong, and whether the server answered."""
     name = asset_id
     try:
         info, new = made.result() or (None, None) if made else (client.asset(asset_id), None)
         if info is None:                    # stopped
-            return False, []
+            return False, [], True
         name = safe_name(info["originalFileName"])
         tell(name)
         if isinstance(new, Exception):
@@ -93,12 +100,12 @@ def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tupl
                 with contextlib.suppress(OSError, ValueError, OverflowError):   # Windows refuses some very old dates
                     taken = datetime.fromisoformat(info["fileCreatedAt"].replace("Z", "+00:00")).timestamp()
                     os.utime(path, (taken, taken))
-                return True, []
+                return True, [], True
         finally:
             tmp.unlink(missing_ok=True)
     except Exception as exc:                # one bad file must not stop the rest
-        return False, [f"{name}: {explain(exc)}"]
-    return False, []
+        return False, [f"{name}: {explain(exc)}"], not isinstance(exc, NoAnswer)
+    return False, [], True                  # stopped on the way
 
 
 def find_media(paths: list[str], extensions: set[str]) -> list[Path]:

@@ -181,7 +181,7 @@ def moved(paths: list[str], folder: str) -> list[str]:
     except OSError as exc:
         raise FileNotFoundError(errno.ENOENT, "", folder) from exc
     if any(os.stat(p).st_dev != os.stat(folder).st_dev for p in paths):
-        raise ValueError(tr("Filer kan bare flyttes til en mappe på samme disk. Bruk «Kopier til mappe» i stedet."))
+        raise ValueError(tr("Filer kan bare flyttes til en mappe på samme disk. Bruk «Eksporter» i stedet."))
     together: dict[str, list[str]] = {}
     for path in paths:
         together.setdefault(key(os.path.splitext(path)[0]), []).append(path)

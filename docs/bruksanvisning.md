@@ -23,7 +23,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Smart søk på PC-en:** velg **Innhold** ved siden av søkefeltet, skriv det du ser etter, for eksempel strand, fjell eller barn som bader, og trykk Enter. Første gang lastes 1,6 GB ned, og hvert bilde ses på én gang i bakgrunnen: omtrent en halvtime for 10 000 bilder. Nederst til venstre ser du hvor langt det er kommet. Mens ansikter behandles, venter det; trykk ▷ for å ta det først. Du kan søke underveis. Er smart søk på, finner **Alt** det også: treff på navn og tekst kommer først, og under **Med dette i bildet** ligger bildene som har det i seg. Klikk på «… med dette i bildet» øverst for å gå rett dit. Med **Innhold** får du bare dem. Alt skjer på PC-en din. Du kan også slå det på, slå det av og fjerne det i **Innstillinger**, **Smart søk**.
 - **Tekst i bilder på PC-en:** slå på under **Tekst i bilder** i innstillingene. Hvert bilde leses én gang i bakgrunnen, også håndskrift, men trykt tekst leses best. Etterpå finner vanlig søk bilder ut fra det som står i dem. Velg **Tekst i bildet** ved siden av søkefeltet for å finne ord der en bokstav er lest feil. Teksten som ble lest, står under «Om bildet». Første gang lastes 30 til 170 MB ned, etter hvilken modell du velger, og alt skjer på PC-en. Slå på **Se også etter tekst i videoer** for å lese videoene også. Da velger du hvor ofte det ses i videoen, og på høyst hvor mange steder. Klikk på teksten under «Om bildet» for å gå til stedet i videoen.
 - **Modell for ansikter:** i **Innstillinger**, **Personer** kan du velge mellom fire modeller, fra raskest til mest nøyaktig. Bytter du, ses alle bilder gjennom på nytt, og navnene blir stående.
-- **Skjermbilder:** slå på **Sett etikett på skjermbilder** i **Innstillinger**, **Skjermbilder**, så kjennes de på filnavnet eller mappen og får en egen etikett. Du velger navnene og etiketten selv, og kan legge til hele mapper der alt er skjermbilder, uansett filnavn. **Skjermbilder** får da et eget punkt i listen til venstre. Dette gjelder filer på PC-en, og etiketten skrives ikke i filene. Knappen med øyet over bildene (Ctrl+Shift+H) skjuler dem blant de andre bildene og viser dem igjen. De vises fortsatt i mapper og album, når du velger etiketten, og når du søker. Bilder i Immich kan skjules ut fra filnavnet.
+- **Skjermbilder:** slå på **Sett etikett på skjermbilder** i **Innstillinger**, **Skjermbilder**, så kjennes de på filnavnet eller mappen og får en egen etikett. Du velger navnene og etiketten selv, og kan legge til hele mapper der alt er skjermbilder, uansett filnavn. **Skjermbilder** får da et eget punkt i listen til venstre. Dette gjelder filer på PC-en, og etiketten skrives ikke i filene. Med **Skjul skjermbilder i visningene** på samme side holdes de utenfor blant de andre bildene. De vises fortsatt i mapper og album, når du velger etiketten, og når du søker. Bilder i Immich kan skjules ut fra filnavnet.
 - **Velge flere:** Ctrl+klikk velger ett til, Shift+klikk velger alle fram dit, og Ctrl+Shift+klikk legger en ny rekke til det du alt har valgt.
 - **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, stjerner og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
 - **Lagring:** nederst i sidelisten for Immich ser du hvor mye som er brukt.
@@ -37,16 +37,18 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
 - **Video og animasjoner:** klikk på videoen for å sette den på pause, og en gang til for å fortsette. Dobbeltklikk gir fullskjerm. Klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
-- **Lys, effekter og zoom i en video:** trykk **Rediger** (E) mens den spiller for å rotere, speile og endre lys, farge og effekt. Zoom med Ctrl og musehjulet eller knappene nederst, og dra for å flytte deg rundt. Hold inne knappen med to piler for å se den som den var, og trykk **Original** for å begynne på nytt. Bare visningen endres, aldri filen, og neste gang du åpner videoen, er den som før.
+- **Lys, effekter og zoom i en video:** trykk **Rediger** (E) mens den spiller for å rotere (også med Ctrl+R eller høyreklikk), speile og endre lys, farge og effekt. Zoom med Ctrl og musehjulet eller knappene nederst, og dra for å flytte deg rundt. Hold inne knappen med to piler for å se den som den var, og trykk **Original** for å begynne på nytt. Bare visningen endres, aldri filen, og neste gang du åpner videoen, er den som før.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
-- **Oversikt:** når du er zoomet inn, viser et lite bilde nederst til venstre hvor i bildet du er. Klikk eller dra i det for å flytte deg. Med **Skarpe piksler ved høy zoom** i innstillingene vises hvert punkt som en firkant i stedet for å glattes ut.
+- **Oversikt:** når du er zoomet inn på et bilde eller en video, viser et lite bilde nederst til venstre hvor du er. Klikk eller dra i det for å flytte deg. Med **Skarpe piksler ved høy zoom** i innstillingene vises hvert punkt som en firkant i stedet for å glattes ut.
 - **Redigering:** se under.
 - **Lysbilder og eksport.**
 
 ## Bilder på PC-en
 
-Trykk **Mapper** og velg hva som skal være med. Hver mappe kan stå på **Søk alltid**, **Søk én gang** eller **Ikke ta med**, og
-undermapper følger mappen de ligger i til du velger noe annet. Mappene vises som et tre i sidelisten.
+Trykk **Mapper** og velg hva som skal være med. Kryss av en mappe for å ta den med. Undermappene følger med, til du tar
+bort krysset på dem. En strek i boksen betyr at bare noe under mappen er med. **Hold oppdatert** til høyre betyr at nye bilder dukker
+opp av seg selv; uten den hentes bildene inn én gang. Vinduet åpner seg der mappene dine er. Med tastaturet: mellomrom krysser av
+mappen, og Shift+Mellomrom holder den oppdatert. Mappene vises som et tre i sidelisten.
 
 - Bildefilene endres bare når du lagrer en redigering eller nye EXIF-data på bildet, og da tas originalen vare på. Stjerner, album, etiketter og bildetekster lagres i appens egen database. Du kan velge at bildetekst og etiketter skal lagres i filene også, se [Etiketter](#etiketter).
 - **Høyreklikk et åpent bilde** for fullskjerm, lysbilder, hele bildet eller 100 %, beskjæring, kopiering og papirkurv. For filer på PC-en finner du også **Åpne med**, **Vis i Utforsker** og **Egenskaper**.
@@ -273,7 +275,7 @@ bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne n
 
 ## Innstillinger
 
-Innstillingene (Ctrl+, eller menyen øverst til høyre) har åtte sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store, hvor store bildene vises, hva musehjulet gjør,
+Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har åtte sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
 
 Under **Smart søk** velger du modell. Den vanlige passer for de fleste. Den største (3,6 GB) er mest treffsikker, men bruker rundt fire ganger så lang tid på bildene og mer minne. Den raskeste bruker under halvparten av tiden og er litt mindre treffsikker. Bytter du, lastes den nye ned, og alle bildene ses på nytt i bakgrunnen; så lenge finner søket bare i dem som er sett. Under **Treff** bestemmer du hvor godt et bilde må passe, hvor mange treff du høyst vil ha, og hvor like «Finn like bilder» skal være. Det virker med en gang.
@@ -322,7 +324,6 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | T | Etiketter på bildet eller de valgte bildene |
 | Ctrl+A | Velg alle bildene i visningen, eller ingen |
 | Ctrl+H / Ctrl+D | Hold utvalget / opphev utvalget |
-| Ctrl+Shift+H | Skjul eller vis skjermbilder |
 | Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre, også de valgte bildene i biblioteket |
 | Ctrl+Z / Ctrl+Y | Angre / gjør om |
 | I | Vis eller skjul panelet om bildet |

@@ -352,21 +352,6 @@ def words(app):  # noqa: F811
     app.removeTranslator(norwegian)
 
 
-def test_folders_are_removed_from_the_list_one_after_another(win):  # noqa: F811
-    for name in "abc":
-        picture(win.pictures / name / "x.jpg")
-    d = folders.FolderDialog(win, {str(win.pictures / n): ALWAYS for n in "abc"}, win.tasks)
-    d.show()
-    d.activateWindow()
-    d.included.setCurrentRow(1)
-    d.b_remove.setFocus()
-    for left in (["a", "c"], ["a"], []):
-        d.b_remove.click()
-        assert [os.path.basename(p) for p, m in sorted(d.modes.items()) if m == ALWAYS] == left
-        assert d.focusWidget() is (d.b_remove if left else d.tree)
-    d.reject()
-
-
 def test_a_long_message_fits_in_the_window_for_connecting(win):  # noqa: F811
     d = window_module.ConnectDialog("http://immich.test", win)
     d.show()

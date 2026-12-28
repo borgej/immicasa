@@ -80,6 +80,15 @@ def test_pictures_in_immich_are_fetched_when_they_are_let_go(cloud, runs, monkey
     monkeypatch.setattr("ui.window.transfer.export", lambda *a: (0, []))        # the user stops it
     held[0] = False
     assert runs.pop()[0].urls() == [] and not win._fetching
+    told = []
+    monkeypatch.setattr(win, "_report", lambda *about: told.append(about))
+    held[0] = True
+    pull(win.box, 0)
+    monkeypatch.setattr("ui.window.transfer.export", lambda *about: about[-1].append("resten") or (0, []))      # the server is gone
+    held[0] = False
+    runs.pop()[0].urls()
+    win.until(lambda: told)
+    assert told[0][-1] == ["resten"]
 
 
 def test_files_that_are_gone_are_left_out(win, runs):  # noqa: F811

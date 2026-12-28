@@ -262,25 +262,85 @@ def test_no_upload_while_immich_is_locked(win):
     assert "skrivebeskyttet" in win._toast.text() and not win.fake.uploads
 
 
-def test_the_folder_window(win):
+def boxes(item) -> tuple:
+    """What the two boxes say: 0 empty, 1 a line, 2 ticked, None for no box."""
+    return item.data(0, folders.BOX), item.data(1, folders.BOX)
+
+
+def test_the_folder_window(win, monkeypatch):
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtTest import QTest
     for name in ("Privat/a.jpg", "Privat/Dele/b.jpg"):
         picture(win.pictures / name)
-    root, private = str(win.pictures), str(win.pictures / "Privat")
-    d = folders.FolderDialog(win, {root: ALWAYS}, win.tasks)
-    top = d._add(d.tree.invisibleRootItem(), root, "Bilder")
+    root, private, share = str(win.pictures), str(win.pictures / "Privat"), str(win.pictures / "Privat" / "Dele")
+    monkeypatch.setattr(folders, "disks", lambda: [(str(win.pictures.parent), "Alt")])
+    d = folders.FolderDialog(win, {}, win.tasks)
+    d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    d.show()
+    alt = d.tree.topLevelItem(0)
+    assert boxes(alt) == (0, None) and not alt.isExpanded() and d.said.text() == "Ingen mapper er med."
+    alt.setExpanded(True)
+    win.until(lambda: alt.childCount() and alt.child(0).data(0, folders.PATH))
+    top = next(alt.child(i) for i in range(alt.childCount()) if alt.child(i).data(0, folders.PATH) == root)
     top.setExpanded(True)
     win.until(lambda: top.childCount() == 2 and top.child(1).data(0, folders.PATH))
-    d.tree.setCurrentItem(top.child(1))
-    assert d.radios[ALWAYS].isChecked()
-    d.radios[NEVER].click()
-    assert d.modes == {root: ALWAYS, private: NEVER} and top.child(1).text(1) == "Ikke ta med"
-    d.choose(root, ONCE)                        # all below does the same
-    assert d.modes == {root: ONCE} and top.child(1).text(1) == "Søk én gang" and d.included.count() == 1
-    d.included.setCurrentRow(0)
-    d.b_remove.click()
-    assert not d.modes and not d.included.count()
+
+    def click(item, column=0):
+        rect = QRectF(d.tree.visualItemRect(item))
+        rect.setLeft(d.tree.columnViewportPosition(column) + (rect.left() if column == 0 else 0))
+        rect.setWidth(d.tree.columnWidth(column) - (rect.left() if column == 0 else 0))
+        QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=d.tree.rows.boxes(rect, column).center().toPoint())
+    click(top)
+    assert d.modes == {root: ALWAYS} and boxes(top) == boxes(top.child(1)) == (2, 2) and boxes(alt) == (1, None)
+    click(top.child(1))
+    assert d.modes == {root: ALWAYS, private: NEVER} and boxes(top.child(1)) == (0, None)
+    d.choose(share, ALWAYS)
+    assert boxes(top.child(1)) == (1, None) and d.said.text() == "2 mapper er med."
+    click(top, 1)                               # those below that are left out stay so
+    assert d.modes == {root: ONCE, private: NEVER, share: ONCE} and boxes(top) == (2, 0) and "2 av dem" in d.said.text()
+    d.tree.setCurrentItem(top)
+    QTest.keyClick(d.tree, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
+    assert d.modes[root] == ALWAYS
+    QTest.mouseClick(d.tree.viewport(), Qt.MouseButton.LeftButton, pos=d.tree.visualItemRect(top).center())
+    assert d.modes[root] == ALWAYS              # the name only chooses it
+    QTest.keyClick(d.tree, Qt.Key.Key_Space)
+    assert not d.modes and boxes(top) == boxes(top.child(1)) == (0, None)
+    click(top)                                  # one click too many costs nothing
+    assert d.modes == {root: ALWAYS, private: NEVER, share: ALWAYS}
+    click(top.child(1))                         # only something below: all, nothing, and as it was
+    assert boxes(top.child(1)) == (2, 2)
+    click(top.child(1))
+    assert boxes(top.child(1)) == (0, None)
+    click(top.child(1))
+    assert d.modes == {root: ALWAYS, private: NEVER, share: ALWAYS}
+    d.grab()
     d.close()
 
+
+def test_the_folder_window_opens_where_the_folders_are(win, monkeypatch):
+    for name in ("Privat/a.jpg", "Privat/Dele/b.jpg"):
+        picture(win.pictures / name)
+    root, private, share = str(win.pictures), str(win.pictures / "Privat"), str(win.pictures / "Privat" / "Dele")
+    monkeypatch.setattr(folders, "disks", lambda: [(root, "Bilder"), (str(win.pictures.parent), "Alt")])
+    gone, away = str(win.pictures / "Borte" / "Dypt"), "\\\\borte\\bilder"
+    d = folders.FolderDialog(win, {root: ALWAYS, private: NEVER, share: ONCE, gone: ALWAYS, away: ALWAYS}, win.tasks)
+    top, other = d.tree.topLevelItem(0), d.tree.topLevelItem(1)
+    win.until(lambda: top.childCount() == 3 and top.child(2).childCount() and top.child(2).child(0).data(0, folders.PATH) == share)
+    assert top.isExpanded() and top.child(2).isExpanded() and not top.child(2).child(0).isExpanded()
+    assert not other.isExpanded() and boxes(other) == (1, None)                 # once is enough
+    assert top.child(0).data(0, folders.PATH) == gone and boxes(top.child(0)) == (2, 2)         # so that it can be taken away
+    assert d.tree.topLevelItem(2).data(0, folders.PATH) == away and d.tree.topLevelItemCount() == 3
+    assert d.tree.currentItem() is top
+    d.choose(away, NEVER)
+    assert away not in d.modes
+
+    def closed(_path):
+        raise OSError
+    monkeypatch.setattr(folders, "subfolders", closed)                          # what is included can be taken away there as well
+    d._list(other)
+    win.until(lambda: other.childCount() == 2)
+    assert other.child(0).data(0, folders.PATH) is None and other.child(1).data(0, folders.PATH) == root
+    d.close()
 
 @pytest.mark.parametrize("kind", ["jpg", "png", "bmp", "webp", "tif"])
 def test_drawing(app, tmp_path, kind):  # noqa: F811

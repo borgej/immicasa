@@ -82,7 +82,7 @@ class ExportDialog(Dialog):
             form.addWidget(part, n, 1) if isinstance(part, QWidget) else form.addLayout(part, n, 1)
         form.addWidget(self.told, 4, 1)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*config.DIALOG_MARGINS)
         lay.setSpacing(16)
         for part in (title, form, self.weight, self.note, row):
             lay.addWidget(part) if isinstance(part, QWidget) else lay.addLayout(part)

@@ -373,7 +373,7 @@ class AboutDialog(Dialog):
         self.setFixedWidth(520)
         self._marks: list[tuple[QLabel, str]] = []
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*config.DIALOG_MARGINS)
         lay.setSpacing(14)
         title = QLabel(head_)
         title.setProperty("title", True)

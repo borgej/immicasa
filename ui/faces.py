@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_ASKED, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_HINTS, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (DIALOG_MARGINS, COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_ASKED, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_HINTS, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Broken, Engine, Stopped
 from core.faces import likeness
@@ -632,7 +632,7 @@ class StartDialog(Dialog):
         self._marks: list[tuple[QLabel, str]] = []
         model = conf["faces_model"] if conf["faces_model"] in parts.MODELS else parts.USUAL
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(14)
         title = QLabel(tr("Finn personer i bildene på PC-en"))
         title.setProperty("title", True)

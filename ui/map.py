@@ -191,8 +191,11 @@ class MapView(QAbstractScrollArea):
         """The pictures on the part of the map that is seen, newest first."""
         top, bottom = self._pads
         room = QRectF(0, top, self.viewport().width(), self.viewport().height() - top - bottom)
-        found = [i for g in self._near(room) for i in g.ids if room.contains(self.spot(*self._where[i][1:]))]
-        return sorted(found, key=lambda i: self._where[i][0])
+        size, middle, where, mine = self.size_now, self.middle(), self._where, self.x - 0.5
+        left, right = (room.left() - middle.x()) / size + 0.5, (room.right() - middle.x()) / size + 0.5         # there may be tens of thousands: only sums
+        up, down = self.y + (room.top() - middle.y()) / size, self.y + (room.bottom() - middle.y()) / size
+        found = [(at[0], i) for g in self._near(room) for i in g.ids if left <= ((at := where[i])[1] - mine) % 1.0 <= right and up <= at[2] <= down]
+        return [i for _n, i in sorted(found)]
 
     def _near(self, room: QRectF) -> list[Group]:
         """Those that may be seen in this part of the window, the smallest first. There may be many thousands elsewhere."""

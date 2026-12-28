@@ -9,7 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from core import update
-from core.config import DIALOG_TEXT
+from core.config import DIALOG_MARGINS, DIALOG_TEXT
 from core.language import tr
 from core.library import file_size
 from ui.glass import Dialog
@@ -116,7 +116,7 @@ class UpdateDialog(Dialog):
         buttons.addWidget(self.later)
         buttons.addWidget(self.go)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         for w in (title, self.words, self.bar, self.problem):
             lay.addWidget(w)

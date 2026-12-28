@@ -6,7 +6,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
 from core import tags
-from core.config import EXIF_NAMES, EXIF_ROW, EXIF_WINDOW
+from core.config import DIALOG_MARGINS, EXIF_NAMES, EXIF_ROW, EXIF_WINDOW
 from core.language import many, tr
 from core.problems import explain
 from ui.dialogs import buttons
@@ -38,7 +38,8 @@ class ExifDialog(Dialog):
         """load: gives the file, on another thread. why_not: why nothing can be changed, if so."""
         super().__init__(parent)
         self.setWindowTitle(tr("EXIF-data"))
-        self.resize(*EXIF_WINDOW)
+        room = self.screen().availableGeometry()
+        self.resize(min(EXIF_WINDOW[0], room.width() - 40), min(EXIF_WINDOW[1], room.height() - 60))
         self.wanted: dict[tuple[int, int], str | None] = {}
         self._why_not, self._gone, self._filling = why_not, False, False
         self._there: list[tags.Tag] = []
@@ -69,7 +70,7 @@ class ExifDialog(Dialog):
         self.problem.setProperty("problem", True)
         self.problem.hide()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         lay.addWidget(title)
         lay.addLayout(top)

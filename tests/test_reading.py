@@ -305,6 +305,8 @@ def test_windows_takes_the_progress(app):  # noqa: F811
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QWidget
     from ui import taskbar
+    if not ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None):
+        pytest.skip("no taskbar on the desktop of the tests: run it with CI=1")
     window = QWidget()
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     window.show()

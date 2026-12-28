@@ -29,7 +29,7 @@ FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke fo
         ("actual", tr("Faktisk størrelse (100 %)")), ("width", tr("Hele bredden")),
         ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
 TAKEN = {"Left", "Right", "PgUp", "PgDown", "Esc", "Space", "Del", "Return", "Enter", "Tab", "Shift+Tab", "Home", "End",
-         "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+Shift+H", "Ctrl+D",
+         "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+D",
          "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+P", "Ctrl+4", "Ctrl+,", "Ctrl+Shift+D"}
 
 
@@ -174,7 +174,7 @@ class SettingsDialog(Dialog):
         folders.addWidget(self.b_drop)
         folders.addStretch()
         self.shots_label = QLineEdit(conf["shots_label"], placeholderText=tr("Skjermbilde"))
-        self.hide_on = Check(tr("Skjul skjermbilder i visningene"), checked=conf["hide"] and conf["shots"])
+        self.hide_on = Check(tr("Skjul skjermbilder i visningene"), checked=conf["hide"] and bool(conf["shots"] or (server and conf["hide_immich"])))
         self.hide_immich = Check(tr("Skjul dem i Immich også, ut fra filnavnet"), checked=conf["hide_immich"])
         self.hide_immich.setVisible(bool(server))
         self.hide_immich.setEnabled(self.hide_on.isChecked())
@@ -195,7 +195,7 @@ class SettingsDialog(Dialog):
         self.faces = Toggle(tr("Kjenn igjen ans&ikter"), checked=bool(conf["faces"]))
         self.tuned = {name: Tuner(*about, conf[name]) for name, about in TUNED.items()}
         self.again = Check(tr("Let gjennom alt &på nytt når jeg lagrer"))
-        usual = Button("reset", tr("Van&lige verdier"), kind="plain")
+        usual = Button("reset", tr("Vanlige &verdier"), kind="plain")
         usual.clicked.connect(lambda: [t.reset() for t in self.tuned.values()])
         by_name = lambda *names: tuple((TUNED[n][0], self.tuned[n]) for n in names)
         for w in (*self.tuned.values(), self.again, usual):
@@ -308,7 +308,7 @@ class SettingsDialog(Dialog):
         buttons.addWidget(self.ok)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*C.DIALOG_MARGINS)
         lay.setSpacing(10)
         self.pages = QStackedWidget()
         self.index = QListWidget()              # what the settings are about, at the left
@@ -362,8 +362,7 @@ class SettingsDialog(Dialog):
                  ((None, self.shots), (None, self.shots_state), (tr("Navn"), self.hide_names), (tr("Etikett"), self.shots_label))),
                 ("shots", tr("Mapper med skjermbilder"), tr("Alt i disse mappene, og i mappene under dem, regnes som skjermbilder, uansett hva filene heter."),
                  ((None, self.shots_folders), (None, self.b_folders))),
-                ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker. "
-                 "Ctrl+Shift+H og knappen over bildene slår det av og på."), ((None, self.hide_on), (None, self.hide_immich))),
+                ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),

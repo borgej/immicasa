@@ -12,6 +12,7 @@ from core.language import tr
 
 class Overview(QWidget):
     """Lies over a Canvas and is asked to follow it. Drag in it to go to another part of the picture."""
+    ROUND = 6
 
     def __init__(self, canvas: QWidget):
         super().__init__(canvas)
@@ -22,11 +23,19 @@ class Overview(QWidget):
         self.setAccessibleName(tr("Oversikt over bildet"))
         self.hide()
 
+    def _shape(self) -> QSize:
+        """The size of what is looked at."""
+        return self.canvas.image.size()
+
+    def _may(self) -> bool:
+        c = self.canvas
+        return (c.image is not None and not c.image.isNull() and c.crop is None
+                and not (c.marking or c.drawing or c.pointing or c.texts))      # the tools need all of the picture
+
     def follow(self) -> None:
         c = self.canvas
         room, whole = c.free(), c.target()
-        wanted = (c.image is not None and not c.image.isNull() and c.crop is None
-                  and not (c.marking or c.drawing or c.pointing or c.texts)     # the tools need all of the picture
+        wanted = (self._may()
                   and (whole.width() > room.width() + 1 or whole.height() > room.height() + 1)
                   and min(room.width(), room.height()) > config.OVERVIEW_ROOM)
         if not wanted:
@@ -34,7 +43,7 @@ class Overview(QWidget):
                 self.hide()
             self._small = None
             return
-        size = c.image.size().scaled(QSize(config.OVERVIEW_SIDE, config.OVERVIEW_SIDE), Qt.AspectRatioMode.KeepAspectRatio)
+        size = self._shape().scaled(QSize(config.OVERVIEW_SIDE, config.OVERVIEW_SIDE), Qt.AspectRatioMode.KeepAspectRatio)
         size = size.expandedTo(QSize(config.OVERVIEW_LEAST, config.OVERVIEW_LEAST))
         below = config.OVERVIEW_BAR if c.dark else config.OVERVIEW_EDGE
         at = QPointF(room.left() + config.OVERVIEW_EDGE, room.bottom() - size.height() - below).toPoint()      # to the right is what is said about it
@@ -55,7 +64,7 @@ class Overview(QWidget):
 
     def _inside(self) -> QRectF:
         """Where the picture is in here. A very wide one has something above and below it, to be large enough to hit."""
-        size = QSizeF(self.canvas.image.size()).scaled(QSizeF(self.size()), Qt.AspectRatioMode.KeepAspectRatio)
+        size = QSizeF(self._shape()).scaled(QSizeF(self.size()), Qt.AspectRatioMode.KeepAspectRatio)
         r = QRectF(QPointF(), size)
         r.moveCenter(QRectF(self.rect()).center())
         return r
@@ -68,17 +77,20 @@ class Overview(QWidget):
             self._small = key, shown
         return self._small[1]
 
+    def _lay(self, p: QPainter, r: QRectF, inside: QRectF) -> None:
+        p.fillRect(r, QColor("black"))
+        small = self._picture()
+        p.drawPixmap(inside, small, QRectF(small.rect()))
+
     def paintEvent(self, _e) -> None:
-        if self.canvas.image is None or self.canvas.image.isNull():
+        if self._shape().isEmpty():
             return
         p, r, part, inside = QPainter(self), QRectF(self.rect()), self.seen(), self._inside()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         shape = QPainterPath()
-        shape.addRoundedRect(r, 6, 6)
+        shape.addRoundedRect(r, self.ROUND, self.ROUND)
         p.setClipPath(shape)
-        p.fillRect(r, QColor("black"))
-        small = self._picture()
-        p.drawPixmap(inside, small, QRectF(small.rect()))
+        self._lay(p, r, inside)
         box = QRectF(inside.x() + part.x() * inside.width(), inside.y() + part.y() * inside.height(),
                      part.width() * inside.width(), part.height() * inside.height()).adjusted(1, 1, -1, -1)
         away = QPainterPath()
@@ -91,7 +103,7 @@ class Overview(QWidget):
             p.drawRect(box)
         p.setClipping(False)
         p.setPen(QPen(QColor(255, 255, 255, 150), 1))
-        p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 6, 6)
+        p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), self.ROUND, self.ROUND)
 
     def _go(self, pos: QPointF) -> None:
         r = self._inside()
@@ -114,3 +126,29 @@ class Overview(QWidget):
 
     def mouseDoubleClickEvent(self, e) -> None:
         self.mousePressEvent(e)                 # not full screen
+
+
+class FilmOverview(Overview):
+    """The same over a Screen, which draws the small film itself, on the graphics card. Here is only what lies on top of it."""
+    ROUND = 0                                   # the film has square corners
+
+    def __init__(self, screen: QWidget):
+        super().__init__(screen)
+        self.setAccessibleName(tr("Oversikt over videoen"))
+
+    def _shape(self) -> QSize:
+        return self.canvas.film().toSize()
+
+    def _may(self) -> bool:
+        return self.canvas.zoomed > 1 and not self._shape().isEmpty()
+
+    def _lay(self, p: QPainter, r: QRectF, inside: QRectF) -> None:
+        beside = QPainterPath()
+        beside.addRect(r)
+        film = QPainterPath()
+        film.addRect(inside)
+        p.fillPath(beside.subtracted(film), QColor("black"))
+
+    def film_at(self) -> QRectF | None:
+        """Where the small film is to be in the window of the large one."""
+        return None if self.isHidden() else self._inside().translated(QPointF(self.pos()))

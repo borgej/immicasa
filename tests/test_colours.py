@@ -46,10 +46,10 @@ def test_what_people_write():
 
 def test_it_is_quick():
     points = bytes(random.randrange(256) for _ in range(32 * 24 * 3))
-    began = time.perf_counter()
+    began = time.process_time()                 # what it takes, however busy the PC is with other things
     for _ in range(50):
         found(points)
-    assert (time.perf_counter() - began) / 50 < .01
+    assert (time.process_time() - began) / 50 < .01
 
 
 def test_colours_are_understood_in_english_too():

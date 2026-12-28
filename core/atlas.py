@@ -36,14 +36,24 @@ class Atlas:
 
     def __init__(self, folder: Path, tiles: str = "", search: str = "", transport=None):
         self.folder, self.tiles, self.searches = folder, tiles or config.MAP_TILES, search or config.MAP_SEARCH
-        self._web = httpx.Client(headers={"User-Agent": f"ImmiCasa/{__version__}"}, transport=transport, timeout=config.MAP_TIMEOUT,
-                                 follow_redirects=True, limits=httpx.Limits(max_connections=config.MAP_WORKERS))
+        self._through, self._client, self._making = transport, None, threading.Lock()
         self._known: dict[tuple[str, str], list[Found]] = {}
         self._turn = threading.Lock()
         self._asked = 0.0
 
+    @property
+    def _web(self) -> httpx.Client:
+        """Made when it is needed: it takes a tenth of a second, and few open the map each time."""
+        with self._making:
+            if self._client is None:
+                self._client = httpx.Client(headers={"User-Agent": f"ImmiCasa/{__version__}"}, transport=self._through, timeout=config.MAP_TIMEOUT,
+                                            follow_redirects=True, limits=httpx.Limits(max_connections=config.MAP_WORKERS))
+            return self._client
+
     def close(self) -> None:
-        self._web.close()
+        with self._making:
+            if self._client:
+                self._client.close()
 
     def tile(self, zoom: int, column: int, row: int) -> bytes:
         path = self.folder / str(zoom) / str(column) / f"{row}.png"

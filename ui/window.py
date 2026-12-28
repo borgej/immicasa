@@ -11,7 +11,7 @@ import time
 from dataclasses import asdict, replace
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -26,9 +26,9 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
-from core.catalog import IN_CLOUD, Catalog, Refused
+from core.catalog import IN_CLOUD, Catalog, Halted, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
 from core.library import (chosen_view, MONTHS, NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, Asset, Section, View, count_colours, day_view, filter_view, file_size, leave_out, one_view, only_colour, pictures, search_view, timeline_view, whole, videos_view, yearly_view)
 from core.people import together, find, in_order
@@ -168,7 +168,7 @@ class ConnectDialog(Dialog):
         row.addWidget(cancel)
         row.addWidget(ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*config.DIALOG_MARGINS)
         lay.setSpacing(6)
         where, secret = QLabel(tr("&Serveradresse")), QLabel(tr("API-&nøkkel"))
         where.setBuddy(self.server)
@@ -437,15 +437,12 @@ class Window(QMainWindow):
             act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
             act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
             looks.addAction(mark(act, glyph))
-        self.act_hide = QAction(tr("S&kjul skjermbilder\tCtrl+Shift+H"), self, checkable=True)
-        self.act_hide.triggered.connect(lambda _c=False: self.hide_shots())
-        menu.addAction(mark(self.act_hide, "hide"))
-        mark(menu.addAction(tr("&Innstillinger …\tCtrl+,"), self.open_settings), "settings")
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
+        self.b_settings = Button("settings", tip=tr("Innstillinger (Ctrl+,)"), slot=self.open_settings)
         self.switch = Switch()                  # the name of the app is in the title bar
         self.switch.setFixedWidth(240)
         self.switch.wanted.connect(self.open_source)
@@ -473,7 +470,7 @@ class Window(QMainWindow):
         self._key_refused = False
         self.locked_client: Locked | None = None        # the login to the locked folder, until the app is closed
         self.again = self._restart = False      # the app is to start once more when it has closed
-        for w in (self.b_update, self.b_lock, self.b_import, self.b_folders, more):
+        for w in (self.b_update, self.b_lock, self.b_import, self.b_folders, self.b_settings, more):
             top.addWidget(w)
 
         self.tree = Sidebar()
@@ -570,10 +567,6 @@ class Window(QMainWindow):
             w.customContextMenuRequested.connect(lambda at, w=w: self._person_shown() and self._person_menu(w.mapToGlobal(at)))
         head.addWidget(self.view_count)
         head.addStretch()
-        self.b_hidden = Button("hide", tr("Skjul skjermbilder"), slot=self.hide_shots)
-        self.b_hidden.setAccessibleName(tr("Skjul skjermbilder"))
-        self.b_hidden.setCheckable(True)
-        head.addWidget(self.b_hidden)
         head.addWidget(self.order)
         head.addWidget(self.kind)
         head.addWidget(self.colours)
@@ -631,6 +624,7 @@ class Window(QMainWindow):
         bottom.addSpacing(10)
         self._tray_words = {b: b.text() for b in (
             self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export, self.b_print, self.b_upload, self.b_trash)}
+        self._tray_tips = {b: b.toolTip() for b in self._tray_words}
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
 
@@ -645,7 +639,6 @@ class Window(QMainWindow):
         self.bar = bar = Glass(library, self.box.behind)
         self._unordered = False
         self._tight, self._needs, self._holds = 0, {}, None        # see _fit_head
-        self._show_hidden()
         bar.installEventFilter(self)
         bl = QVBoxLayout(bar)
         bl.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
@@ -1825,7 +1818,7 @@ class Window(QMainWindow):
         self.box.refresh_thumbs()
 
     def _shortcuts(self) -> None:
-        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
+        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
                            ("Ctrl+Shift+S", self.export), ("Ctrl+P", self._print_seen), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings), (KEYS, lambda: self.open_settings(debug=True))):
@@ -2083,7 +2076,6 @@ class Window(QMainWindow):
         for w in (self.b_lock, self.b_import, self.mode):
             w.setVisible(not local)
         self.where.setVisible(local)
-        self._show_hidden()
         self.b_filters.setToolTip(tr("Søk etter dato, stjerne, type og med * og ?") if local else tr("Søk etter personer, sted, dato og mer"))
         if local:
             self.storage.hide()
@@ -2155,30 +2147,6 @@ class Window(QMainWindow):
     def _hides(self) -> tuple:
         return self._hidden(True), self._hidden(False)
 
-    def _show_hidden(self) -> None:
-        on = bool(self._hidden(self.local))
-        self.act_hide.setVisible(self.local or self.conf["hide_immich"])
-        self.act_hide.setChecked(on)
-        self.b_hidden.setVisible(self.conf["shots"] if self.local else self.conf["hide_immich"])
-        self.b_hidden.setChecked(on)
-        self.b_hidden.setToolTip(tr("Skjermbildene er skjult. Klikk for å vise dem (Ctrl+Shift+H)") if on else tr("Skjul skjermbildene (Ctrl+Shift+H)"))
-
-    def hide_shots(self) -> None:
-        """Screenshots: out of sight, or back again."""
-        if not self.local and not self.conf["hide_immich"]:
-            return
-        if not self.conf["hide"] and not patterns(self.conf["hide_names"]) and not (self.local and self.conf["shots_folders"]):
-            self._show_hidden()
-            self.toast(tr("Velg først navn eller mapper i Innstillinger under Skjermbilder."))
-            return
-        before, on = self._hides(), not self._hidden(self.local)
-        self.conf["hide"] = on
-        if on and self.local:
-            self.conf["shots"] = True           # it is the label that is hidden
-        settings.save(self.conf)
-        self._use_shots(before)
-        self.toast(tr("Skjuler skjermbildene. De vises fortsatt i mapper og album, og når du søker.") if on else tr("Viser alle bildene igjen."))
-
     def _use_shots(self, before: tuple) -> None:
         """The choices about screenshots have changed: first the labels, and then what is shown."""
         c = self.catalog
@@ -2201,7 +2169,6 @@ class Window(QMainWindow):
         self.tasks.run(lambda: c.label_shots(*self._shots()), done, self._failed)
 
     def _hide_as_chosen(self, before: tuple) -> None:
-        self._show_hidden()
         if self._hides() == before:
             return
         for c in (self.client, self.catalog, self.immich):
@@ -2342,6 +2309,8 @@ class Window(QMainWindow):
         def opened(catalog):
             self._opening, jobs = False, self._when_open
             self._when_open = {}
+            if catalog.damaged:
+                self._tell_damaged(catalog)
             if "show" in jobs and not catalog.modes():
                 jobs.pop("ask", None)           # it asks about the folders itself
             for what in ("show", "ask"):
@@ -2357,6 +2326,16 @@ class Window(QMainWindow):
                 return self._failed(exc)
             self._could_not(tr("Kunne ikke åpne biblioteket: {why}", why=explain(exc)), self.open_local)
         self.tasks.run(self._library, opened, failed)
+
+    def _tell_damaged(self, catalog: Catalog) -> None:
+        path = catalog.damaged
+        catalog.told_damaged()
+        if ask(self, tr("Biblioteket var skadet"), tr("Appen har begynt på et nytt og tomt bibliotek. Bildene dine er ikke berørt, men stjerner, album, personer og etiketter "
+                                                     "som bare sto i biblioteket, er ikke med. Det gamle er tatt vare på: {path}", path=path), tr("Vis filen"), tr("&Lukk"), glyph="pc"):
+            try:
+                shell.show_file(str(path))
+            except (OSError, ValueError) as exc:
+                self._failed(exc)
 
     def _library(self) -> Catalog:
         if self.catalog is None:
@@ -3417,7 +3396,9 @@ class Window(QMainWindow):
         self.b_export.setEnabled(bool(n))
         self.b_collage.setEnabled(n > 1)
         self.b_print.setEnabled(bool(n))
-        self.b_place.setEnabled(n > 0)
+        self.b_place.setEnabled(bool(n) and writable and not trash_view)
+        for b in (self.b_star, self.b_label, self.b_album, self.b_many, self.b_place):
+            b.setToolTip(self._tray_tips[b] if writable else LOCKED)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_film.setVisible(bool(self._person_shown()) and self._tight < 4)      # it is among the choices for the person too
         self.b_missing.setVisible(bool(self._missing()))
@@ -3434,7 +3415,7 @@ class Window(QMainWindow):
         self.b_lock.setToolTip(tr("Klikk for å låse, så ingenting på Immich-serveren kan endres") if writable else
                                tr("Ingenting på Immich-serveren kan endres. Klikk for å tillate endringer"))
         self.b_trash.set_glyph("reset" if trash_view else "trash")
-        self.b_trash.setToolTip(trash_tip(trash_view, self.local))
+        self.b_trash.setToolTip(trash_tip(trash_view, self.local) if writable else LOCKED)
 
     def _show_tray(self) -> None:
         self.tray_bar.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -3460,14 +3441,16 @@ class Window(QMainWindow):
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
                         (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
             words = tr("&Gjenopprett") if b is self.b_trash and self.box.view_data and self.box.view_data.trash else self._tray_words[b]     # the buttons may be bare
-            menu.addAction(b.icon(), words, slot).setEnabled(b.isEnabled())
+            words += " …" if b in (self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export) else ""
+            words += {self.b_hold: "\tCtrl+H", self.b_star: "\t" + tr("Mellomrom"), self.b_label: "\tT", self.b_many: "\tCtrl+E", self.b_export: "\tCtrl+Shift+S", self.b_trash: "\tDelete"}.get(b, "")
+            menu.addAction(icon(b.glyph), words, slot).setEnabled(b.isEnabled())
             if b is self.b_export:
-                menu.addAction(self.b_print.icon(), tr("Skriv u&t …\tCtrl+P"), self.print_pictures).setEnabled(self.b_print.isEnabled())
+                menu.addAction(icon("print"), tr("Skriv u&t …\tCtrl+P"), self.print_pictures).setEnabled(self.b_print.isEnabled())
         menu.addSeparator()
         for glyph, text, degrees in (("turn_left", tr("Roter mot &venstre\tCtrl+Shift+R"), 270), ("turn", tr("Roter mot h&øyre\tCtrl+R"), 90)):
             menu.addAction(icon(glyph), text, lambda d=degrees: self.turn(d)).setEnabled(self.b_many.isEnabled() and any(a.is_image for a in self.tray()))
         menu.addAction(icon("duplicates"), tr("Kop&ier\tCtrl+C"), self.copy).setEnabled(self.local or len(self.tray()) == 1)
-        menu.addAction(icon("year"), tr("End&re dato …"), self.change_moment).setEnabled(bool(self.tray()) and not self.locked)
+        menu.addAction(icon("year"), tr("End&re dato …"), self.change_moment).setEnabled(bool(self.tray()) and not self.locked and not (self.box.view_data and self.box.view_data.trash))
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
         menu.addAction(icon("search"), tr("&Finn like bilder"), self.find_alike).setEnabled(len(self.box.selected) == 1)
         if not self.local and not (self.box.view_data and self.box.view_data.trash):
@@ -3482,11 +3465,11 @@ class Window(QMainWindow):
         if self.local:
             menu.addSeparator()
             if self.has_immich:
-                menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
+                menu.addAction(icon("upload"), tr("Last &opp til Immich …"), self.upload_tray)
                 menu.addAction(icon("server"), tr("Finnes det i Immi&ch?"), self.find_present)
             menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
-            menu.addAction(self.b_folders.icon(), tr("Vis i &Utforsker"), self.show_in_explorer)
+            menu.addAction(icon("folder"), tr("Vis i &Utforsker"), self.show_in_explorer)
         menu.exec(pos)
         menu.deleteLater()
 
@@ -3575,8 +3558,10 @@ class Window(QMainWindow):
             self.write_words()
         self._change(lambda: c.change_labels(ids, add, remove), done)
 
-    def add_to_album(self) -> None:
-        items, c = self.tray(), self.client
+    def add_to_album(self, items: list[Asset] | None = None) -> None:
+        if self._only_looking():
+            return
+        items, c = items or self.tray(), self.client
         if not items or not c or self.locked:
             return
         choices: dict[str, dict] = {}
@@ -3674,7 +3659,22 @@ class Window(QMainWindow):
             if lock:
                 self.thumbs.forget(ids)        # nor are they to be found on this PC
                 self.toast(many(len(ids), "Bildet er i den låste mappen.", "{n} bilder er i den låste mappen."))
-        self._change(put, done, refused)
+        if not c.is_local or len(ids) < TRASH_TOLD:
+            return self._change(put, done, refused)
+
+        def some(progress, cancel):
+            try:
+                c.trash_assets(ids, progress, cancel)
+            except Exception as exc:
+                return exc
+
+        def over(exc) -> None:
+            if exc is None:
+                self._something_else()
+                return done(None)
+            self.toast(str(exc)) if isinstance(exc, Halted) else self._failed(exc)
+            refused(exc)
+        self._transfer(tr("Flytter til papirkurven …"), some, over)
 
     # ---- viewer and slideshow
     def _open_viewer(self) -> None:
@@ -3811,7 +3811,7 @@ class Window(QMainWindow):
         some = ""
         if c.is_local:                          # Immich keeps the turn beside the file, whatever kind it is
             try:
-                stuck = [why for a in wanted if (why := render.why_not_over(c, c.asset(a.id)))]
+                stuck = [why for _i, path, _taken in c.listed([a.id for a in wanted]) if (why := render.why_not_over(c, {"originalFileName": path}))]      # without looking at the files
             except Exception as exc:
                 return self._failed(exc)
             if len(stuck) == len(wanted):
@@ -3926,7 +3926,7 @@ class Window(QMainWindow):
             except (OSError, ValueError) as exc:        # it may be gone
                 self._failed(exc)
             return
-        {"copy": self.copy, "export": self.export, "print": lambda _items: self._print_seen(), "move": self.move_files, "rename": self.rename_files,
+        {"copy": self.copy, "export": self.export, "print": lambda _items: self._print_seen(), "album": self.add_to_album, "lock": lambda items: self.trash(items, lock=True), "move": self.move_files, "rename": self.rename_files,
          "trash": self.trash, "show": lambda _items: self.show_in_explorer(asset)}[what](items)
 
     def _clip_changed(self) -> None:
@@ -3986,7 +3986,7 @@ class Window(QMainWindow):
             return
         folder = os.path.normpath(folder)
         if not covers(c, folder):
-            return self.toast(tr("Mappen er ikke med i biblioteket. Legg den til under «Mapper» først, eller bruk «Kopier til mappe»."))
+            return self.toast(tr("Mappen er ikke med i biblioteket. Legg den til under «Mapper» først, eller bruk «Eksporter»."))
         same = {}                               # the same folder may have two addresses
         for at in {os.path.dirname(path) for _i, path in there}:
             try:
@@ -4180,9 +4180,9 @@ class Window(QMainWindow):
             self._save_soon.start()
         folder = QFileDialog.getExistingDirectory(self, tr("Velg mappe for kopiene"))
         if folder:
-            make = Maker(c, shape) if shape.kind else None
-            self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make),
-                           lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
+            make, notes = Maker(c, shape) if shape.kind else None, []
+            self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make, notes),
+                           lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1], notes))
 
     def _print_seen(self) -> None:
         """The open picture, or those that are chosen."""
@@ -4275,7 +4275,7 @@ class Window(QMainWindow):
 
     def _fetch_dropped(self, c, ids: list[str]) -> list[Path]:
         """From Immich, when they have been let go. Whoever gets them waits for the answer, so this does not return before they are here."""
-        loop, answer = QEventLoop(), []
+        loop, answer, notes = QEventLoop(), [], []
         ctypes.windll.user32.ReleaseCapture()   # Windows still has the mouse, and there is a button to press
 
         def done(result) -> None:
@@ -4286,16 +4286,16 @@ class Window(QMainWindow):
         except OSError as exc:
             self._failed(exc)
             return []
-        self._transfer(tr("Henter bildene …"), lambda p, x: transfer.export(c, ids, folder, p, x), done)
+        self._transfer(tr("Henter bildene …"), lambda p, x: transfer.export(c, ids, folder, p, x, None, notes), done)
         self._fetching = True                   # one at a time, also while a stopped one is on its way out
         if not answer:
             loop.exec()
         self._fetching = False
         got, errors = answer and answer[0] or (0, [])       # nothing at all when the app was closed meanwhile
-        if got + len(errors) < len(ids):        # stopped: then none of them
+        if got + len(errors) < len(ids) and not notes:      # stopped: then none of them
             return []
-        if errors:
-            QTimer.singleShot(0, self, lambda: self._report(tr("Dra ut bilder"), many(len(ids), "Hentet {done} av 1 fil.", "Hentet {done} av {n} filer.", done=got), errors))
+        if errors or notes:
+            QTimer.singleShot(0, self, lambda: self._report(tr("Dra ut bilder"), many(len(ids), "Hentet {done} av 1 fil.", "Hentet {done} av {n} filer.", done=got), errors, notes))
         return sorted(folder.iterdir())
 
     def make_collage(self) -> None:
@@ -4622,7 +4622,7 @@ class Window(QMainWindow):
         if room <= 0:
             return
         holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), bool(self._person_shown()), self.order.isHidden(),
-                 self.kind.isHidden(), self.b_hidden.isHidden(), self._unordered, self.b_show.isHidden(),
+                 self.kind.isHidden(), self._unordered, self.b_show.isHidden(),
                  self.b_missing.isHidden(), self.name_field.isHidden(), self.b_person.isHidden())
         if holds != self._holds:                # what was needed before says nothing about this
             self._holds = holds
@@ -4648,7 +4648,7 @@ class Window(QMainWindow):
 
     def _tighten(self, level: int) -> None:
         self._tight = level
-        for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle")), (self.b_hidden, tr("Skjul skjermbilder"))):
+        for b, text in ((self.b_show, tr("&Lysbilder")), (self.b_newest, tr("Til &nyeste")), (self.b_all, tr("&Velg alle"))):
             if bool(b.text()) != (level < 1):
                 b.shorten("" if level else text)
         if bool(self.b_missing.text()) != (level < 3):         # what the user came for keeps its words the longest

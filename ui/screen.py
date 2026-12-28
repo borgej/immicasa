@@ -7,6 +7,7 @@ import random
 import struct
 import sys
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from core.config import GRAIN_ACROSS, MAX_ZOOM, WHEEL_ZOOM
 from core.edits import Edits
 from core.tone import Tone
 from ui import effects, prefs
+from ui.overview import FilmOverview
 from ui.theme import theme
 
 P, T, Space, Transfer = QVideoFrameFormat.PixelFormat, QRhiTexture.Format, QVideoFrameFormat.ColorSpace, QVideoFrameFormat.ColorTransfer
@@ -123,6 +125,7 @@ class Screen(QRhiWidget):
         self._laid = None                       # what the textures were made for
         self._planes: list[QRhiTexture] = []
         self._pipe = None
+        self.overview = FilmOverview(self)
 
     # ---- what is shown
     def _came(self, frame: QVideoFrame) -> None:
@@ -133,6 +136,7 @@ class Screen(QRhiWidget):
             first, self._frame, self._new = self._frame is None, frame, True
             self._grain_at = random.random(), random.random()
             if first:
+                self.overview.follow()
                 self.began.emit()
         self.update()
 
@@ -141,6 +145,7 @@ class Screen(QRhiWidget):
         self._waiting += 1
         self._settled.emit()                    # comes after those that are on their way from the thread of the player
         self.zoomed, self.offset = 1.0, QPointF()
+        self.overview.follow()
         self.update()
 
     def _listen(self) -> None:
@@ -160,9 +165,8 @@ class Screen(QRhiWidget):
         self.update()
 
     def show_edits(self, edits: Edits) -> None:
-        self.edits = edits
-        self.offset = self._held(self.offset)
-        self.update()
+        with self._same_place():
+            self.edits = edits
 
     def film(self) -> QSizeF:
         """The size of the film as it is meant to be seen."""
@@ -198,7 +202,31 @@ class Screen(QRhiWidget):
 
     def drag(self, by: QPointF) -> None:
         self.offset = self._held(self.offset + by)
+        self._moved()
+
+    def _moved(self) -> None:
+        self.overview.follow()
         self.update()
+
+    def free(self) -> QRectF:
+        return QRectF(self.rect())
+
+    @contextmanager
+    def _same_place(self):
+        """What is in the middle stays there when the film is turned or mirrored."""
+        size, before = self.film() * self.scale(), self._edits()
+        at = (.5 - self.offset.x() / size.width(), .5 - self.offset.y() / size.height()) if self.zoomed > 1 and not size.isEmpty() else None
+        yield
+        if at is None:
+            self.offset = self._held(self.offset)
+            return self._moved()
+        self.look_at(QPointF(*self._edits().ahead(*before.behind(*at))))
+
+    def look_at(self, place: QPointF) -> None:
+        """A place in the film, in fractions, comes to the middle."""
+        size = self.film() * self.scale()
+        self.offset = self._held(QPointF((.5 - place.x()) * size.width(), (.5 - place.y()) * size.height()))
+        self._moved()
 
     def zoom(self, factor: float, at: QPointF | None = None) -> None:
         """What is under `at` stays there. 0: all of it."""
@@ -206,14 +234,13 @@ class Screen(QRhiWidget):
         away, before = (at or middle) - middle, self.zoomed
         self.zoomed = min(MAX_ZOOM, max(1.0, before * factor)) if factor else 1.0
         self.offset = self._held(away - (away - self.offset) * (self.zoomed / before))
-        self.update()
+        self._moved()
         self.rescaled.emit()
 
     def compare(self, on: bool) -> None:
         """The film as it is in the file, for as long as the button is held."""
-        self._plain = on
-        self.offset = self._held(self.offset)
-        self.update()
+        with self._same_place():
+            self._plain = on
 
     def still(self) -> QImage:
         """What is shown now, all of it, turned but in its own light. For the automatic fixes and the small effects."""
@@ -231,6 +258,7 @@ class Screen(QRhiWidget):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self.offset = self._held(self.offset)
+        self.overview.follow()
 
     def changeEvent(self, e) -> None:
         super().changeEvent(e)
@@ -258,8 +286,8 @@ class Screen(QRhiWidget):
     def mouseReleaseEvent(self, e) -> None:
         self._from = None
 
-    def _place(self) -> QMatrix4x4:
-        form, target, edits = self._frame.surfaceFormat(), self.target(), self._edits()
+    def _place(self, target: QRectF) -> QMatrix4x4:
+        form, edits = self._frame.surfaceFormat(), self._edits()
         w, h = target.width(), target.height()
         if (self._turn() + edits.angle) % 180:
             w, h = h, w
@@ -318,18 +346,20 @@ class Screen(QRhiWidget):
         smooth, edge = QRhiSampler.Filter.Linear, QRhiSampler.AddressMode.ClampToEdge
         again = QRhiSampler.AddressMode.Repeat
         self._sampler, self._tiled = rhi.newSampler(smooth, smooth, smooth, edge, edge), rhi.newSampler(smooth, smooth, QRhiSampler.Filter.None_, again, again)
-        for part in (*self._planes, self._table, self._noise, self._values, self._sampler, self._tiled):
+        self._small_values = rhi.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, UNIFORM)        # for the overview
+        for part in (*self._planes, self._table, self._noise, self._values, self._small_values, self._sampler, self._tiled):
             self._parts.append(part)
             if not part.create():
                 raise RuntimeError(f"{type(part).__name__} {size.width()} x {size.height()}")
         shown = (self._planes + self._planes[-1:] * 2)[:3]
-        self._bound = rhi.newShaderResourceBindings()
-        self._bound.setBindings([B.uniformBuffer(0, stage.VertexStage | stage.FragmentStage, self._values),
-                                 *(B.sampledTexture(n + 1, stage.FragmentStage, t, self._sampler) for n, t in enumerate((*shown, self._table))),
-                                 B.sampledTexture(5, stage.FragmentStage, self._noise, self._tiled)])
-        self._bound.create()
+        self._bound, self._small_bound = rhi.newShaderResourceBindings(), rhi.newShaderResourceBindings()
+        for bound, values in ((self._bound, self._values), (self._small_bound, self._small_values)):
+            bound.setBindings([B.uniformBuffer(0, stage.VertexStage | stage.FragmentStage, values),
+                               *(B.sampledTexture(n + 1, stage.FragmentStage, t, self._sampler) for n, t in enumerate((*shown, self._table))),
+                               B.sampledTexture(5, stage.FragmentStage, self._noise, self._tiled)])
+            bound.create()
         pipe = rhi.newGraphicsPipeline()
-        self._parts += [self._bound, pipe]
+        self._parts += [self._bound, self._small_bound, pipe]
         pipe.setTopology(QRhiGraphicsPipeline.Topology.TriangleStrip)
         pipe.setShaderStages([QRhiShaderStage(QRhiShaderStage.Type.Vertex, _shader("film.vert.qsb")),
                               QRhiShaderStage(QRhiShaderStage.Type.Fragment, _shader("film.frag.qsb"))])
@@ -362,6 +392,7 @@ class Screen(QRhiWidget):
 
     def _draw(self, cb) -> None:
         batch, frame = self.rhi().nextResourceUpdateBatch(), self._frame
+        small = None if self._bare or frame is None else self.overview.film_at()
         if frame is not None:
             form = frame.surfaceFormat()
             laid = LAID.get(frame.pixelFormat(), PLAIN)
@@ -380,7 +411,9 @@ class Screen(QRhiWidget):
             if self._look.grain and not self._speckled:
                 self._send(batch, self._noise, random.Random(1).randbytes(GRAIN * GRAIN))
                 self._speckled = True
-            batch.updateDynamicBuffer(self._values, 0, UNIFORM, self._uniforms(form, laid, bool(curves)))
+            batch.updateDynamicBuffer(self._values, 0, UNIFORM, self._uniforms(form, laid, bool(curves), self.target()))
+            if small:
+                batch.updateDynamicBuffer(self._small_values, 0, UNIFORM, self._uniforms(form, laid, bool(curves), small))
         cb.beginPass(self.renderTarget(), QColor(Qt.GlobalColor.black) if self.dark else QColor(theme().canvas), QRhiDepthStencilClearValue(1.0, 0), batch)
         if frame is not None:
             size = self.renderTarget().pixelSize()
@@ -388,9 +421,12 @@ class Screen(QRhiWidget):
             cb.setViewport(QRhiViewport(0, 0, size.width(), size.height()))
             cb.setShaderResources()
             cb.draw(4)
+            if small:                           # it goes on in there as well
+                cb.setShaderResources(self._small_bound)
+                cb.draw(4)
         cb.endPass()
 
-    def _uniforms(self, form: QVideoFrameFormat, laid: tuple, curved: bool) -> bytes:
+    def _uniforms(self, form: QVideoFrameFormat, laid: tuple, curved: bool, target: QRectF) -> bytes:
         planes, scale, bits = laid
         full = form.colorRange() == QVideoFrameFormat.ColorRange.ColorRange_Full
         seen, size = (form.viewport(), form.frameSize()) if self._image is None else (self._image.rect(), self._image.size())
@@ -398,7 +434,7 @@ class Screen(QRhiWidget):
         k, strength = self._look, 0.0 if self._plain or self._bare else self._strength
         long = max(seen.width(), seen.height())
         radius, grain = max(1.0, k.blur * long), long / GRAIN_ACROSS * GRAIN
-        return struct.pack("72f", *self._place().data(), *to_rgb(space_of(form), full, bits).data(), *QMatrix4x4(*BT2020_TO_709).data(),
+        return struct.pack("72f", *self._place(target).data(), *to_rgb(space_of(form), full, bits).data(), *QMatrix4x4(*BT2020_TO_709).data(),
                            seen.x() / size.width(), seen.y() / size.height(), seen.width() / size.width(), seen.height() / size.height(),
                            len(planes), light, scale, float(curved),
                            k.grey, k.over, k.much, strength,

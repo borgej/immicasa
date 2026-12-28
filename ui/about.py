@@ -6,7 +6,7 @@ from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from core.config import ABOUT_ICON, COFFEE, DIALOG_TEXT, MADE_BY, SOURCE
+from core.config import DIALOG_MARGINS, ABOUT_ICON, COFFEE, DIALOG_TEXT, MADE_BY, SOURCE
 from core.language import tr
 from ui.glass import Dialog
 from ui.theme import Button, signed
@@ -57,7 +57,7 @@ class AboutDialog(Dialog):
         links.addStretch()
         links.addWidget(close)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(14)
         lay.addLayout(top)
         lay.addWidget(about)

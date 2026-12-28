@@ -138,12 +138,57 @@ class Thumbnails(QObject):
     def forget(self, ids: list[str]) -> None:
         """Pictures nobody is to find here any more, nor as they were before they were changed."""
         self._secret |= set(ids)                # before the files go: one may be on its way in
-        for ident in ids:
-            for key in [k for k in self._memory if k.startswith(ident + "-")]:
-                del self._memory[key]
-            for path in (self._dir / ident[:2]).glob(ident + "-*"):
-                with contextlib.suppress(OSError):
-                    path.unlink(missing_ok=True)
+        wanted = set(ids)
+        for key in [k for k in self._memory if k.rpartition("-")[0] in wanted]:
+            del self._memory[key]
+        for start in {i[:2] for i in wanted}:   # each folder once, however many there are
+            with contextlib.suppress(OSError):
+                for name in os.listdir(self._dir / start):
+                    if name.partition(".")[0].rpartition("-")[0] in wanted:
+                        with contextlib.suppress(OSError):
+                            os.unlink(self._dir / start / name)
+
+    def tidy(self) -> None:
+        """Now and then, on another thread: those of pictures as they were before they were changed, files that were never finished,
+        and the oldest ones when there are far too many. What is missed is only fetched again."""
+        mark = self._dir / "swept"
+        with contextlib.suppress(OSError):
+            if time.time() - mark.stat().st_mtime < config.THUMBS_SWEEP_DAYS * 86400:
+                return
+        newest: dict[str, tuple[float, int, str]] = {}
+        old: list[str] = []
+        for folder in [f for f in self._dir.iterdir() if f.is_dir()] if self._dir.exists() else []:
+            if self._stop:
+                return
+            with contextlib.suppress(OSError), os.scandir(folder) as found:
+                for f in found:
+                    if not f.is_file():
+                        continue
+                    s = f.stat()
+                    if f.name.endswith(".tmp"):
+                        if time.time() - s.st_mtime > 86400:
+                            old.append(f.path)
+                        continue
+                    ident, dash, _version = f.name.rpartition("-")
+                    if not dash or f.name.startswith("person-"):    # a face has no version
+                        ident = f.name
+                    now, was = (s.st_mtime, s.st_size, f.path), newest.get(ident)
+                    if was:
+                        old.append(min(now, was)[2])
+                    newest[ident] = max(now, was) if was else now
+            time.sleep(0.002)                   # the window goes first
+        room = sum(size for _t, size, _p in newest.values()) - config.THUMBS_DISK
+        for _t, size, path in sorted(newest.values()) if room > 0 else ():
+            if room <= 0:
+                break
+            old.append(path)
+            room -= size
+        for path in old:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+        with contextlib.suppress(OSError):
+            self._dir.mkdir(parents=True, exist_ok=True)
+            mark.write_bytes(b"")
 
     def forget_failures(self) -> None:
         with self._cond:

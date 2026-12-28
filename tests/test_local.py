@@ -449,7 +449,7 @@ def test_a_copy_is_a_new_file_beside_the_original(pc):
 def test_a_damaged_database_starts_over(tmp_path):
     (tmp_path / "library.db").write_bytes(b"dette er ikke en database" * 100)
     c = Catalog(tmp_path / "library.db", None, None)
-    assert c.total() == 0 and (tmp_path / "library.damaged").exists()
+    assert c.total() == 0 and c.damaged.exists() and c.damaged.suffix == ".damaged"
     c.close()
 
 

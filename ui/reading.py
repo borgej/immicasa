@@ -75,7 +75,7 @@ class Reading(Seeing):
                     away.add(folder)
                 return False
         with ThreadPoolExecutor(2, thread_name_prefix="text", initializer=_give_way) as pool:
-            while not cancel.is_set() and (rows := deque([r for r in catalog.unread(model, self.conf["text_film"]) if r[0] not in passed][:READ_NEXT])):
+            while not cancel.is_set() and (rows := deque(catalog.unread(model, self.conf["text_film"], READ_NEXT, passed))):
                 engine.ask("ready")             # if that fails, no picture is to blame
                 waiting: deque = deque()
                 found = []

@@ -7,7 +7,7 @@ from datetime import datetime
 from PySide6.QtCore import QDate, QTime
 from PySide6.QtWidgets import (QAbstractSpinBox, QHBoxLayout, QLabel, QPushButton, QRadioButton, QTimeEdit, QVBoxLayout)
 
-from core.config import DIALOG_TEXT
+from core.config import DIALOG_MARGINS, DIALOG_TEXT
 from core.language import many, tr
 from ui.day import DayField
 from ui.glass import Dialog
@@ -58,7 +58,7 @@ class MomentDialog(Dialog):
             label.setProperty("muted", True)
             label.setFixedWidth(DIALOG_TEXT)
         hint.setMinimumHeight(hint.heightForWidth(DIALOG_TEXT))         # the window stays as it is when the words change
-        self.b_own = signed(QPushButton(many(n, "Bruk datoen i &filen", "Bruk datoene i f&ilene")), "file")
+        self.b_own = signed(QPushButton(many(n, "Bruk datoen &i filen", "Bruk datoene i f&ilene")), "file")
         self.b_own.clicked.connect(self._as_the_files)
         self.b_own.setVisible(given)
         ok, cancel = QPushButton(tr("&Endre"), default=True), signed(QPushButton(tr("&Avbryt")), "close")
@@ -73,7 +73,7 @@ class MomentDialog(Dialog):
         buttons.addWidget(cancel)
         buttons.addWidget(ok)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 18, 20, 18)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         lay.addWidget(title)
         lay.addLayout(row)

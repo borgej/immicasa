@@ -2187,9 +2187,13 @@ class Viewer(QWidget):
         if prefs.setups:
             gone = menu.addMenu(tr("&Slett oppsett"))
             for name in prefs.setups:
-                gone.addAction(name.replace("&", "&&"), lambda n=name: self.setup_changed.emit(n, None))
+                gone.addAction(name.replace("&", "&&"), lambda n=name: self._drop_setup(n))
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.popup(self.b_setups.mapToGlobal(QPoint(0, self.b_setups.height())))
+
+    def _drop_setup(self, name: str) -> None:
+        if ask(self, tr("Slette oppsettet «{name}»?", name=name), tr("Bildene du har brukt det på, endres ikke."), tr("Slett"), glyph="trash"):
+            self.setup_changed.emit(name, None)
 
     def _use_setup(self, saved: Tone) -> None:
         if self.showing_video and saved.look not in LIVE:
@@ -2933,6 +2937,11 @@ class Viewer(QWidget):
         self._with_raw(lambda: self._present(self._render(cropped=self.canvas.crop is None), keep_zoom=same_cut))
         self._refresh()
 
+    def turn(self, degrees: int) -> None:
+        if self.asset and self.asset.is_image:
+            self._set_editing(True)             # so that the change can be seen, undone and saved
+        self._apply(self.edits.turned(degrees))
+
     def _crop_at_once(self) -> None:
         self._set_editing(True)
         self._crop_start()
@@ -3082,15 +3091,24 @@ class Viewer(QWidget):
         def add(glyph, text, slot, on=True) -> None:
             menu.addAction(icon(glyph), text, slot).setEnabled(bool(on))
         add("full", tr("F&ullskjerm\tF11"), self.toggle_full)
-        add("slides", tr("&Lysbilder herfra"), self.slideshow_wanted.emit)
+        add("slides", tr("L&ysbilder herfra"), self.slideshow_wanted.emit)
         if asset.is_image:
             add("whole", tr("&Hele bildet"), lambda: canvas.show_scale(1.0), canvas.scale != 1.0)
             add("actual", tr("Fak&tisk størrelse (100 %)"), lambda: canvas.show_scale(canvas.real), canvas.real)
             menu.addSeparator()
             add("crop", tr("&Beskjær"), self._crop_at_once, self.b_crop.isEnabled())
+        else:
+            menu.addSeparator()
+        if asset.is_image or self.live:
+            add("turn_left", tr("&Roter mot venstre\tCtrl+Shift+R"), lambda: self.turn(270), self.b_left.isEnabled())
+            add("turn", tr("R&oter mot høyre\tCtrl+R"), lambda: self.turn(90), self.b_right.isEnabled())
         menu.addSeparator()
         add("duplicates", tr("Kop&ier\tCtrl+C"), wish("copy"), self.local or asset.is_image)
-        add("save_copy", tr("K&opier til mappe …"), wish("export"))
+        add("export", tr("E&ksporter …\tCtrl+Shift+S"), wish("export"))
+        if not self.alone:                      # the library is not open there
+            add("album", tr("&Legg i album …"), wish("album"), self.writable)
+        if not self.local and not self.alone:
+            add("lock", tr("Flytt til l&åst mappe …"), wish("lock"), self.writable)
         if asset.is_image:
             add("print", tr("&Skriv ut …\tCtrl+P"), wish("print"))
         if self.local:
@@ -3101,8 +3119,8 @@ class Viewer(QWidget):
         add("trash", tr("&Papirkurv\tDelete"), wish("trash"), self.b_trash.isEnabled())
         menu.addSeparator()
         if self.local:
-            add("export", tr("&Åpne med …"), wish("open"))
-            add("pc", tr("&Vis i Utforsker"), wish("show"))
+            add("open", tr("&Åpne med …"), wish("open"))
+            add("folder", tr("&Vis i Utforsker"), wish("show"))
             add("file", tr("E&genskaper"), wish("properties"))
             menu.addSeparator()
         for glyph, text, kind in () if self.alone else (("search", tr("&Finn like bilder"), "alike"), ("today", tr("Sa&mme dag hvert år"), "yearly")):
@@ -3123,10 +3141,7 @@ class Viewer(QWidget):
         elif prefs.step_for(e):
             self.step(prefs.step_for(e))
         elif ctrl and e.key() == K.Key_R and self.b_left.isEnabled():
-            back = e.modifiers() & Qt.KeyboardModifier.ShiftModifier
-            if self.asset and self.asset.is_image:
-                self._set_editing(True)         # so that the change can be seen, undone and saved
-            self._apply(self.edits.turned(270 if back else 90))
+            self.turn(270 if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else 90)
         elif e.key() in (K.Key_Up, K.Key_Down) and self.showing_video:
             self.volume.step(1 if e.key() == K.Key_Up else -1)
         elif e.key() == K.Key_M and not ctrl and self.showing_video:

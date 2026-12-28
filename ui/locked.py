@@ -8,7 +8,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QStackedWidget, QVBoxLayout, QWidget
 
-from core.config import DIALOG_TEXT, LOCKED_SIZE
+from core.config import DIALOG_MARGINS, DIALOG_TEXT, LOCKED_SIZE
 from core.language import many, tr
 from core.library import Asset, pictures
 from core.locked import Locked
@@ -50,7 +50,7 @@ class Door(Dialog):
         self.problem.setFixedWidth(DIALOG_TEXT)
         self.problem.hide()
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(6)
         lay.addWidget(title)
         lay.addWidget(note)
@@ -262,7 +262,7 @@ class LockedWindow(Dialog):
             self.player.positionChanged.connect(lambda v: self.seek.isSliderDown() or self.seek.setValue(v))
             self.player.playbackStateChanged.connect(
                 lambda s: self.b_play.set_glyph("pause" if s == QMediaPlayer.PlaybackState.PlayingState else "play"))
-            self.player.errorOccurred.connect(lambda *_e: self.words.setText(tr("Kunne ikke spille av videoen.")))
+            self.player.errorOccurred.connect(lambda *_e: self.words.setText(tr("Kunne ikke spille av videoen. Gå tilbake og åpne den på nytt.")))
         self.player.setSource(QUrl(self.relay.url(asset.id)))
         self.player.play()
 

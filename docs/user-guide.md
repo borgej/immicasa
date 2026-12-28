@@ -23,7 +23,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Smart search on the PC:** choose **Content** beside the search field, type what you are looking for, such as beach, mountain or children swimming, and press Enter. The first time, 1.6 GB is downloaded, and each picture is looked at once in the background: about half an hour for 10,000 pictures. At the bottom left you see how far it has come. It waits while faces are being found; press ▷ to do it first. You can search meanwhile. When smart search is on, **Everything** finds these too: hits by name and text come first, and below **With this in the picture** are the pictures that have it in them. Click “… with this in the picture” at the top to go straight there. With **Content** you get only those. Everything happens on your PC. You can also turn it on, turn it off and remove it in **Settings**, **Smart search**.
 - **Text in pictures on the PC:** turn it on under **Text in pictures** in the settings. Each picture is read once in the background, handwriting too, but printed text is read best. After that the ordinary search finds pictures by what is written in them. Choose **Text in the picture** beside the search field to find words where a letter was read wrong. The text that was read is shown under “About the picture”. The first time, 30 to 170 MB is downloaded, depending on the model you choose, and everything happens on the PC. Turn on **Look for text in videos too** to read the videos as well. There you choose how often to look at the video, and in how many places at most. Click the text under “About the picture” to go to that place in the video.
 - **Model for faces:** in **Settings**, **People** you can choose between four models, from the fastest to the most accurate. If you change it, all pictures are looked through again, and the names stay.
-- **Screenshots:** turn on the label for screenshots in **Settings**, **Screenshots**, and they are known by their file name or folder and get a label of their own. You choose the names and the label, and can add whole folders where everything is a screenshot, whatever the files are called. **Screenshots** then gets an entry of its own in the list on the left. This is for files on the PC, and the label is not written in the files. The button with the eye above the pictures (Ctrl+Shift+H) hides them among the other pictures and shows them again. They are still shown in folders and albums, when you choose the label, and when you search. Pictures in Immich can be hidden by their file name.
+- **Screenshots:** turn on the label for screenshots in **Settings**, **Screenshots**, and they are known by their file name or folder and get a label of their own. You choose the names and the label, and can add whole folders where everything is a screenshot, whatever the files are called. **Screenshots** then gets an entry of its own in the list on the left. This is for files on the PC, and the label is not written in the files. With **Hide screenshots in the views** on the same page they are left out among the other pictures. They are still shown in folders and albums, when you choose the label, and when you search. Pictures in Immich can be hidden by their file name.
 - **Select several:** Ctrl+click selects one more, Shift+click selects all up to there, and Ctrl+Shift+click adds another row to what you have selected.
 - **Filters in Immich:** press **Filters** beside the search field to choose people, labels, country, region, town, camera, lens, dates, stars and more. They can be used with words or alone, and the number on the button shows how many are in use.
 - **Storage:** at the bottom of the side list for Immich you see how much is used.
@@ -37,16 +37,18 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them on the left, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
 - **Video and animations:** click the video to pause it, and once more to go on. Double-click for full screen. Click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
-- **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn, mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
+- **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn (also Ctrl+R, or a right-click), mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
 - **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
-- **Overview:** when you are zoomed in, a small picture at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
+- **Overview:** when you are zoomed in on a picture or a video, a small one at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
 - **Editing:** see below.
 - **Slide show and export.**
 
 ## Pictures on the PC
 
-Press **Folders** and choose what to include. Each folder can be set to **Always search**, **Search once** or **Leave out**, and
-subfolders follow the folder they are in until you choose otherwise. The folders are shown as a tree in the side list.
+Press **Folders** and choose what to include. Tick a folder to include it. Its subfolders are included too, until you
+clear their box. A line in the box means that only something below the folder is included. **Keep up to date** at the right means that new
+pictures turn up by themselves; without it the pictures are added once. The window opens where your folders are. With the keyboard:
+the space bar ticks the folder, and Shift+Space keeps it up to date. The folders are shown as a tree in the side list.
 
 - The picture files are only changed when you save an edit or new EXIF data on the picture, and then the original is kept. Stars, albums, labels and captions are stored in the app's own database. You can choose to save captions and labels in the files too, see [Labels](#labels).
 - **Right-click an open picture** for full screen, slide show, the whole picture or 100%, cropping, copying and trash. For files on this PC there are also **Open with**, **Show in File Explorer** and **Properties**.
@@ -145,7 +147,7 @@ The list can be divided:
 - **Probably different:** such as pictures taken right after each other. Nothing is suggested for removal here.
 - **Video:** only one still picture has been compared, unless the files are identical.
 
-The files that are not kept are moved to the trash in Immich, or to the recycle bin in Windows for local files. A local file is only moved
+The files that are not kept are moved to the trash in Immich, or to the Recycle Bin in Windows for local files. A local file is only moved
 while the one to keep is still there, unchanged. Groups where you keep several do not come back. When one picture is kept, it gets the albums, star and labels of the others. When several are kept, these are not moved.
 
 ## Where the file is
@@ -181,10 +183,10 @@ It searches what is open: the PC, or Immich. The first search on the PC takes a 
 You choose how the changes are saved:
 
 - **Save as copy** makes a new picture, “name (edited).jpg”, and the one you edited is not changed.
-- **Save on the PC** replaces the file. The original is put in the hidden folder `.immicasa-originals` beside it. **Bring back the original** is below the tools for as long as it exists, and moves the edited picture to the recycle bin. This goes for JPEG and PNG. Other types of files can only be saved as a copy. If another program changes the file later, the app cannot bring the original back, but it is still in the folder.
+- **Save on the PC** replaces the file. The original is put in the hidden folder `.immicasa-originals` beside it. **Bring back the original** is below the tools for as long as it exists, and moves the edited picture to the Recycle Bin. This goes for JPEG and PNG. Other types of files can only be saved as a copy. If another program changes the file later, the app cannot bring the original back, but it is still in the folder.
 - **Save in Immich** puts cropping, rotating and mirroring on the picture, and that can be undone there. Immich cannot store light, colour, straightening, retouching, text and effects itself. A new picture is then uploaded, which takes over the albums, star, labels, date, caption and shared links, and the old one is moved to the trash in Immich. Immich has to find the faces again, so names you have set by hand may be missing. With such changes, only JPEG and PNG can be saved in place. HEIC, WebP, RAW, GIF and pictures with motion (Live Photo) can only be saved as a copy.
 
-If you delete an edited picture on the PC, the original goes to the recycle bin too.
+If you delete an edited picture on the PC, the original goes to the Recycle Bin too.
 
 ## Map
 
@@ -275,7 +277,7 @@ place and caption in the app. Fields about how the file is laid out, and the cam
 
 ## Settings
 
-The settings (Ctrl+, or the menu at the top right) have eight pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size, how large pictures are shown, what the mouse
+The settings (Ctrl+, or the cogwheel at the top right) have eight pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size, how large pictures are shown, what the mouse
 wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
 Under **Smart search** you choose the model. The usual one suits most people. The largest (3.6 GB) is the most accurate, but takes about four times as long to go through the pictures, and more memory. The fastest takes less than half the time and is a little less accurate. When you change it, the new one is downloaded, and all the pictures are looked at again in the background; meanwhile the search only finds those that have been looked at. Under **Hits** you decide how well a picture must fit, how many hits you want at most, and how alike “Find similar pictures” should be. That takes effect at once.
@@ -324,7 +326,6 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | T | Labels on the picture or the selected pictures |
 | Ctrl+A | Select all the pictures in the view, or none |
 | Ctrl+H / Ctrl+D | Hold the selection / clear the selection |
-| Ctrl+Shift+H | Hide or show screenshots |
 | Ctrl+R / Ctrl+Shift+R | Rotate right / left, also the chosen pictures in the library |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | I | Show or hide the panel about the picture |
