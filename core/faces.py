@@ -12,7 +12,7 @@ import uuid
 from array import array
 from operator import mul
 
-from core.config import FACE_OVERLAP, FACE_SAME
+from core.config import FACE_OVERLAP, FACE_SAME, FACE_SURELY
 from core.language import tr
 from core.people import key, tidy
 from core.wanted import fits
@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS printed (model TEXT PRIMARY KEY, done INTEGER) WITHOU
 # Faces that must not be lost with the file: the user has said something about them, or about the person
 KEPT = "(said OR gone OR person IN (SELECT id FROM persons WHERE name != '' OR hidden))"
 FIELDS = "x0", "y0", "x1", "y1", "sure", "print", "person", "said", "gone", "at", "home", "cover"
+PRINTED_FIRST = "buffalo_l"                     # the model before there was a choice
 SCALE = 10000                                   # places are told as whole numbers of this, the way Immich does with pixels
 
 
@@ -342,7 +343,7 @@ class Faces:
     def printed_by(self, model: str) -> bool:
         """The prints are to be from this model. True while the faces of the persons are waiting for new ones."""
         with self.write() as db:
-            before = db.execute("SELECT model, done FROM printed").fetchone() or ("buffalo_l", 1)
+            before = db.execute("SELECT model, done FROM printed").fetchone() or (PRINTED_FIRST, 1)
             if before[0] != model:
                 db.execute("DELETE FROM printed")
                 db.execute("INSERT INTO printed VALUES (?, 0)", (model,))
@@ -351,6 +352,7 @@ class Faces:
                 db.execute("UPDATE looked SET mtime = -1")
                 aside = [(r["id"], json.loads(r["faces"] or "[]")) for r in db.execute("SELECT rowid AS id, faces FROM lost")]
                 n = FIELDS.index("print")
+                db.execute("UPDATE lost SET looked = 0 WHERE looked")
                 db.executemany("UPDATE lost SET faces = ? WHERE rowid = ?", [
                     (json.dumps([[*f[:n], None, *f[n + 1:]] for f in faces]), i) for i, faces in aside if faces])
             return before[0] != model or not before[1]
@@ -387,11 +389,26 @@ class Faces:
 
     @staticmethod
     def _faces_back(db, file: str, kept: str) -> None:
+        """They may have been found again meanwhile. What the user has said since goes before what was said then."""
+        here = db.execute(f"SELECT *, {KEPT} AS kept FROM faces WHERE file = ?", (file,)).fetchall()
         for row in json.loads(kept or "[]"):
             *rest, print_, person, said, gone, at, home, cover = [*row, None, None, None][:len(FIELDS)]    # it was shorter before 0.17, 0.24 and 0.27
+            print_ = None if print_ is None else base64.b64decode(print_)
+            person = (db.execute("SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?1), ?1)", (person,)).fetchone() or (None,))[0]
+            cover = int(bool(cover and person and not db.execute("SELECT 1 FROM faces WHERE person = ? AND cover", (person,)).fetchone()))
+            near = next((f for f in here if f["at"] == at and _shared(rest[:4], f) > FACE_SURELY), None)         # comparing prints takes longer
+            if near is None and (near := max(here, key=lambda f: _match(rest[:4], print_, f, at), default=None)) and not _match(rest[:4], print_, near, at) > 0:
+                near = None
+            if near is not None:
+                here.remove(near)
+                if (person or gone) and not near["said"] and not near["gone"] and (said or gone or not near["kept"]):
+                    db.execute("UPDATE faces SET person = ?, said = ?, gone = ?, cover = ?, print = COALESCE(print, ?), home = COALESCE(home, ?), sorted = 1 WHERE id = ?",
+                               (person, said or 0, gone or 0, cover, print_, home, near["id"]))
+                elif cover and person == near["person"]:
+                    db.execute("UPDATE faces SET cover = 1 WHERE id = ?", (near["id"],))
+                continue
             db.execute(f"INSERT INTO faces (file, {', '.join(FIELDS)}, sorted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, "
-                       "(SELECT id FROM persons WHERE id = COALESCE((SELECT person FROM joined WHERE was = ?8), ?8)), ?9, ?10, ?11, ?12, ?13, 1)",
-                       (file, *rest, print_ and base64.b64decode(print_), person, said, gone, at, home, cover or 0))
+                       "?8, ?9, ?10, ?11, ?12, ?13, ?14)", (file, *rest, print_, person, said or 0, gone or 0, at, home, cover, int(bool(person or gone))))
 
     @staticmethod
     def _faces_moved(db, file: str, move, over: bool) -> None:

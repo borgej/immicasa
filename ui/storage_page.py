@@ -16,13 +16,13 @@ from ui.dialogs import ask
 from ui.theme import Button, icon, theme
 
 ROWS = {
-    "thumbs": ("photos", tr("Miniatyrer"), tr("Små utgaver av bildene, så de vises raskt. Lages på nytt når de trengs.")),
-    "library": ("album", tr("Bibliotek"), tr("Mapper, album, etiketter, bildetekster, navn på personer og det appen har funnet i bildene.")),
+    "thumbs": ("photos", tr("Miniatyrer"), tr("Små bilder til rutenettet. Lages på nytt ved behov.")),
+    "library": ("album", tr("Bibliotek"), tr("Album, etiketter, bildetekster, personer og søkeord.")),
     "content": ("search", tr("Smart søk"), tr("Modellen som er lastet ned.")),
     "faces": ("people", tr("Ansiktsgjenkjenning"), tr("Modellen som er lastet ned.")),
     "text": ("text", tr("Tekst i bilder"), tr("Modellen som er lastet ned.")),
     "map": ("globe", tr("Kart"), tr("Kartet for stedene du har sett på.")),
-    "program": ("open", tr("Rask start"), tr("En kopi av appen, så bilder du åpner fra Utforsker, vises raskt.")),
+    "program": ("open", tr("Rask start"), tr("En kopi av appen for bilder du åpner fra Utforsker.")),
     REST: ("settings", tr("Innstillinger og annet"), tr("Valgene dine, og feil appen har skrevet ned."))}
 
 
@@ -49,7 +49,7 @@ class StoragePage(QWidget):
         top.addWidget(self.b_folder, 0, Qt.AlignmentFlag.AlignVCenter)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
+        grid.setVerticalSpacing(10)
         grid.setColumnStretch(1, 1)
         self.rows: dict[str, tuple[QLabel, list[QWidget]]] = {}
         self._marks: list[tuple[QLabel, str]] = []

@@ -308,6 +308,8 @@ FACE_ASKED = 50                 # faces of someone without a name that are compa
 FACE_GROUP = 3                  # so many alike become a person without a name
 FACE_ROOM = 1.4                 # a face is shown with this much around it
 FACE_OVERLAP = 0.4              # two frames in one picture are the same face when they share this much
+WORDS_ROOM = 65536                          # bytes. A file may have grown this much by a caption and labels, and still be the same picture
+FACE_SURELY = 0.8                           # so much of the two frames is the same that it is the same face
 FACE_FILM_GAP_S, FACE_FILM_MOST = 3, 40        # a video is looked at this often, and at most in so many places
 # What the user can set, as (least, most) in the units of the slider
 FACE_SURE_RANGE, FACE_SMALL_RANGE = (30, 90), (12, 120)         # hundredths, and pixels

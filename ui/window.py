@@ -296,6 +296,7 @@ class Window(QMainWindow):
         self.alone = False                      # see look_at
         self.catalog: Catalog | None = None             # the same the other way round
         self._connecting = self._opening = False        # to the server, and the library on the PC
+        self._one_library = threading.Lock()
         self._when_open: dict[str, Callable] = {}       # what to do when that library is open: "show" it, "ask" about folders
         self._retry = None                      # what F5 does when nothing could be opened
         self._online = False                    # False also while connecting, and after that failed
@@ -1527,6 +1528,12 @@ class Window(QMainWindow):
             self.viewer.faces.fetch_thumbs()
             self.reload(tree_only=True)
 
+    def people_came(self) -> None:
+        """From a file: see core/people_file.py."""
+        self._persons_named()
+        if self.conf["faces"]:
+            self._look_for_faces()
+
     def _persons_named(self) -> None:
         """By the user: strangers may be known now."""
         if self.local:
@@ -2338,12 +2345,15 @@ class Window(QMainWindow):
                 self._failed(exc)
 
     def _library(self) -> Catalog:
-        if self.catalog is None:
-            self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
-            self.catalog.in_files, self.catalog.sure, self.catalog.sure_film = self.conf["in_files"], self.conf["text_sure"], self.conf["text_film_sure"]
-            self.catalog.label_shots(*self._shots())
-            self.catalog.hidden = self._hidden(True)
-        return self.catalog
+        """On any thread."""
+        with self._one_library:
+            if self.catalog is None:
+                catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
+                catalog.in_files, catalog.sure, catalog.sure_film = self.conf["in_files"], self.conf["text_sure"], self.conf["text_film_sure"]
+                catalog.label_shots(*self._shots())
+                catalog.hidden = self._hidden(True)
+                self.catalog = catalog
+            return self.catalog
 
     def open_local(self) -> None:
         self._connects += 1                     # a server that is still answering must not take over

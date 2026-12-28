@@ -21,6 +21,7 @@ from ui.faces import DONE, OFF, words as faces_words
 from ui.folders import ContactLine
 from ui.reading import words as text_words
 from ui.seeing import words as content_words
+from ui.keep_people import KeepPeople
 from ui.storage_page import StoragePage
 from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
@@ -294,7 +295,7 @@ class SettingsDialog(Dialog):
         light.addWidget(reset)
         self.language = self._choice(((k, tr("Som Windows") if k == "system" else name) for k, name in CHOICES.items()), conf["language"])
         self.language.set_glyphs("pc", "globe", "globe")
-        self.storage = StoragePage(parent)
+        self.storage, self.keep_people = StoragePage(parent), KeepPeople(parent)
         self.problem = QLabel(wordWrap=True)
         self.problem.setProperty("problem", True)
         self.ok = QPushButton(tr("&Lagre"), default=True)
@@ -365,8 +366,10 @@ class SettingsDialog(Dialog):
                 ("shots", tr("Mapper med skjermbilder"), tr("Alt i disse mappene, og i mappene under dem, regnes som skjermbilder, uansett hva filene heter."),
                  ((None, self.shots_folders), (None, self.b_folders))),
                 ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker."), ((None, self.hide_on), (None, self.hide_immich))),
-                ("data", tr("Lokale data"), tr("Alt appen lagrer på denne PC-en. Bildene dine ligger der de er og er ikke regnet med. Det gjelder også originalene av bilder du har redigert: "
-                 "de ligger i en skjult mappe ved siden av bildet. API-nøkkelen til Immich ligger i Windows."), ((None, self.storage),)),
+                ("data", tr("Lokale data"), tr("Alt appen lagrer på denne PC-en. Bildene dine er ikke regnet med, og heller ikke originalene av dem du har redigert: "
+                 "de ligger i en skjult mappe ved siden av bildet."), ((None, self.storage),)),
+                ("data", tr("Ta vare på personene"), tr("Navn, skjulte personer, hovedbilder og ansikter i lokale filer, til du starter på nytt eller får ny PC. Bildene er ikke med. "
+                 "Filen viser hvem som er på bildene dine, så legg den et trygt sted."), ((None, self.keep_people),)),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),

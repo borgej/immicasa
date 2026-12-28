@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, w
 # moving: files that are getting new names right now. picture: its id; kind: empty for the picture itself, and for the notes
 # beside it which of `rename.notes` it is; goal: the name it should have if anything goes wrong; other: the new one; now: where
 # it was last seen; waits: 1 for a file that will get its goal later, since it is in use or its disk is away.
-# lost: stars, captions and albums of files that are gone, until the same file turns up again.
+# lost: stars, captions and albums of files that are gone, until the same file turns up again. looked: only in those that came from a
+# file with persons (core/people_file.py): 1 when the picture has been searched for faces. proof: see `same_picture`.
 COLUMNS = ("id path folder name size mtime image width height taken month make model aperture exposure iso focal lat lon "
            "caption duration words shot whole fresh place").split()
 
@@ -90,6 +91,16 @@ def inside(folder: str) -> tuple[str, list[str]]:
     """SQL for everything in a folder and below it."""
     start = folder.rstrip("\\") + "\\"
     return "(folder = ? OR (folder >= ? AND folder < ?))", [folder, start, start[:-1] + "]"]    # ] comes after \
+
+
+def proof(row) -> str:
+    """What tells that a file with another size and time still is the same picture."""
+    return json.dumps([row["width"], row["height"], row["shot"]])
+
+
+def same_picture(known: str | None, size: int, row) -> bool:
+    """A caption or labels may have been written in the file since."""
+    return known == proof(row) and (bool(row["shot"]) or abs(row["size"] - size) < config.WORDS_ROOM)
 
 
 class Refused(ValueError):
@@ -165,6 +176,9 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE marks ADD COLUMN was_time TEXT")
             if "moment" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:
                 db.execute("ALTER TABLE lost ADD COLUMN moment TEXT")
+            if "looked" not in [c["name"] for c in db.execute("PRAGMA table_info(lost)")]:    # made before 0.55
+                db.execute("ALTER TABLE lost ADD COLUMN looked INTEGER")
+                db.execute("ALTER TABLE lost ADD COLUMN proof TEXT")
             if "face" not in [c["name"] for c in db.execute("PRAGMA table_info(persons)")]:   # made before 0.18
                 db.execute("ALTER TABLE persons ADD COLUMN face BLOB")
             if "cover" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:    # made before 0.27
@@ -420,16 +434,20 @@ class Catalog(Faces):
         with self._moving, self.write() as db:
             if not self.store([], gone, cancel):
                 return False
-            lost = db.execute("SELECT rowid, * FROM lost").fetchall()
+            lost = db.execute("SELECT rowid, path, name, size, mtime, star, note, albums, just_now, labels, waiting, spot, moment, looked, proof FROM lost").fetchall()     # the faces may be many
             if lost:
                 places: dict[tuple, list] = {}
-                for r in db.execute("SELECT id, path, name, size, mtime FROM files WHERE fresh"):
+                for r in db.execute("SELECT id, path, name, size, mtime, width, height, shot FROM files WHERE fresh"):
                     places.setdefault((r["size"], r["mtime"]), []).append(r)
+                paths = {os.path.normcase(r["path"]): r for here in places.values() for r in here}
                 alike: dict[tuple, int] = {}
                 for _path, *key in {(x["path"], x["size"], x["mtime"]) for x in lost}:
                     alike[tuple(key)] = alike.get(tuple(key), 0) + 1
+                claimed: set[str] = set()
                 back: dict[tuple, sqlite3.Row] = {}         # a folder can have been taken out more than once
-                for x in reversed(lost):                    # the last word first
+                # The last word first. Of those from a file with persons, the ones that are where they were go before all others: a copy may lie elsewhere
+                exact = {(r["path"], *key) for key, here in places.items() for r in here}
+                for x in sorted(reversed(lost), key=lambda x: 1 if x["looked"] is None else 0 if (x["path"], x["size"], x["mtime"]) in exact else 2):
                     key = x["size"], x["mtime"]
                     here = places.get(key, [])
                     again = back.get((x["path"], *key))
@@ -438,10 +456,16 @@ class Catalog(Faces):
                     if (new is None and x["just_now"] and len(here) == alike[key] == 1      # a new name, and no doubt
                             and Path(here[0]["name"]).suffix.lower() == Path(x["name"]).suffix.lower()):
                         new = here[0]
+                    if new is None and x["looked"] is not None:         # it has got a caption or something else since
+                        new = paths.get(os.path.normcase(x["path"]))
+                        if new is not None and (new["id"] in claimed or not same_picture(x["proof"], x["size"], new)):
+                            new = None
                     if new is None:
                         continue
-                    if not again:
+                    if not again and new in here:
                         here.remove(new)
+                    claimed.add(new["id"])
+                    if not again:
                         back[x["path"], *key] = new
                     if x["star"] is not None:
                         db.execute("INSERT OR IGNORE INTO marks (file, star, note, at_lat, at_lon, at_time) VALUES (?, ?, ?, ?, ?, ?)",
@@ -453,7 +477,12 @@ class Catalog(Faces):
                             db.execute("DELETE FROM labels WHERE file = ? AND tag = ?", (new["id"], label))
                     db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
                                    [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
-                    self._faces_back(db, new["id"], x["faces"])
+                    self._faces_back(db, new["id"], db.execute("SELECT faces FROM lost WHERE rowid = ?", (x["rowid"],)).fetchone()[0])
+                    if x["looked"] is not None:
+                        if x["looked"] and (new["size"], new["mtime"]) == key:
+                            db.execute("INSERT OR IGNORE INTO looked (file, size, mtime) VALUES (?, ?, ?)", (new["id"], *key))
+                        db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
+                        continue
                     self._apply_labels(db, [new["id"]])
                     self._apply_moments(db, [new["id"]])
                     self._find_words(db, [new["id"]])
