@@ -145,7 +145,7 @@ class Suggestions(QListWidget):
 
     def place(self) -> None:
         at = self._field.mapTo(self.window(), QPoint(0, self._field.height() + 4))
-        self.setGeometry(at.x(), at.y(), self._field.width(), self.count() * SUGGEST_ROW + 2 * EDGE)
+        self.setGeometry(at.x(), at.y(), self._field.width(), self.count() * SUGGEST_ROW + 2 * (EDGE + self.frameWidth()))
 
     def hideEvent(self, e) -> None:
         QApplication.instance().removeEventFilter(self)

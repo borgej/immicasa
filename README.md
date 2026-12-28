@@ -24,7 +24,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere, and an ordinary search shows them below the hits by name.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name.
 - **Text in pictures on the PC:** find receipts, signs, letters and notes by what is written in them, handwriting too. Turned on in the settings, and nothing is sent anywhere. Videos too, if you want, and a click takes you to the place in the video.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
@@ -58,6 +58,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 **The app itself**
 
 - Works just as well without Immich: then there is nothing about Immich to see. Add a server in the settings when you want one.
+- Finding faces, text and content goes on in the background, one after the other. You see how far it has come in the side list and on the button in the taskbar, and can pause it.
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
 - English and Norwegian, and shortcuts for nearly everything.
 - Tells you when there is a new version, and updates itself if you like.
@@ -78,31 +79,44 @@ Click *Edit* while you look at a picture. The tools are on three tabs, and you s
 
 Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
 
-Search in Immich by content, and narrow it by people, labels, place, camera, dates and stars:
+Many of the effects work on videos too, while they play. The file is not changed:
 
-![Searching in Immich with filters](docs/sok.jpg)
+![A video shown with an effect](docs/video-effekter.jpg)
 
-On the PC, search in one kind of place, with * and ?, and between dates:
+All the EXIF data in a picture can be seen, and changed in JPEG and PNG on the PC:
 
-![Searching in local files with filters](docs/lokalsok.jpg)
+![The window with the EXIF data of a picture](docs/exif.jpg)
+
+## Finding pictures
+
+Type “beach”. Those with the word in the name, folder, label or text come first, and below them those with a beach in the picture:
+
+![Local pictures found by name and by what is in them](docs/smartsok.jpg)
 
 The search field suggests what is in your library, and remembers your last searches:
 
 ![Suggestions below the search field](docs/forslag.jpg)
 
-Smart search on the PC, for “beach”:
-
-![Local pictures found by what is in them](docs/smartsok.jpg)
-
-Choose how thoroughly faces are looked for, in pictures and in videos:
-
-![The settings for people](docs/innstillinger.jpg)
+| In Immich | On the PC |
+| :---: | :---: |
+| ![Searching in Immich with filters](docs/sok.jpg) | ![Searching in local files with filters](docs/lokalsok.jpg) |
+| By content, narrowed by people, labels, place, camera, dates and stars. | In one kind of place, with * and ?, and between dates. |
 
 Your pictures on a map:
 
 ![Pictures on a map](docs/kart.jpg)
 
-Choose several pictures to put them together in a collage:
+## Faces and text
+
+Both are found on your own PC, and you choose the model and how thorough it is, in pictures and in videos:
+
+| People | Text in pictures |
+| :---: | :---: |
+| ![The settings for people](docs/innstillinger.jpg) | ![The settings for text in pictures](docs/innstillinger-tekst.jpg) |
+
+## Collages
+
+Choose several pictures to put them together:
 
 ![Making a collage](docs/kollasj.jpg)
 

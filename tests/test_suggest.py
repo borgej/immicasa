@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication
 from core import settings
 from tests.test_local_search import some  # noqa: F401
 from tests.test_ui import app  # noqa: F401
-from tests.test_ui_local import win  # noqa: F401
+from tests.test_ui_local import open_local, win  # noqa: F401
 from ui.suggest import WHAT, Known, legal, ranked, without
 
 DOWN, UP, ENTER, ESC, DELETE = Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Delete
@@ -184,3 +184,15 @@ def test_a_search_that_found_nothing_is_not_remembered_before_it_has_come(some):
         assert w._on_way and w._searches() == []
         w.until(lambda: not w._on_way)
         assert w._searches() == kept
+
+
+def test_the_first_row_stays_when_the_user_goes_down_in_a_short_list(win):  # noqa: F811
+    open_local(win)
+    win.conf["searches"] = [["tur en", ""], ["tur to", ""]]
+    win.search.setFocus()
+    win.search.setText("tur")
+    win.suggestions.offer()
+    for _ in range(2):
+        QTest.keyClick(win.search, Qt.Key.Key_Down)
+    s = win.suggestions
+    assert s.currentRow() == 1 and s.verticalScrollBar().maximum() == 0 and s.visualItemRect(s.item(0)).top() == 0
