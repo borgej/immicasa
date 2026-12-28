@@ -41,7 +41,7 @@ from ui.letters import laid, lettered
 from ui.screen import LIVE, Screen
 from ui.sheet import laid_on, opening, seen_opening
 from ui.overview import Overview
-from ui.info import LOCKED, Facts, Histogram, People, describe, face_box
+from ui.info import Facts, Histogram, LOCKED, People, describe, face_box, length
 from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme, signed
 
@@ -768,13 +768,6 @@ SHAPES = ((tr("Fritt"), None), (tr("Som bildet"), 0.0), (tr("Kvadrat"), 1.0), ("
 
 
 SHEETS = ((tr("Som bildet"), 0.0), (tr("Kvadrat"), 1.0), (tr("4:5 (stående)"), 4 / 5), (tr("9:16 (mobil)"), 9 / 16), ("4:3", 4 / 3), ("3:2", 3 / 2), (tr("16:9 (TV)"), 16 / 9))
-
-
-def length(ms: int) -> str:
-    """0:07, 12:30, 1:02:03"""
-    minutes, seconds = divmod(max(0, ms) // 1000, 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
 
 NO_PLAY = {                                     # Qt says it in English
@@ -1831,6 +1824,13 @@ class Viewer(QWidget):
             self.player.pause() if playing else self.player.play()
 
     def _follow(self, link: tuple) -> None:
+        if link[0] == "time":
+            self._let_move()
+            if self.player:
+                if self.player.playbackState() == QMediaPlayer.PlaybackState.StoppedState:
+                    self.player.pause()         # or nothing would be shown there
+                self.player.setPosition(link[1])
+            return
         if self.alone:
             return self.notice.emit(tr("Dette finner du i biblioteket. Åpne ImmiCasa for å lete videre."))
         if self._may_leave():

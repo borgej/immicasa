@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import ui.reading as module
 import ui.seeing as seeing
 from core import parts
-from core.wanted import ANY, WRITTEN, nearly, plain
+from core.wanted import ANY, WRITTEN, alike, nearly, plain
 from test_look import choose, smart  # noqa: F401 (a fixture)
 from test_ui import app  # noqa: F401 (a fixture)
 from test_ui_local import win  # noqa: F401 (a fixture)
@@ -26,6 +26,11 @@ def test_letters_that_are_read_for_each_other():
     text = plain("Tromsφ Blåboer Kjere bestemor")
     assert nearly(plain("Tromsø"), text) and nearly(plain("blåbær"), text) and nearly(plain("kjære"), plain("Kjcere"))
     assert nearly("best", text) and not nearly(plain("bensin"), text) and not nearly("tran", text)      # short words must be right
+
+
+def test_the_same_line_read_twice():
+    assert alike("Velkommen til Tromsø", "Velkomnen til Tromsφ") and alike("SKI", "ski") and not alike("ski", "sko")
+    assert not alike("Runde 12345", "Runde 12346") and not alike("Velkommen til Tromsø", "Velkommen til Bodø")
 
 
 def test_the_parts_are_whole():
@@ -108,11 +113,11 @@ def test_it_reads_and_is_searched(library, monkeypatch):
         return win.box.view_data.total
     assert hits("tromsø", WRITTEN) == n and hits("hotel tromso", WRITTEN) == n and hits("hotell", ANY) == n
     assert hits("utydelig", WRITTEN) == 0 and hits("*hotell", ANY) == 0        # with a star the whole name must fit
-    c.sure_of_written(.3)
+    c.sure_of_written(.3, .3)
     hits("tromsø", WRITTEN)                     # it is searched for anew
     assert hits("utydelig", WRITTEN) == n
     asset = c.db.execute("SELECT file FROM written").fetchone()[0]
-    assert c.asset(asset)["written"] == ["Hotell Tromsφ", "utydelig"]                      # a single sign is not writing
+    assert c.asset(asset)["written"] == [("Hotell Tromsφ", None), ("utydelig", None)]                      # a single sign is not writing
     assert c.written_facts("medium")["left"] == n                                          # another model reads it all once more
 
 
@@ -196,3 +201,119 @@ def test_the_page_in_the_settings(library, monkeypatch):
     assert win.conf["text"] and win.conf["text_model"] == "tiny" and win.conf["text_sure"] == .35
     lines, words = win.catalog.db.execute("SELECT lines, words FROM written").fetchone()
     assert len(json.loads(lines)) == 3 and plain("utydelig") in words
+
+
+def video(win, image=None):
+    from test_film import avi
+    from test_local import write
+    write(win.pictures / "Film" / "fest.avi", avi(frames=300, image=image))            # twenty seconds, the same all the way
+    win.find_pictures()
+    find = lambda: next((r["id"] for r in win.catalog.db.execute("SELECT id, path FROM files WHERE whole") if r["path"].endswith("fest.avi")), None)
+    win.until(lambda: not win.finder.running and find())
+    return find()
+
+
+def test_text_in_a_video(library):
+    win = library  # noqa: F811
+    film, c = video(win), win.catalog
+    win.conf["text"] = True
+    win._look_for_text()
+    win.until(lambda: win.reading.state == DONE)
+    images = win.reader.asked.count("read")
+    assert win.reading.facts == {"left": 0, "seen": images} and c.written_in(film) == []        # not unless asked for
+    win.conf.update(text_film=True, text_film_every=2, text_film_most=10)
+    win._look_for_text()
+    win.until(lambda: win.reading.state == DONE and win.reading.facts["seen"] == images + 1)
+    assert win.reader.asked.count("read") == images + 10                                         # every other second
+    assert c.written_in(film) == [("Hotell Tromsφ", 1000)]                                      # once, and where
+    from ui.info import Link
+    win.viewer.facts.show_facts([("text", "Tekst i videoen", "", ("times", c.asset(film)["written"], ""))])
+    went = []
+    win.viewer.facts.linked.connect(went.append)
+    win.viewer.facts.findChildren(Link)[-1].click()
+    assert went == [("time", 1000, "")]
+    c.read_films_again()
+    assert c.written_facts("small", True)["left"] == 1 and c.written_facts("small")["left"] == 0 and c.written_in(film)
+
+
+def test_the_videos_in_the_settings(library, monkeypatch):
+    win = library  # noqa: F811
+    film = video(win)
+    win.conf["text"] = True
+    win._look_for_text()
+    win.until(lambda: win.reading.state == DONE)
+    import ui.window as w
+    todo = [lambda d: d.text_film.setChecked(True), lambda d: (d.read_tuned["text_film_every"].slider.setValue(4), d.films_again.setChecked(True)),
+            lambda d: d.read_tuned["text_film_sure"].slider.setValue(35)]
+
+    def exec_(self):
+        todo.pop(0)(self)
+        return 1
+    monkeypatch.setattr(w.SettingsDialog, "exec", exec_)
+    times = lambda: win.reader.asked.count("read")
+    before = times()
+    win.open_settings()
+    win.until(lambda: win.reading.state == DONE and win.catalog.written_in(film))
+    assert times() == before + 4                # every fifth second
+    win.open_settings()
+    win.until(lambda: win.reading.state == DONE and times() == before + 9)
+    win.open_settings()
+    win.until(lambda: len(win.catalog.written_in(film)) == 2)
+    assert times() == before + 9                # nothing had to be read again
+
+
+@pytest.mark.skipif(not (MODELS / "small" / "recognition.onnx").exists(), reason="the model is not here")
+def test_a_real_video_is_read(app, tmp_path):  # noqa: F811
+    pytest.importorskip("onnxruntime")
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from core.engine import Engine
+    from test_film import avi
+    from ui.theme import font
+    image = QImage(640, 360, QImage.Format.Format_RGB32)
+    image.fill(QColor("#305030"))
+    p = QPainter(image)
+    p.setFont(font(36))
+    p.setPen(QColor("white"))
+    p.drawText(60, 180, "Velkommen til bryllup")
+    p.end()
+    (tmp_path / "a.avi").write_bytes(avi(frames=150, image=image))
+    engine = Engine(MODELS / "small", None, "read")
+    reading = type("R", (), {"conf": {"text_film_every": 3, "text_film_most": 60}})()
+    try:
+        ((said, sure, at),) = module.Reading._in_video(reading, threading.Event(), engine, str(tmp_path / "a.avi"))
+    finally:
+        engine.close()
+    assert said == "Velkommen til bryllup" and sure > .9 and 0 < at < 10000
+
+
+def test_only_the_work_that_goes_on_moves(library):
+    win = library  # noqa: F811
+    win.conf.update(content=True, text=True)
+    win.engine.gate.clear()
+    assert win._part_done() is None
+    win._look_for_content()
+    assert win.content_strip.icon.moving and not win.text_strip.icon.moving and not win.face_strip.icon.moving
+    win.until(lambda: win.seeing.facts["left"])
+    assert 0 <= win._part_done() < 1
+    win.engine.gate.set()
+    win.until(lambda: win.seeing.state == DONE and win.reading.state == DONE)
+    assert win._part_done() is None and not win.text_strip.icon.moving
+
+
+def test_windows_takes_the_progress(app):  # noqa: F811
+    import ctypes
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+    from ui import taskbar
+    window = QWidget()
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.show()
+    there = taskbar._taskbar()
+    assert there and taskbar._call(there, taskbar._STATE, ctypes.c_void_p(int(window.winId())), ctypes.c_int(taskbar.NORMAL)) >= 0
+    parts_done = [.5, None]
+    progress = taskbar.TaskbarProgress(window, lambda: parts_done.pop(0))
+    progress.tell()
+    assert progress._shown
+    progress.tell()
+    assert not progress._shown
+    window.close()

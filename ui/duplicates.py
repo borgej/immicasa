@@ -677,6 +677,11 @@ class DuplicatesPage(QWidget):
                             tr("Der flere beholdes, følger ikke album og stjerne med fra de som fjernes") if mixed else
                             KEYS if self.wall.groups else "")
 
+    @property
+    def part(self) -> float | None:
+        """Of the groups that are being cleared, from 0 to 1."""
+        return self._done / self._total if self._total else None
+
     def _compare(self, index: int) -> None:
         dialog = Compare(self, index)
         dialog.exec()

@@ -20,10 +20,12 @@ from ui import film, shell
 from ui.theme import Slider, stylesheet
 
 
-def avi(frames=60, rate=15, side=(160, 120)) -> bytes:
+def avi(frames=60, rate=15, side=(160, 120), image=None) -> bytes:
     """What an old digital camera makes: a JPEG for every picture. Windows has no small picture of these."""
-    image = QImage(*side, QImage.Format.Format_RGB32)
-    image.fill(QColor("#c02020"))
+    if image is None:
+        image = QImage(*side, QImage.Format.Format_RGB32)
+        image.fill(QColor("#c02020"))
+    side = image.width(), image.height()
     jpeg = shell.packed(image, "JPG")
     jpeg += b"\0" * (len(jpeg) % 2)
     box = lambda kind, body: kind + struct.pack("<I", len(body)) + body

@@ -75,6 +75,13 @@ def nearly(word: str, words: str) -> bool:
     return may > 0 and any(abs(len(w) - len(word)) <= may and _apart(word, w) <= may for w in words.split())
 
 
+def alike(a: str, b: str) -> bool:
+    """Whether two lines are the same one, read twice. One with a number in it must be read the same: that may be all that differs."""
+    x, y = plain(a), plain(b)
+    may = 0 if min(len(x), len(y)) < 5 or re.search(r"\d", a + b) else 1 if len(x) < 8 else 2
+    return x == y or abs(len(x) - len(y)) <= may and _apart(x, y) <= may
+
+
 def _apart(a: str, b: str) -> int:
     """How long the part is where they differ."""
     least, n, m = min(len(a), len(b)), 0, 0

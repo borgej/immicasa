@@ -8,8 +8,8 @@ from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, Qt, QUrl, S
 from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from core.language import decimal, tr
-from core.config import FACE, FACT_WIDTH, PORTRAIT, READ_TOLD
+from core.language import decimal, many, tr
+from core.config import FACE, FACT_WIDTH, PORTRAIT, READ_FILM_TOLD, READ_TOLD
 from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
@@ -102,6 +102,13 @@ class FileName(QLineEdit):
         menu.deleteLater()
 
 
+def length(ms: int) -> str:
+    """0:07, 12:30, 1:02:03"""
+    minutes, seconds = divmod(max(0, ms) // 1000, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
 class _Mark(QWidget):
     def __init__(self, glyph: str):
         super().__init__()
@@ -179,6 +186,11 @@ class Facts(QWidget):
                 button = Link(text, lambda at=link[1]: self._maps(at), tr("Åpne stedet i et kart i nettleseren"))
                 button.setObjectName("maps")
                 words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+            elif link and link[0] == "times":
+                words.addWidget(self._words(text))
+                for said, at in link[1]:
+                    words.addWidget(Link(f"{length(at)}  {said}", lambda to=at: self.linked.emit(("time", to, "")), tr("Gå hit i videoen: {what}", what=said)), 0,
+                                    Qt.AlignmentFlag.AlignLeft)
             elif link and link[0] != "path":
                 tip = tr("Velg på kartet hvor det er tatt") if link[0] == "spot" else tr("Vis alle bilder: {what}", what=text)
                 words.addWidget(Link(text, lambda to=link: self.linked.emit(to), tip), 0,
@@ -403,7 +415,11 @@ def describe(d: dict) -> list[tuple]:
         name = d["folder"].rstrip("\\").rsplit("\\", 1)[-1]
         facts.append(("folder", name, "", ("folder", d["folder"], name)))
     if lines := d.get("written"):
-        text = "\n".join(lines)
+        films = [line for line in lines if line[1] is not None]
+        if films:
+            more = len(films) - READ_FILM_TOLD
+            facts.append(("text", tr("Tekst i videoen"), many(more, "og 1 linje til", "og {n} linjer til") if more > 0 else "", ("times", films[:READ_FILM_TOLD], "")))
+    if text := "\n".join(line for line, at in lines or () if at is None):
         facts.append(("text", tr("Tekst i bildet"), text if len(text) <= READ_TOLD else text[:READ_TOLD] + " …", None))
     make, model = x.get("make") or "", x.get("model") or ""
     camera = (model if model.startswith(make) else f"{make} {model}").strip()

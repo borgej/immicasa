@@ -38,7 +38,7 @@ from core.scanner import covers
 from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
-from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, FaceStrip, Recognition, StartDialog
+from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, FaceStrip, Recognition, StartDialog, part_done
 from ui.convert import Maker, Shape
 from ui.info import Portrait
 from ui.export import ExportDialog
@@ -62,6 +62,7 @@ from ui.theme import (signed, MODES, Button, Choice, ShortLabel, Slider, icon, m
                       theme)
 from ui.timeline import Timeline
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, patterns, told
+from ui.taskbar import TaskbarProgress
 from ui.reading import Reading, TextDialog, words as text_words
 from ui.seeing import ContentDialog, Seeing, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
@@ -69,7 +70,7 @@ from ui.storage import Storage
 from ui.suggest import Known, Suggestions, legal, without
 from core.locked import Locked
 from ui.locked import Door, LockedWindow
-from ui.updates import READY, UpdateDialog, Updates
+from ui.updates import FETCHING as UPDATE_FETCHING, READY, UpdateDialog, Updates
 from ui.uploads import Uploads
 from ui.viewer import Viewer, trash_tip
 from version import __version__
@@ -367,6 +368,7 @@ class Window(QMainWindow):
         self._build()
         self._shortcuts()
         self._progress.connect(self._show_progress)
+        self._moving, self._update_part = (None, 0, 0), 0.0     # the files that are being copied, and the new version
         self.restyle()
 
     # ---- layout
@@ -450,6 +452,7 @@ class Window(QMainWindow):
         self.b_update.hide()
         self.updates = Updates(self)
         self.updates.changed.connect(self._show_update)
+        self.updates.told.connect(lambda part: setattr(self, "_update_part", part))
         self.updates.said.connect(self.toast)
         self._contact = QTimer(self, interval=CONTACT_MS)
         self._contact.timeout.connect(self._ask_contact)
@@ -471,9 +474,9 @@ class Window(QMainWindow):
         column.addWidget(self.storage)
         self.face_strip = FaceStrip(self.recognition)
         column.addWidget(self.face_strip)
-        self.content_strip = FaceStrip(self.seeing, content_words)
+        self.content_strip = FaceStrip(self.seeing, content_words, "content")
         column.addWidget(self.content_strip)
-        self.text_strip = FaceStrip(self.reading, text_words)
+        self.text_strip = FaceStrip(self.reading, text_words, "text")
         column.addWidget(self.text_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
         self.tree.menu_wanted.connect(self._source_menu)
@@ -706,6 +709,7 @@ class Window(QMainWindow):
         self.setMinimumSize(940, 600)
 
         self.uploads = Uploads(self)
+        self.taskbar = TaskbarProgress(self, self._part_done)
         self.uploads.changed.connect(self._place_uploads)
         self.uploads.opened.connect(self._show_uploaded)
         self.uploads.finished.connect(self._sent)
@@ -1345,18 +1349,31 @@ class Window(QMainWindow):
         dialog.deleteLater()
         return yes
 
-    def _use_text(self, on: bool, other_model: bool, sure: bool) -> None:
-        """The page in the settings."""
-        if sure and (catalog := self.catalog or self._library()):
-            self.tasks.run(lambda: catalog.sure_of_written(self.conf["text_sure"]), lambda _r: None, self._failed, quiet=True)
+    def _use_text(self, before: dict, on: bool, films_again: bool) -> None:
+        """The page in the settings. before: what was chosen until now."""
+        other = lambda *names: any(self.conf[n] != before[n] for n in names)
+        films_again = films_again and on and self.conf["text_film"]
+        if films_again or other("text_sure", "text_film_sure"):
+            def again() -> None:
+                self.reading._counted = 0       # there is more to do than a moment ago
+                self._look_for_text()
+            catalog, sure = self._library(), (self.conf["text_sure"], self.conf["text_film_sure"])
+
+            def change() -> None:
+                catalog.sure_of_written(*sure)
+                if films_again:
+                    catalog.read_films_again()
+            self.tasks.run(change, lambda _r: films_again and again(), self._failed, quiet=True)
         if on and not self.conf["text"]:
             self.start_text()
         elif not on and self.conf["text"]:
             self.reading.turn_off(self.reading.ready and ask(
                 self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
                 "Teksten som er lest, blir liggende, og kan søkes i.", size=file_size(parts.room(self.reading.wanted))), tr("Fjern"), tr("&Behold"), "trash"))
-        elif on and other_model:
-            self.reading.another_model()
+        elif on and other("text_model", "text_film"):
+            if other("text_model"):
+                self.reading.another_model()
+            self.reading._counted = 0
             self._look_for_text()
 
     def start_content(self) -> bool:
@@ -1570,6 +1587,7 @@ class Window(QMainWindow):
         if self.catalog and self.conf["shots"]:
             dialog.tell_shots(self.catalog.labelled(self._shots()[1]))
         if dialog.exec():
+            was = dict(self.conf)
             self.conf.update(dialog.values())
             settings.save(self.conf)
             prefs.use(self.conf)
@@ -1583,7 +1601,7 @@ class Window(QMainWindow):
             self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
             self._use_content(dialog.content.isChecked())
-            self._use_text(dialog.text.isChecked(), dialog.other_reader, dialog.text_sure.value != dialog.was_sure)
+            self._use_text(was, dialog.text.isChecked(), dialog.films_again.isChecked())
             if self.conf["faces"] and dialog.other_model:
                 self.recognition.another_model()
             if self.catalog and self.conf["faces"] and dialog.faces.isChecked() and (dialog.again.isChecked() or dialog.retuned & {"faces_same", "faces_group"}):
@@ -2221,7 +2239,7 @@ class Window(QMainWindow):
     def _library(self) -> Catalog:
         if self.catalog is None:
             self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
-            self.catalog.in_files, self.catalog.sure = self.conf["in_files"], self.conf["text_sure"]
+            self.catalog.in_files, self.catalog.sure, self.catalog.sure_film = self.conf["in_files"], self.conf["text_sure"], self.conf["text_film_sure"]
             self.catalog.label_shots(*self._shots())
             self.catalog.hidden = self._hidden(True)
         return self.catalog
@@ -3945,7 +3963,25 @@ class Window(QMainWindow):
         self.tasks.run(lambda: work(lambda n, total, name: self._progress.emit(dlg, n, total, name), cancel),
                        finish, failed, quiet=True)
 
+    def _part_done(self) -> float | None:
+        """Of the work that is going on, for the taskbar. What the user is waiting for goes before what is done meanwhile."""
+        dialog, n, total = self._moving
+        if dialog is not None and isValid(dialog) and dialog.isVisible() and total:
+            return n / total
+        if self.uploads.left:
+            return 1 - self.uploads.left / len(self.uploads.files)
+        for page in self.twins.values():
+            if page.part is not None:
+                return page.part
+        if self.updates.state == UPDATE_FETCHING:
+            return self._update_part
+        for work in (self.recognition, self.seeing, self.reading):
+            if work.state in (FETCHING, WORKING) and (work.state == FETCHING or work.facts["left"] or "again" in work.facts):
+                return part_done(work)
+        return None
+
     def _show_progress(self, dlg, n: int, total: int, name: str) -> None:
+        self._moving = dlg, n, total
         if dlg.isVisible():
             dlg.setMaximum(total)
             dlg.setValue(n)

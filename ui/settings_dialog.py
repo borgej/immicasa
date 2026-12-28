@@ -93,6 +93,11 @@ TUNED = {
     "faces_same": (tr("Likhet for samme person"), tr("Høyere blander sjeldnere to personer, men lar flere ansikter stå uten navn."), C.FACE_SAME_RANGE,
                    percent, C.FACE_SAME),
     "faces_group": (tr("Bilder før en ny person"), tr("Så mange like ansikter må til før noen uten navn vises blant personene."), C.FACE_GROUP_RANGE, str, C.FACE_GROUP)}
+READ_TUNED = {
+    "text_film_sure": (tr("Hvor sikkert det må være"), tr("Lavere finner mer, men gir flere treff på ting som ikke er tekst. Ingenting må leses på nytt."), C.READ_SHOW_RANGE, percent, C.READ_FILM_SHOW),
+    "text_film_every": (tr("Se på videoen hvert"), tr("Oftere finner mer av teksten som bare vises et øyeblikk, men tar lengre tid."), C.READ_GAP_RANGE,
+                        lambda n: many(n, "sekund", "{n}. sekund"), C.READ_FILM_GAP_S),
+    "text_film_most": (tr("Høyst så mange steder"), tr("I lange videoer blir det lengre mellom stedene, så det ikke blir flere enn dette."), C.READ_PLACES_RANGE, str, C.READ_FILM_MOST)}
 PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")), ("text", "text", tr("Tekst i bilder")),
          ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
@@ -204,12 +209,29 @@ class SettingsDialog(Dialog):
             self.reader.addItem(f"{said} (PP-OCRv6 {name}, {file_size(parts.size(parts.reader(name)) - parts.size(parts.LIBS))})", name)
         self.reader.setCurrentIndex(max(0, self.reader.findData(conf["text_model"] if conf["text_model"] in parts.READERS else "small")))
         self.reader.setAccessibleName(tr("Modell"))
-        self._reader, self.was_sure = self.reader.currentData(), conf["text_sure"]
+        self._reader = self.reader.currentData()
         self.text_sure = Tuner(tr("Hvor sikkert det må være"), tr("Lavere finner mer, også utydelig håndskrift, men gir flere treff på ting som ikke er tekst. Ingenting må leses på nytt."),
                                C.READ_SHOW_RANGE, percent, C.READ_SHOW, conf["text_sure"])
         for w in (self.reader, self.text_sure):
             w.setEnabled(self.text.isChecked())
             self.text.toggled.connect(w.setEnabled)
+        self.text_film = Toggle(tr("Se også etter tekst i videoer"), checked=conf["text_film"])
+        self.read_tuned = {name: Tuner(*about, conf[name]) for name, about in READ_TUNED.items()}
+        self.films_again = Check(tr("Les videoene på nytt når jeg lagrer"))
+        usual_read = Button("reset", tr("Vanlige verdier"), kind="plain")
+        usual_read.clicked.connect(lambda: [t.reset() for t in self.read_tuned.values()])
+        films_last = QHBoxLayout()
+        films_last.addWidget(self.films_again)
+        films_last.addStretch()
+        films_last.addWidget(usual_read)
+
+        def reads_films() -> None:
+            self.text_film.setEnabled(self.text.isChecked())
+            for w in (*self.read_tuned.values(), self.films_again, usual_read):
+                w.setEnabled(self.text.isChecked() and self.text_film.isChecked())
+        self.text.toggled.connect(reads_films)
+        self.text_film.toggled.connect(reads_films)
+        reads_films()
         self._works = {}                        # what is known about the work behind the three
         self.faces_state, self.content_state, self.text_state = (QLabel(wordWrap=True) for _ in range(3))
         for state, switch in ((self.faces_state, self.faces), (self.content_state, self.content), (self.text_state, self.text)):
@@ -326,7 +348,9 @@ class SettingsDialog(Dialog):
                 ("text", tr("Tekst i bilder i lokale filer"), tr("Søk som vanlig, eller velg «Tekst i bildet» ved siden av søkefeltet: da finnes også ord der en bokstav er lest feil. Teksten står under «Om bildet». Alt skjer på denne PC-en."),
                  ((None, self.text), (None, self.text_state))),
                 ("text", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder leses på nytt. Trykt tekst leses best. Håndskrift leses også, men med flere feil."), (("", self.reader),)),
-                ("text", tr("Treff"), "", ((tr("Hvor sikkert det må være"), self.text_sure),)),
+                ("text", tr("Treff i bilder"), "", ((tr("Hvor sikkert det må være"), self.text_sure),)),
+                ("text", tr("Videoer"), tr("Videoene leses etter bildene, og det tar lengre tid. Teksten står under «Om bildet», og et klikk på den går dit i videoen. Hvor ofte det ses gjelder videoer som ikke er lest."),
+                 ((None, self.text_film), *((READ_TUNED[n][0], t) for n, t in self.read_tuned.items()), (None, films_last))),
                 ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
@@ -468,10 +492,6 @@ class SettingsDialog(Dialog):
     def other_model(self) -> bool:
         return self.model.currentData() != self._model
 
-    @property
-    def other_reader(self) -> bool:
-        return self.reader.currentData() != self._reader
-
     def show_debug(self, window) -> None:
         """A page that is not there until it is asked for."""
         if self.debug is None:
@@ -487,4 +507,4 @@ class SettingsDialog(Dialog):
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
-                "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}
+                "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "text_film": self.text_film.isChecked(), **{n: t.value for n, t in self.read_tuned.items()}, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

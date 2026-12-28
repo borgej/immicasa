@@ -209,7 +209,7 @@ def test_it_waits_while_faces_are_found(smart, monkeypatch):
     s.first.connect(lambda: paused.append(1))
     strip.go.click()                            # this one first
     assert paused and win.recognition.state == module.PAUSED and win.conf["faces_after"]
-    assert win.face_strip.text.text() == "Ansiktsgjenkjenning venter"
+    assert win.face_strip.text.text() == "Ansiktssøk venter"
     went = []
     monkeypatch.setattr(win.recognition, "go_on", lambda: went.append(s.state) or win.conf.update(faces_after=False))
     win.until(lambda: went)                     # the faces go on by themselves, when this is done

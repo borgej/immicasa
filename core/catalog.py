@@ -681,39 +681,48 @@ class Catalog(Faces):
 
     # ---- what is written in them (core/read.py)
     _UNREAD = ("FROM files LEFT JOIN written ON file = id AND written.size = files.size AND written.mtime = files.mtime AND written.model = ? "
-               "WHERE whole AND image AND lines IS NULL")
+               "WHERE whole AND (image OR ?) AND lines IS NULL")
 
-    sure = config.READ_SHOW                     # what the user has chosen is sure enough
+    sure, sure_film = config.READ_SHOW, config.READ_FILM_SHOW       # what the user has chosen is sure enough, in pictures and in videos
 
-    def written_facts(self, model: str) -> dict[str, int]:
-        left = self.db.execute(f"SELECT COUNT(*) {self._UNREAD}", (model,)).fetchone()[0]
-        return {"left": left, "seen": self.db.execute("SELECT COUNT(*) FROM files WHERE whole AND image").fetchone()[0] - left}
+    def written_facts(self, model: str, films: bool = False) -> dict[str, int]:
+        left = self.db.execute(f"SELECT COUNT(*) {self._UNREAD}", (model, films)).fetchone()[0]
+        return {"left": left, "seen": self.db.execute("SELECT COUNT(*) FROM files WHERE whole AND (image OR ?)", (films,)).fetchone()[0] - left}
 
     def has_written(self) -> bool:
         return self.db.execute("SELECT 1 FROM written LIMIT 1").fetchone() is not None
 
-    def unread(self, model: str) -> list[tuple[str, int, float]]:
-        """The pictures this model has not read, as (id, size, time), the newest first."""
-        return [tuple(r) for r in self.db.execute(f"SELECT id, files.size, files.mtime {self._UNREAD} ORDER BY month DESC", (model,))]
+    def unread(self, model: str, films: bool = False) -> list[tuple[str, int, float]]:
+        """The pictures this model has not read, as (id, size, time), the newest first. Videos take longer, and come last."""
+        return [tuple(r) for r in self.db.execute(f"SELECT id, files.size, files.mtime {self._UNREAD} ORDER BY image DESC, month DESC", (model, films))]
 
-    def set_written(self, model: str, found: list[tuple[str, int, float, list[tuple[str, float]]]], sure: float) -> None:
-        """Each line as (words, how sure). All are kept, and those that are sure enough can be searched for."""
+    def read_films_again(self) -> None:
+        """What has been read can be searched for until then."""
+        with self.write() as db:
+            db.execute("UPDATE written SET mtime = -1 WHERE file IN (SELECT id FROM files WHERE NOT image)")
+
+    def set_written(self, model: str, found: list[tuple[str, int, float, list[tuple]]]) -> None:
+        """Each line as (words, how sure), and in a video also where, in ms. All are kept, and those that are sure enough can be searched for."""
         if found:
             with self.write() as db:
                 db.executemany("INSERT OR REPLACE INTO written VALUES (?, ?, ?, ?, ?, ?)",
-                               [(i, size, mtime, model, json.dumps(lines, ensure_ascii=False), plain(" ".join(_sure(lines, sure)))) for i, size, mtime, lines in found])
+                               [(i, size, mtime, model, json.dumps(lines, ensure_ascii=False), plain(self._read(lines))) for i, size, mtime, lines in found])
                 db.execute("DELETE FROM written WHERE file NOT IN (SELECT id FROM files)")
 
-    def sure_of_written(self, sure: float) -> None:
+    def sure_of_written(self, sure: float, film: float) -> None:
         """Another choice of what is sure enough. Nothing has to be read again."""
-        self.sure = sure
+        self.sure, self.sure_film = sure, film
         with self.write() as db:
             rows = db.execute("SELECT file, lines FROM written WHERE lines != '[]'").fetchall()
-            db.executemany("UPDATE written SET words = ? WHERE file = ?", [(plain(" ".join(_sure(json.loads(r[1]), sure))), r[0]) for r in rows])
+            db.executemany("UPDATE written SET words = ? WHERE file = ?", [(plain(self._read(json.loads(r[1]))), r[0]) for r in rows])
 
-    def written_in(self, asset_id: str, sure: float) -> list[str]:
+    def _read(self, lines: list) -> str:
+        return " ".join(line[0] for line in _sure(lines, self.sure, self.sure_film))
+
+    def written_in(self, asset_id: str) -> list[tuple[str, int | None]]:
+        """Each line, and where in the video it is."""
         r = self.db.execute("SELECT lines FROM written WHERE file = ?", (asset_id,)).fetchone()
-        return _sure(json.loads(r[0]), sure) if r else []
+        return [(line[0], line[2] if len(line) > 2 else None) for line in _sure(json.loads(r[0]), self.sure, self.sure_film)] if r else []
 
     def those(self, **filters) -> list[str]:
         """The ones that the filters let through."""
@@ -932,7 +941,7 @@ class Catalog(Faces):
         r = self._row(asset_id)
         tags = [t[0] for t in self.db.execute("SELECT tag FROM tags WHERE file = ? ORDER BY tag", (asset_id,))]
         return self._dto(r) | {
-            "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags], "written": self.written_in(asset_id, self.sure),
+            "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags], "written": self.written_in(asset_id),
             "exifInfo": {"make": r["make"], "model": r["model"], "fNumber": r["aperture"], "exposureTime": r["exposure"],
                          "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"] if r["at_lat"] is None else r["at_lat"],
                          "longitude": r["lon"] if r["at_lat"] is None else r["at_lon"],
@@ -1739,6 +1748,6 @@ def _version(r) -> str:
     return f"{r['size']}-{r['mtime']}"
 
 
-def _sure(lines: list, sure: float) -> list[str]:
+def _sure(lines: list, sure: float, film: float) -> list:
     """A single sign is seldom writing."""
-    return [words for words, much in lines if much >= sure and sum(c.isalnum() for c in words) > 1]
+    return [line for line in lines if line[1] >= (film if len(line) > 2 else sure) and sum(c.isalnum() for c in line[0]) > 1]

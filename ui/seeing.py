@@ -16,8 +16,8 @@ from core import parts, settings
 from core.catalog import cut_off
 from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
 from core.engine import Engine, Stopped
-from core.language import many, number, tr
-from core.library import Asset, Section, View, asset_from_dto, file_size, pictures
+from core.language import number, tr
+from core.library import Asset, Section, View, asset_from_dto, file_size
 from core.wanted import local_fields, told
 from ui.colour_bar import AtHand, _give_way
 from ui.dialogs import buttons
@@ -328,11 +328,11 @@ def words(s: Seeing) -> tuple[str, str]:
     if s.state == FETCHING:
         return tr("Laster ned smart søk"), tr("{part} av {all}", part=file_size(s.fetched), all=file_size(s.size))
     if s.state == WORKING:
-        return tr("Ser på innholdet"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
+        return tr("Ser på innholdet"), tr("{seen} av {all}", seen=number(seen), all=number(seen + left)) if seen or left else ""
     if s.state == WAITING:
-        return tr("Innholdssøk venter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if left else ""
+        return tr("Innholdssøk venter"), tr("{seen} av {all}", seen=number(seen), all=number(seen + left)) if left else ""
     if s.state == PAUSED:
-        return tr("Innholdssøk venter") if s.conf["content_after"] else tr("Smart søk er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+        return tr("Innholdssøk venter") if s.conf["content_after"] else tr("Innholdssøk på pause"), tr("{n} gjenstår", n=number(left)) if left else ""
     return "", ""
 
 

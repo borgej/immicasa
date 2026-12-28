@@ -31,6 +31,7 @@ from ui.folders import ActivityLine, ShortLabel
 from ui.glass import Dialog
 from ui.render import unpacked
 from ui.theme import Button, Check, font, icon, theme
+from ui.workicon import WorkIcon
 
 OFF, FETCHING, WORKING, ASKING, PAUSED, DONE = "off", "fetching", "working", "asking", "paused", "done"
 WAITING = "waiting"                             # for the other one to be done
@@ -70,6 +71,27 @@ def moments(length: int, every: int = FACE_FILM_GAP_S, most: int = FACE_FILM_MOS
     """Where to look in a video of this length, in ms."""
     gap = max(every * 1000, length / most)
     return [round(gap * (n + .5)) for n in range(int(length / gap))] or [length // 2]
+
+
+def along(path: str, every: int, most: int, cancel):
+    """The pictures at those moments, as (ms, picture), a few at a time. Only the first one, at 0, when it cannot be moved about in."""
+    places: list[int] = []
+    done = 0
+
+    def which(length: int) -> list[int]:
+        places[:] = places or moments(length, every, most)
+        return places[done:done + FACE_FILM_PART]
+    while not cancel.is_set() and (not places or done < len(places)):
+        there = film.pictures_at(path, which)
+        if not there or done and there[0][0] == 0:              # it cannot be read, or not further than this
+            return
+        done += FACE_FILM_PART
+        for at, image in there:
+            if cancel.is_set():
+                return
+            yield at, image
+        if there[0][0] == 0:
+            return
 
 
 def bring(folder: Path, wanted: tuple, mark: str, cancel, say) -> bool:
@@ -407,31 +429,16 @@ class Recognition(QObject):
     @staticmethod
     def _in_video(cancel, engine: Engine, path: str, conf: dict) -> list[tuple]:
         """Everyone who is in it, once each, from where they are seen best."""
-        places: list[int] = []
         found: list[tuple] = []
-        done = 0
-
-        def which(length: int) -> list[int]:
-            places[:] = places or moments(length, conf["faces_film_every"], conf["faces_film_most"])
-            return places[done:done + FACE_FILM_PART]
         clear = lambda f: f[1] * (f[0][2] - f[0][0]) * (f[0][3] - f[0][1])
-        while not cancel.is_set() and (not places or done < len(places)):
-            pictures_there = film.pictures_at(path, which)
-            if not pictures_there or done and pictures_there[0][0] == 0:        # it cannot be read, or not further than this
-                break
-            done += FACE_FILM_PART
-            for at, image in pictures_there:
-                if cancel.is_set():
-                    break
-                for place, sure, print_ in engine.ask("look", *pixels_of(image), conf["faces_film_sure"], conf["faces_film_small"]):
-                    new = place, sure, print_, at
-                    same = max(range(len(found)), key=lambda n: likeness(print_, found[n][2]), default=None)
-                    if same is None or likeness(print_, found[same][2]) < conf["faces_same"]:
-                        found.append(new)
-                    elif clear(new) > clear(found[same]):
-                        found[same] = new
-            if pictures_there[0][0] == 0:       # it cannot be moved about in
-                break
+        for at, image in along(path, conf["faces_film_every"], conf["faces_film_most"], cancel):
+            for place, sure, print_ in engine.ask("look", *pixels_of(image), conf["faces_film_sure"], conf["faces_film_small"]):
+                new = place, sure, print_, at
+                same = max(range(len(found)), key=lambda n: likeness(print_, found[n][2]), default=None)
+                if same is None or likeness(print_, found[same][2]) < conf["faces_same"]:
+                    found.append(new)
+                elif clear(new) > clear(found[same]):
+                    found[same] = new
         return found
 
     def _sort(self, cancel, engine: Engine, catalog) -> None:
@@ -522,16 +529,16 @@ def words(r: Recognition) -> tuple[str, str]:
     """What is going on, and how far it has come."""
     left, seen = r.facts["left"], r.facts["seen"]
     if r.state == FETCHING:
-        return tr("Laster ned ansiktsgjenkjenning"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(r.size))
+        return tr("Laster ned ansiktssøk"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(r.size))
     if r.state == WORKING and "again" in r.facts:
         n, every = r.facts["again"]
         return tr("Gjør klar den nye modellen"), tr("{seen} av {all}", seen=number(n), all=many(every, "1 ansikt", "{n} ansikter"))
     if r.state == WORKING:
-        return tr("Finner ansikter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if seen or left else ""
+        return tr("Finner ansikter"), tr("{seen} av {all}", seen=number(seen), all=number(seen + left)) if seen or left else ""
     if r.state == ASKING:
         return tr("Prøvd på {seen}", seen=pictures(seen)), many(r.facts["faces"], "Fant 1 ansikt", "Fant {n} ansikter")
     if r.state == PAUSED:
-        return tr("Ansiktsgjenkjenning venter") if r.conf["faces_after"] else tr("Ansiktsgjenkjenning er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+        return tr("Ansiktssøk venter") if r.conf["faces_after"] else tr("Ansiktssøk på pause"), tr("{n} gjenstår", n=number(left)) if left else ""
     return "", ""
 
 
@@ -547,8 +554,9 @@ def part_done(work) -> float | None:
 class FaceStrip(QWidget):
     """Below the list of sources while faces are being looked for, or when the user is to say whether to go on."""
 
-    def __init__(self, work, told=words):
+    def __init__(self, work, told=words, kind: str = "faces"):
         super().__init__()
+        self.icon = WorkIcon(kind)
         self.work, self._told = work, told      # or the same for what is in the pictures
         self.text, self.more = ShortLabel(), ShortLabel()
         self.more.setFont(font(12))
@@ -563,7 +571,9 @@ class FaceStrip(QWidget):
         both.setSpacing(0)
         both.addWidget(self.line)
         lay = QHBoxLayout()
-        lay.setContentsMargins(16, 8, 8, 10)
+        lay.setContentsMargins(12, 8, 8, 10)
+        lay.setSpacing(10)
+        lay.addWidget(self.icon)
         both.addLayout(lay)
         said = QVBoxLayout()
         said.setSpacing(1)
@@ -580,6 +590,7 @@ class FaceStrip(QWidget):
         self.text.setText(text)
         self.more.setText(more)
         busy = state in (FETCHING, WORKING)
+        self.icon.set_moving(busy)
         self.line.set_part(part_done(self.work))
         self.line.setVisible(busy or state in (PAUSED, WAITING) and self.line.part is not None)
         self.pause.setVisible(busy)
