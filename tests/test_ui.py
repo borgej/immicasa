@@ -2299,6 +2299,31 @@ def test_the_file_name_can_be_marked_and_copied(win, monkeypatch):
     assert win.focusWidget() is v                   # and the next key is not lost
 
 
+def test_nobody_moves_while_the_hidden_ones_are_scrolled_through(win):
+    hidden = [f"h{n:03}" for n in range(300)]
+    win.fake.people = [person("a", "Åse"), person("b", "Bo")] + [person(h, "") | {"isHidden": True} for h in hidden]
+    win.fake.counts = {"a": 2, "b": 5} | {h: 1 + n % 7 for n, h in enumerate(hidden)}        # not quite as Immich sorts them
+    win.reload(tree_only=True)
+    page, bar = win.people, win.people.list.verticalScrollBar()
+    win._show_people()
+    win.until(lambda: page.counts.get("b") == 5)
+    page.hidden.setChecked(True)
+    order = lambda: [page.list.item(i).data(256)[1] for i in range(page.list.count())]
+    assert order() == ["b", "a", *hidden]
+    win.until(lambda: "h000" in page.counts)
+    first = page.list.item(5)
+    for _ in range(3):
+        bar.setValue(bar.value() + 2 * page.list.viewport().height())
+        at, seen = bar.value(), page.list.itemAt(page.list.viewport().rect().center() - QPoint(0, 40))
+        assert seen
+        ident = seen.data(256)[1]
+        win.until(lambda: ident in page.counts)
+        assert order() == ["b", "a", *hidden] and bar.value() == at and page.list.item(5) is first
+        assert seen.data(257) == win.fake.counts[ident]                 # and the number is there
+    page._arrange()                             # as when somebody is hidden
+    assert order() == ["b", "a", *hidden]
+
+
 def test_people_in_immich_are_named_hidden_and_joined(win, monkeypatch):
     from ui import window as W
     win.fake.people = [person("a", "Åse"), person("b", "Bo"), person("c", "Carl"), person("d", "") | {"isHidden": True}, person("e", "")]

@@ -439,8 +439,12 @@ class PeoplePage(QWidget):
             self.fetch_faces()
 
     def set_counts(self, counts: dict[str, int]) -> None:
-        self.counts = counts
-        self._arrange()
+        before, self.counts = self.counts, counts
+        if any(counts.get(p["id"]) != before.get(p["id"]) for p in self.people if not p["isHidden"]):
+            return self._arrange()
+        for item in map(self.list.item, range(self.list.count())):      # the order is the same, and everyone stays where they are
+            if (n := counts.get(item.data(SPEC)[1])) != item.data(COUNT):
+                item.setData(COUNT, n)
 
     def sort_by(self, by: str) -> None:
         """Chosen somewhere else."""

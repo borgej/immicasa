@@ -21,10 +21,12 @@ def find(people: list[dict], name: str) -> dict | None:
 
 def in_order(people: list[dict], by: str, counts: dict[str, int]) -> list[dict]:
     """by: "name", or "count" for most pictures first. Those without a name are last. Until the numbers are known, the order is
-    the one Immich gives, which is nearly the same."""
+    the one Immich gives, which is nearly the same. Those hidden in Immich always stay in that one: their numbers come a few
+    at a time, as they are scrolled to, and nobody must move then."""
     if by == "name":
         return sorted(people, key=lambda p: (not p["name"], key(p["name"])))
-    return sorted(people, key=lambda p: (not p["name"], -counts.get(p["id"], 0)))
+    many = lambda p: p["count"] if "count" in p else 0 if p.get("isHidden") else counts.get(p["id"], 0)
+    return sorted(people, key=lambda p: (not p["name"], -many(p)))
 
 
 def together(names: list[str]) -> str:

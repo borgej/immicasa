@@ -1236,7 +1236,8 @@ class Window(QMainWindow):
             if c is self.client:
                 self._person_counts = self._person_counts | counts         # those who are hidden are not always asked about
                 self.people.set_counts(self._person_counts)
-                self._order_people()
+                if any(p["id"] in counts for p in self.viewer.people):      # not for those who are hidden: they are not in the list of sources
+                    self._order_people()
         self._counts_due = False
         self.tasks.run(work, done, self._failed, quiet=True)
 
