@@ -14,6 +14,7 @@ from core.language import CHOICES, decimal, many, number, tr
 from core import config as C
 from core.library import file_size
 from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
+from ui.backup_page import BackupPage
 from ui.debug import KEYS, DebugPage
 from ui.dialogs import show_rights
 from ui.glass import Dialog
@@ -21,7 +22,6 @@ from ui.faces import DONE, OFF, words as faces_words
 from ui.folders import ContactLine
 from ui.reading import words as text_words
 from ui.seeing import words as content_words
-from ui.keep_people import KeepPeople
 from ui.storage_page import StoragePage
 from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
@@ -105,7 +105,8 @@ SEARCH_TUNED = {
     "content_most": (tr("Høyst så mange treff"), tr("De som passer best, blir med."), C.LOOK_MOST_RANGE, lambda n: number(n * 100), C.LOOK_MOST),
     "content_like": (tr("Likhet for like bilder"), tr("Gjelder «Finn like bilder». Høyere finner færre, og de ligner mer."), C.LOOK_LIKE_RANGE, percent, C.LOOK_LIKE)}
 PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")), ("text", "text", tr("Tekst i bilder")),
-         ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("data", "pc", tr("Lokale data")), ("immich", "server", "Immich"))
+         ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("data", "pc", tr("Lokale data")), ("backup", "save", tr("Sikkerhetskopi")),
+         ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 
 
@@ -295,7 +296,7 @@ class SettingsDialog(Dialog):
         light.addWidget(reset)
         self.language = self._choice(((k, tr("Som Windows") if k == "system" else name) for k, name in CHOICES.items()), conf["language"])
         self.language.set_glyphs("pc", "globe", "globe")
-        self.storage, self.keep_people = StoragePage(parent), KeepPeople(parent)
+        self.storage, self.backup = StoragePage(parent), BackupPage(parent)
         self.problem = QLabel(wordWrap=True)
         self.problem.setProperty("problem", True)
         self.ok = QPushButton(tr("&Lagre"), default=True)
@@ -368,8 +369,8 @@ class SettingsDialog(Dialog):
                 ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("data", tr("Lokale data"), tr("Alt appen lagrer på denne PC-en. Bildene dine er ikke regnet med, og heller ikke originalene av dem du har redigert: "
                  "de ligger i en skjult mappe ved siden av bildet."), ((None, self.storage),)),
-                ("data", tr("Ta vare på personene"), tr("Navn, skjulte personer, hovedbilder og ansikter i lokale filer, til du starter på nytt eller får ny PC. Bildene er ikke med. "
-                 "Filen viser hvem som er på bildene dine, så legg den et trygt sted."), ((None, self.keep_people),)),
+                ("backup", tr("Sikkerhetskopi"), tr("Ta vare på det du har gjort med lokale filer, til du starter på nytt eller får ny PC. Bildene og innstillingene er ikke med. "
+                 "Filen viser hvem som er på bildene dine, så legg den et trygt sted."), ((None, self.backup),)),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),

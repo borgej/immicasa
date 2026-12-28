@@ -642,7 +642,7 @@ def test_the_face_search_can_be_tuned(lib, monkeypatch):
     from ui.settings_dialog import SettingsDialog, TUNED
     turn_on(lib)
     dialog = SettingsDialog(lib, lib.conf)
-    assert not dialog.retuned and dialog.index.count() == dialog.pages.count() == 9
+    assert not dialog.retuned and dialog.index.count() == dialog.pages.count() == 10
     assert {n: dialog.values()[n] for n in TUNED} == {n: settings.DEFAULTS[n] for n in TUNED}
     dialog.tuned["faces_sure"].slider.setValue(45)
     dialog.tuned["faces_film_every"].slider.setValue(1)

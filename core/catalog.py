@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, w
 # beside it which of `rename.notes` it is; goal: the name it should have if anything goes wrong; other: the new one; now: where
 # it was last seen; waits: 1 for a file that will get its goal later, since it is in use or its disk is away.
 # lost: stars, captions and albums of files that are gone, until the same file turns up again. looked: only in those that came from a
-# file with persons (core/people_file.py): 1 when the picture has been searched for faces. proof: see `same_picture`.
+# file with persons (core/backup.py): 1 when the picture has been searched for faces. proof: see `same_picture`.
 COLUMNS = ("id path folder name size mtime image width height taken month make model aperture exposure iso focal lat lon "
            "caption duration words shot whole fresh place").split()
 
@@ -378,6 +378,23 @@ class Catalog(Faces):
             if r:
                 db.execute("UPDATE files SET words = ? WHERE id = ?", (_words(*r), i))
 
+    def _marks_back(self, db, file: str, star: int | None, note: str | None, spot: list, moment: str | None, albums: list[str], labels: list, fill: bool = True) -> None:
+        """What the user has said about a picture. What has been said since stays. fill: what it does not mention comes from here."""
+        if star is not None and not fill:
+            db.execute("INSERT OR IGNORE INTO marks (file, star, note, at_lat, at_lon, at_time) VALUES (?, ?, ?, ?, ?, ?)", (file, star, note, *spot, moment))
+        elif star is not None:
+            db.execute("INSERT OR IGNORE INTO marks (file) VALUES (?)", (file,))
+            db.execute("UPDATE marks SET star = MAX(COALESCE(star, 0), ?), note = COALESCE(note, ?), at_lon = CASE WHEN at_lat IS NULL THEN ? ELSE at_lon END, "
+                       "at_lat = COALESCE(at_lat, ?), at_time = COALESCE(at_time, ?) WHERE file = ?", (star, note, spot[1], spot[0], moment, file))
+        db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)", [(a, file) for a in albums])
+        for label, _added in labels:            # goes before one that was just put on by itself
+            if db.execute("DELETE FROM auto WHERE file = ? AND tag = ?", (file, label)).rowcount:
+                db.execute("DELETE FROM labels WHERE file = ? AND tag = ?", (file, label))
+        db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)", [(file, *label) for label in labels])
+        self._apply_labels(db, [file])
+        self._apply_moments(db, [file])
+        self._find_words(db, [file])
+
     @staticmethod
     def _apply_labels(db, ids: list[str]) -> None:
         """What the user has said goes before what the file says."""
@@ -467,25 +484,13 @@ class Catalog(Faces):
                     claimed.add(new["id"])
                     if not again:
                         back[x["path"], *key] = new
-                    if x["star"] is not None:
-                        db.execute("INSERT OR IGNORE INTO marks (file, star, note, at_lat, at_lon, at_time) VALUES (?, ?, ?, ?, ?, ?)",
-                                   (new["id"], x["star"], x["note"], *json.loads(x["spot"] or "[null, null]"), x["moment"]))
-                    db.executemany("INSERT OR IGNORE INTO album_files VALUES (?, ?)",
-                                   [(a, new["id"]) for a in json.loads(x["albums"])])
-                    for label, _added in json.loads(x["labels"] or "[]"):        # goes before one that was just put on by itself
-                        if db.execute("DELETE FROM auto WHERE file = ? AND tag = ?", (new["id"], label)).rowcount:
-                            db.execute("DELETE FROM labels WHERE file = ? AND tag = ?", (new["id"], label))
-                    db.executemany("INSERT OR IGNORE INTO labels VALUES (?, ?, ?)",
-                                   [(new["id"], *label) for label in json.loads(x["labels"] or "[]")])
+                    if x["looked"] is None or x["star"] is not None or x["albums"] != "[]" or x["labels"] not in (None, "[]"):
+                        self._marks_back(db, new["id"], x["star"], x["note"], json.loads(x["spot"] or "[null, null]"), x["moment"],
+                                         json.loads(x["albums"]), json.loads(x["labels"] or "[]"), fill=x["looked"] is not None)
                     self._faces_back(db, new["id"], db.execute("SELECT faces FROM lost WHERE rowid = ?", (x["rowid"],)).fetchone()[0])
                     if x["looked"] is not None:
                         if x["looked"] and (new["size"], new["mtime"]) == key:
                             db.execute("INSERT OR IGNORE INTO looked (file, size, mtime) VALUES (?, ?, ?)", (new["id"], *key))
-                        db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
-                        continue
-                    self._apply_labels(db, [new["id"]])
-                    self._apply_moments(db, [new["id"]])
-                    self._find_words(db, [new["id"]])
                     self._to_write(db, [new["id"]], json.loads(x["waiting"] or "[]"))
                     db.execute("DELETE FROM lost WHERE rowid = ?", (x["rowid"],))
                 db.execute("UPDATE lost SET just_now = 0 WHERE just_now")

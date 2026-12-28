@@ -1528,9 +1528,11 @@ class Window(QMainWindow):
             self.viewer.faces.fetch_thumbs()
             self.reload(tree_only=True)
 
-    def people_came(self) -> None:
-        """From a file: see core/people_file.py."""
+    def backup_came(self) -> None:
+        """From a file: see core/backup.py."""
         self._persons_named()
+        if self.local:
+            self.reload()                       # albums, stars and labels too
         if self.conf["faces"]:
             self._look_for_faces()
 
