@@ -90,7 +90,7 @@ GLYPHS = {
     "down": "\ue70d", "left": "\ue76b", "back": "\ue72b", "slides": "\ue786", "turn": "\ue7ad", "crop": "\ue7a8",
     "movie": "\ue8b2", "undo": "\ue7a7", "save": "\ue74e", "save_copy": "\uea35", "info": "\ue946", "play": "\ue768", "pause": "\ue769", "place": "\ue707",
     "filter": "\ue71c", "camera": "\ue722", "zoom_in": "\ue8a3", "zoom_out": "\ue71f", "check": "\ue73e", "file": "\ue8a5",
-    "history": "\ue81c", "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
+    "grid": "\uf0e2", "history": "\ue81c", "reset": "\ue777", "edit": "\ue70f", "duplicates": "\ue8c8", "folder": "\ue8b7", "pc": "\ue7f4", "server": "\ue753", "up": "\ue74a", "enhance": "\ue945", "contrast": "\ue7a1", "colour": "\ue790", "redo": "\ue7a6", "compare": "\ue8ab", "add_person": "\ue8fa",
 }
 
 

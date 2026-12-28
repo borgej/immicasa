@@ -587,7 +587,8 @@ class PeoplePage(QWidget):
         for item in map(self.list.item, range(self.list.count())):
             self._mark(item)
         self._show_head()
-        self.list.setFocus()
+        if self.list.isVisible():               # or the keys would stop working among the pictures
+            self.list.setFocus()
 
     def _show_chosen(self) -> None:
         names = [name or tr("Uten navn") for name in self.chosen_ones.values()]

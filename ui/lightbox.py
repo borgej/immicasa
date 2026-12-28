@@ -52,6 +52,7 @@ class Lightbox(QAbstractScrollArea):
         self._end: int | None = None            # where the bottom was when the newest were asked for and lay there
         self.message = ""
         self.cell = CELL_DEFAULT
+        self.even = False                       # every picture in a square of the same size
         self.pads = 0, 0                        # what lies above the pictures at the top and at the bottom
         self._tops: list[int] = []
         self._rows: dict[int, list[tuple[int, int, int, int, float]]] = {}      # see _rows_of
@@ -228,6 +229,12 @@ class Lightbox(QAbstractScrollArea):
         self._keep_place(self._relayout)
         self._settle.start()
 
+    def set_even(self, on: bool) -> None:
+        if on != self.even:
+            self.even = on
+            self._keep_place(self._relayout)
+            self._settle.start()
+
     def set_pads(self, top: int, bottom: int) -> None:
         """Bars that lie over the wall. The pictures pass under them, and nothing ends up behind them for good."""
         if self.pads == (top, bottom):
@@ -385,7 +392,8 @@ class Lightbox(QAbstractScrollArea):
         self._tops = [self.pads[0] + (CARD_ABOVE + CARD[1] if self.memories.cards else 0)]
         for i, s in enumerate(self._sections()):
             if s.assets is None:
-                body = -(-s.count // self._guess_columns()) * (self.cell + GAP)
+                columns, _each, height = self._grid()
+                body = -(-s.count // columns) * (height + GAP)
             else:
                 rows = self._rows_of(i)
                 body = rows[-1][0] + rows[-1][1] + GAP if rows else 0
@@ -408,8 +416,12 @@ class Lightbox(QAbstractScrollArea):
         # fits would switch it on and off for ever.
         return max(1, self.width() - self.verticalScrollBar().sizeHint().width() - 2 * MARGIN)
 
-    def _guess_columns(self) -> int:
-        return max(1, round((self._width() + GAP) / (self.cell * RATIO_GUESS + GAP)))
+    def _grid(self) -> tuple[int, int, int]:
+        """(columns, width, height) where all are the same size: when that is chosen, and for months that have not come yet.
+        They fill the width, so the size is the nearest one that does."""
+        columns = max(1, round((self._width() + GAP) / (self.cell * (1 if self.even else RATIO_GUESS) + GAP)))
+        each = max(1, (self._width() - (columns - 1) * GAP) // columns)
+        return columns, each, each if self.even else self.cell
 
     def _rows_of(self, si: int) -> list[tuple[int, int, int, int, float]]:
         """Rows of a section as (top, height, first picture, how many, stretch); top is below the header. See _cells_of.
@@ -419,11 +431,11 @@ class Lightbox(QAbstractScrollArea):
             return rows
         s, width, cell = self._sections()[si], self._width(), self.cell
         rows, y = [], 0
-        if s.assets is None:
-            n = self._guess_columns()
+        if s.assets is None or self.even:
+            n, _each, height = self._grid()
             for first in range(0, s.count, n):
-                rows.append((y, cell, first, min(n, s.count - first), 0.0))
-                y += cell + GAP
+                rows.append((y, height, first, min(n, s.count - first), 0.0))
+                y += height + GAP
         else:
             ratios = self._ratios.get(si)
             if ratios is None:
@@ -457,9 +469,8 @@ class Lightbox(QAbstractScrollArea):
     def _cells_of(self, si: int, row: tuple[int, int, int, int, float]) -> list[tuple[int, int]]:
         """(left, width) of each picture in the row."""
         _y, _h, first, n, scale = row
-        if self._sections()[si].assets is None:
-            columns = self._guess_columns()
-            each = (self._width() - (columns - 1) * GAP) // columns
+        if self._sections()[si].assets is None or self.even:
+            each = self._grid()[1]
             return [(MARGIN + k * (each + GAP), each) for k in range(n)]
         x, cells = float(MARGIN), []
         for ratio in self._ratios[si][first:first + n]:

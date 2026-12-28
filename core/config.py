@@ -245,6 +245,7 @@ NAMES_KEPT = 200_000            # file names whose place in the alphabet is reme
 DETAIL_WAIT_MS = 400            # a picture is looked at this long before all of it is fetched
 LIST_ROWS = 18                  # rows in a list under a combo box before it scrolls
 TRAY_ROOMY = 1280               # narrower than this, the buttons at the bottom lose their words
+NAME_FIELD = 120, 320, 44       # pixels: the narrowest, the widest, and what it has beside the name
 TITLE_ROOM = 200                # the title above the pictures gets this much before the buttons get their words
 LABELS_SHOWN = 300              # rows in the dialog; typing finds the rest
 DATE_EDIT_BYTES, DATE_EDIT_SHARE = 8192, 0.01       # how much a file may change in size when only its date is corrected

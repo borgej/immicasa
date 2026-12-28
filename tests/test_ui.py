@@ -7,7 +7,8 @@ import time
 import httpx
 import pytest
 from PySide6.QtCore import QBuffer, QEvent, QEventLoop, QIODevice, QPoint, QPointF, QTimer, QUrl, Qt
-from PySide6.QtGui import QIcon, QImage, QMouseEvent
+from PySide6.QtGui import QFocusEvent, QIcon, QImage, QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 
 import core.api
@@ -2545,3 +2546,113 @@ def test_the_face_is_shown_before_the_name(win):
     win.until(lambda: win.portrait._face is not old)
     win._fetch_view(lambda: window_module.timeline_view(win.client, "Alle"), "Alle")
     win.until(lambda: win.portrait.isHidden() and win.box.view_data and win.box.view_data.total and win.view_title.text() == "Alle")
+
+
+def test_all_thumbnails_the_same_size(win):
+    win.until(lambda: win.box.loaded_assets())
+    box, sizes = win.box, lambda: {(r.width(), r.height()) for _s, _i, r in win.box._cells(0, 10 ** 6)}
+    assert not win.b_even.isChecked()
+    win.b_even.click()
+    assert box.even and win.conf["even"] and len(sizes()) == 1
+    [(w, h)] = sizes()
+    assert w == h and max(r.right() for _s, _i, r in box._cells(0, 10 ** 6)) < box.viewport().width()
+    first = next(s for s in range(len(box._sections())) if box._sections()[s].assets)
+    r = box._cell_rect(first, 0)
+    assert box._hit(r.center() - QPoint(0, box.verticalScrollBar().value())) == (first, 0)
+    win.zoom.setValue(window_module.CELL_MAX)
+    assert len(sizes()) == 1 and next(iter(sizes()))[0] > w
+
+    dialog = window_module.SettingsDialog(win, win.conf)
+    assert dialog.even.isChecked()
+    dialog.even.setChecked(False)
+    win._use_even(dialog.values()["even"])
+    assert not box.even and not win.b_even.isChecked() and not win.conf["even"]
+
+
+def test_the_name_is_changed_where_it_stands(win, monkeypatch):
+    win.fake.people = [person("a", "Anne"), person("b", "Bo")]
+    win.reload(tree_only=True)
+    win.until(lambda: len(win.people.people) == 2)
+    assert win.b_person.isHidden()
+    win._open_person("a", "Anne")
+    win.until(lambda: win._person_shown() == "a")
+    assert not win.b_person.isHidden() and win.view_title.text() == "Anne"
+    win._edit_name()                                    # locked
+    assert win.name_field.isHidden() and win.fake.writes == []
+
+    win.conf["read_only"] = win.client.read_only = False
+    win._refresh_actions()
+    field = win.name_field
+    QTest.mouseClick(win.view_title, Qt.MouseButton.LeftButton)
+    assert not field.isHidden() and win.view_title.isHidden() and field.selectedText() == "Anne"
+    field.setText("Noe annet")
+    QTest.keyClick(field, Qt.Key.Key_Escape)
+    assert field.isHidden() and win.view_title.text() == "Anne" and win._person_shown() == "a"
+    win._edit_name()
+    field.setText("  ")
+    QTest.keyClick(field, Qt.Key.Key_Return)            # nobody is without a name because of this
+    wait(50)
+    assert win.fake.writes == []
+
+    win._edit_name()
+    field.setText("Anne Lie")
+    win.fake.people = [person("a", "Anne Lie"), person("b", "Bo")]
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    assert win.view_title.text() == "Anne Lie"
+    win.until(lambda: win.fake.writes and win._called("a") == "Anne Lie")
+    assert win.fake.writes.pop() == ("PATCH", "/people/a", {"name": "Anne Lie"}) and win.view_title.text() == "Anne Lie"
+
+    monkeypatch.setattr(window_module, "ask", lambda *_a, **_k: False)     # someone else has that name
+    win._edit_name()
+    field.setText("bo")
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    wait(50)
+    assert win.fake.writes == [] and win.view_title.text() == "Anne Lie"
+    assert QApplication.focusWidget() in (None, win.box) and win.focusWidget() is win.box
+    asked = []
+    monkeypatch.setattr(window_module, "ask", lambda *a, **_k: asked.append(a) or True)
+    win._edit_name()
+    field.setText("Bo")
+    field.focusOutEvent(QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))      # on the way to something else: no question then
+    assert field.isHidden() and not asked and win.view_title.text() == "Anne Lie"
+    win._edit_name()
+    field.setText("Bo")
+    win.fake.people = [person("b", "Bo")]
+    QTest.keyClick(field, Qt.Key.Key_Return)
+    win.until(lambda: win.fake.writes and win._person_shown() == "b")
+    assert win.fake.writes.pop() == ("POST", "/people/b/merge", {"ids": ["a"]}) and not win.b_back.isHidden()
+
+    win._became("b", "c", "Carl")                       # while something else is shown, the way back leads to who they are now
+    assert win._now("a") == "c"
+    win._joined.clear()
+    win.until(lambda: not win._on_way)
+
+    win._open_person("b", "Bo")
+    win.until(lambda: win._person_shown() == "b")
+    win._edit_name()                                    # and then the user goes somewhere else
+    win._fetch_view(lambda: window_module.timeline_view(win.client, "Alle"), "Alle")
+    win.until(lambda: win.view_title.text() == "Alle")
+    assert field.isHidden() and win.b_person.isHidden() and not win.view_title.isHidden()
+
+
+def test_what_can_be_done_with_a_person_is_there_among_the_pictures_too(win, monkeypatch):
+    win.fake.people = [person("a", "Anne")]
+    win.conf["read_only"] = win.client.read_only = False
+    win._refresh_actions()
+    win.reload(tree_only=True)
+    win.until(lambda: len(win.people.people) == 1)
+    win._open_person("a", "Anne")
+    win.until(lambda: win._person_shown() == "a" and win.box.loaded_assets())
+    films, seen = [], []
+    win.people.filming.disconnect()
+    win.people.filming.connect(lambda *who: films.append(who))
+
+    def look(menu, _at):
+        inner = next((a.menu() for a in menu.actions() if a.menu()), menu)
+        seen.append([a.text() for a in inner.actions()])
+        inner.actions()[0].trigger()
+    monkeypatch.setattr(window_module.Menu, "exec", look)
+    win.b_person.click()
+    win.box.go_to((0, 0))
+    win._context_menu(QPoint(0, 0))
+    assert films == [("a", "Anne")] * 2 and seen[0] == seen[1] and len(seen[0]) == 3

@@ -134,7 +134,7 @@ class Picture(QWidget):
 class LockedWindow(Dialog):
     _came = Signal(int, object)
 
-    def __init__(self, parent, client: Locked, tasks: Tasks, cell: int, read_only: bool = False):
+    def __init__(self, parent, client: Locked, tasks: Tasks, cell: int, read_only: bool = False, even: bool = False):
         super().__init__(parent)
         self.client, self.tasks, self.relay, self.changed, self._turn, self._gone = client, tasks, None, False, 0, False
         self.read_only = read_only
@@ -145,6 +145,7 @@ class LockedWindow(Dialog):
         self.thumbs = Unkept(None, self)
         self.thumbs.set_client(client)
         self.box = Lightbox(self.thumbs)
+        self.box.even = even
         self.box.set_cell(cell)
         self.box.opened.connect(self._open)
         self.box.selection_changed.connect(self._tell)

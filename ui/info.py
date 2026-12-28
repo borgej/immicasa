@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, Qt, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
@@ -13,7 +13,7 @@ from core.config import FACE, FACT_WIDTH, PORTRAIT, READ_FILM_TOLD, READ_TOLD
 from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
-from ui.theme import Button, field, font, mark, paint_icon, round_pixmap, theme
+from ui.theme import Button, ShortLabel, field, font, mark, paint_icon, round_pixmap, theme
 
 LOCKED = tr("Klikk hengelåsen i biblioteket for å tillate endringer")
 
@@ -330,6 +330,93 @@ class Portrait(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(theme().placeholder)
         p.drawEllipse(self.rect())
+
+
+class Headline(ShortLabel):
+    """What the pictures are. The name of a person can be clicked, to change it."""
+    clicked = Signal()
+    _tip, _over = "", False
+
+    def offer(self, tip: str) -> None:
+        """tip: what a click does. Empty when it does nothing."""
+        self._tip = tip
+        self.setCursor(Qt.CursorShape.PointingHandCursor) if tip else self.unsetCursor()
+        self.setText(self.text())
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self.setToolTip("\n".join(filter(None, (text, self._tip))))
+
+    def enterEvent(self, e) -> None:
+        self._over = True
+        self.update()
+
+    def leaveEvent(self, e) -> None:
+        self._over = False
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if self._tip and e.button() == Qt.MouseButton.LeftButton:
+            return self.clicked.emit()
+        super().mousePressEvent(e)
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        if self._over and self._tip:
+            room, words = self.contentsRect(), self.fontMetrics()
+            y = room.center().y() + words.ascent() // 2 + 4
+            p = QPainter(self)
+            p.setPen(theme().muted)
+            p.drawLine(room.left(), y, min(room.right(), room.left() + words.horizontalAdvance(self.text())), y)
+
+
+class NameField(QLineEdit):
+    """The name, while it is changed where it stands. Enter keeps it, and so does a click somewhere else. Esc does not."""
+    kept = Signal(str, bool)                    # and whether it was with Enter
+    over = Signal(bool)                         # whether the user was still in it
+
+    def __init__(self):
+        super().__init__()
+        self._open = False
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName(tr("Navn"))
+        self.hide()
+        self.returnPressed.connect(lambda: self.end(True, True))
+
+    def begin(self, name: str, least: int, width: int) -> None:
+        self.setText(name)
+        self.setMinimumWidth(least)
+        self.setMaximumWidth(width)
+        self._open = True
+        self.show()
+        self.selectAll()
+        self.setFocus()
+
+    def end(self, keep: bool, key: bool = False) -> None:
+        """key: the user pressed one for it."""
+        if not self._open:
+            return
+        self._open, inside = False, key or self.hasFocus()
+        self.hide()                             # takes the focus away, which would have ended it once more
+        self.over.emit(inside)
+        if keep:
+            self.kept.emit(self.text().strip(), key)
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.ShortcutOverride and e.key() == Qt.Key.Key_Escape:
+            e.accept()                          # or it would have left the search or the page
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape:
+            return self.end(False, True)
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        super().focusOutEvent(e)
+        if e.reason() not in (Qt.FocusReason.ActiveWindowFocusReason, Qt.FocusReason.PopupFocusReason):
+            self.end(True)
 
 
 class People(QWidget):

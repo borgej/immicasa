@@ -15,7 +15,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Look**
 
-- One wall with all your pictures by month, and a timeline to travel in. Switch between *Locally* (this PC) and *Immich* at the top.
+- One wall with all your pictures by month, and a timeline to travel in. Thumbnails in their own shape, or all of them in squares of the same size. Switch between *Locally* (this PC) and *Immich* at the top.
 - Full screen, film strip, slide show, and zoom to an area, with a small overview of where in the picture you are.
 - Video, also from old cameras: zoom in while it plays and drag to look around, turn it the right way up, and click to pause. Animated GIF and WebP play too.
 - A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
@@ -41,7 +41,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - All the EXIF data in a picture, which you can change in JPEG and PNG on the PC without compressing the picture again.
 - Stars, albums, captions, and labels in levels (`Holiday/Italy`). Labels from Picasa, Lightroom, digiKam and Windows are read from the files.
-- People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, choose their main picture, and see the pictures where several are together. Set how thoroughly faces are looked for in pictures and in videos.
+- People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, also right where their pictures are shown, choose their main picture, and see the pictures where several are together. Set how thoroughly faces are looked for in pictures and in videos.
 - Correct when and where pictures were taken, one or many at a time, without changing the files.
 - Rename many files and move them to other folders, with undo.
 - Clean up duplicates, both those on the PC and those Immich has found, with the best picture suggested.

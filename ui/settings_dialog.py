@@ -142,6 +142,7 @@ class SettingsDialog(Dialog):
         self.fit.set_glyphs("whole", "own_size", "actual", "width", "height", "fill")
         self.fit.setAccessibleName(tr("Størrelsen bildene vises i"))
         self.keep_zoom = Check(tr("&Behold zoom og utsnitt når du blar"), checked=conf["keep_zoom"])
+        self.even = Check(tr("Alle miniatyrene li&ke store"), checked=conf["even"])
         self.crisp = Check(tr("Skarpe piksler ved &høy zoom"), checked=conf["crisp"])
         self.crisp.setToolTip(tr("Viser hvert punkt i bildet som en firkant i stedet for å glatte det ut"))
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
@@ -332,6 +333,8 @@ class SettingsDialog(Dialog):
         self.index.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.index.setCurrentRow(0)
         for column, title, note, rows in (
+                ("show", tr("Miniatyrer"), tr("Bildene vises i like store ruter, og det som ikke får plass, skjules. Filene endres ikke. Knappen ved siden av skyveren "
+                 "over bildene gjør det samme."), (("", self.even),)),
                 ("show", tr("Bla mellom bilder"), tr("Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver."),
                  ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
                 ("show", tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
@@ -526,7 +529,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
+                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(), "even": self.even.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "content_model": self.eye.currentData() if self.content.isChecked() else self._eye, **{n: t.value for n, t in self.search_tuned.items()},

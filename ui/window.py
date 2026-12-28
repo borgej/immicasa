@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -40,7 +40,7 @@ from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
 from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, FaceStrip, Recognition, StartDialog, part_done
 from ui.convert import Maker, Shape
-from ui.info import Portrait
+from ui.info import LOCKED, Headline, NameField, Portrait
 from ui.export import ExportDialog
 from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, ask_save, pick, show_rights
 from ui.duplicates import DuplicatesPage, small_print
@@ -58,7 +58,7 @@ from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
 from ui import glass
 from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
-from ui.theme import (signed, MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
+from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, describes, patterns, told
@@ -496,6 +496,7 @@ class Window(QMainWindow):
         self.tree.menu_wanted.connect(self._source_menu)
         self.tree.itemClicked.connect(self._clicked_again)
         self.box = Lightbox(self.thumbs)
+        self.box.even = self.conf["even"]
         self.box.set_cell(max(CELL_MIN, min(CELL_MAX, self.conf["cell"])))
         self.box.selection_changed.connect(self._selection)
         self.box.section_wanted.connect(self._load_section)
@@ -511,8 +512,17 @@ class Window(QMainWindow):
 
         self.b_back = Button("back", tip=tr("Tilbake"), slot=lambda: self._back and self._back())
         self.b_back.hide()
-        self.view_title = ShortLabel()
+        self.view_title = Headline()
         self.view_title.setProperty("title", True)
+        self.view_title.clicked.connect(self._edit_name)
+        self.name_field = NameField()
+        self.name_field.over.connect(self._name_edited)
+        self.name_field.kept.connect(self._name_typed)
+        self._editing: str | None = None        # whose name is in the field
+        self._joined: dict[tuple, str] = {}     # (library, person) -> who they are now
+        self.b_person = Button("more", tip=tr("Valg for personen"))
+        self.b_person.clicked.connect(lambda: self._person_menu(self.b_person.mapToGlobal(QPoint(0, self.b_person.height() + 4))))
+        self.b_person.hide()
         self.view_count = QLabel("")
         self.view_count.setProperty("muted", True)
         self.view_count.linkActivated.connect(lambda bucket: self.box.scroll_to_bucket(bucket))
@@ -522,6 +532,9 @@ class Window(QMainWindow):
         self.zoom.setToolTip(tr("Størrelse på bildene"))
         self.zoom.setAccessibleName(tr("Størrelse på bildene"))
         self.zoom.valueChanged.connect(self.box.set_cell)
+        self.b_even = Button("grid", tip=tr("Alle miniatyrene like store"), slot=lambda: self._use_even(self.b_even.isChecked()))
+        self.b_even.setCheckable(True)
+        self.b_even.setChecked(self.conf["even"])
         self.b_show = Button("slides", tr("&Lysbilder"), tr("Lysbildefremvisning (Ctrl+4)"), self.slideshow)
         self.b_newest = Button("up", tr("Til &nyeste"), tr("Gå til de nyeste bildene (Home)"), self.box.go_newest)
         self.box.verticalScrollBar().valueChanged.connect(self._at_newest)
@@ -550,6 +563,11 @@ class Window(QMainWindow):
         head.addWidget(self.b_back)
         head.addWidget(self.portrait)
         head.addWidget(self.view_title)
+        head.addWidget(self.name_field)
+        head.addWidget(self.b_person)
+        for w in (self.portrait, self.view_title):
+            w.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            w.customContextMenuRequested.connect(lambda at, w=w: self._person_shown() and self._person_menu(w.mapToGlobal(at)))
         head.addWidget(self.view_count)
         head.addStretch()
         self.b_hidden = Button("hide", tr("Skjul skjermbilder"), slot=self.hide_shots)
@@ -563,6 +581,7 @@ class Window(QMainWindow):
         head.addWidget(self.b_newest)
         head.addSpacing(6)
         head.addWidget(self.zoom)
+        head.addWidget(self.b_even)
         head.addSpacing(6)
         self.b_film = Button("movie", tip=tr("Lag en film der ansiktet står stille mens bildene glir over i hverandre"), slot=self._film_this)
         self.b_film.setAccessibleName(tr("Lag ansiktsfilm"))
@@ -623,6 +642,7 @@ class Window(QMainWindow):
         ll.addWidget(self.box, 1)
         ll.addLayout(self.beside)
         self.bar = bar = Glass(library, self.box.behind)
+        self._unordered = False
         self._tight, self._needs, self._holds = 0, {}, None        # see _fit_head
         self._show_hidden()
         bar.installEventFilter(self)
@@ -1028,7 +1048,7 @@ class Window(QMainWindow):
     def _open_person(self, ident: str, name: str) -> None:
         c, self._spec = self.client, None
         self._pause.stop()
-        self._fetch_view(lambda: timeline_view(c, name, personId=ident, **self._as_shown), name)
+        self._fetch_view(lambda: timeline_view(c, self._called(self._now(ident), name), personId=self._now(ident), **self._as_shown), name)
         self._back = self._show_people
         self.b_back.show()
 
@@ -1536,20 +1556,60 @@ class Window(QMainWindow):
         dialog.exec()
         choice = dialog.choice
         dialog.deleteLater()
-        if not choice or c is not self.client:
-            return
-        other, new = choice
-        if other is None:                       # it may be someone who is hidden, and not in the list
-            same = find([p for p in (c.everyone() if self.local else self.people.people) if p["id"] != ident], new)
-            other = same and same["id"]
+        if choice and c is self.client:
+            self._rename_person(ident, name, *choice)
+
+    def _rename_person(self, ident: str, name: str, other: str | None, new: str) -> None:
+        """other: the one who is chosen, when it is somebody who is known."""
+        c = self.client
+        if other is None:
+            other = self._namesake(ident, new)
         if other and (name or not self.local) and not ask(self, tr("Er de samme person?"), tr("Alle bildene av {name} blir bilder av {other}. Det kan ikke angres.",
                                                                           name=name or tr("Uten navn"), other=new), tr("Slå sammen"), glyph="people"):
             return
         if c is not self.client:                # changed while the question was there
             return
-        self._change_persons(lambda here: self._join_all(c, here, {ident: name}, other, new) if other else self._give_name(c, here, ident, name, new))
+        if not other and self._person_shown() == ident:
+            self.view_title.setText(new)        # if it fails, the old one comes back with the list of people
+        self._change_persons(lambda here: self._join_all(c, here, {ident: name}, other, new) if other else self._give_name(c, here, ident, name, new),
+                             lambda: c is self.client and (self._became(ident, other, new) if other else self._got_name(ident, new)))
 
-    def _change_persons(self, call) -> None:
+    def _got_name(self, ident: str, name: str) -> None:
+        """Until the list of people has been fetched again."""
+        for p in (*self.people.people, *self.viewer.people):
+            if p["id"] == ident:
+                p["name"] = name
+        self._show_name()
+
+    def _namesake(self, ident: str, name: str) -> str | None:
+        """Somebody else with this name. They may be hidden, and not in the list."""
+        same = find([p for p in (self.client.everyone() if self.local else self.people.people) if p["id"] != ident], name)
+        return same and same["id"]
+
+    def _now(self, ident: str | None) -> str | None:
+        """Who this is, if they have been joined with somebody."""
+        while (self.client, ident) in self._joined:
+            ident = self._joined[self.client, ident]
+        return ident
+
+    def _became(self, was: str, now: str, name: str) -> None:
+        """This person has been joined with another, and does not exist any more."""
+        shown = self._person_shown() == was
+        self._joined.pop((self.client, now), None)
+        self._joined[self.client, was] = now
+        if not shown:
+            return
+        if self.middle.currentWidget() is not self.library or self.pages.currentWidget() is self.viewer:
+            self._copied = True                 # fetched when the user comes back to them
+            return
+        spec, back = self._spec, self._back
+        self._open_person(now, name)
+        self._back = back
+        self.b_back.setVisible(back is not None)
+        if spec and spec[0] == "person":
+            self._select_source(("person", now))
+
+    def _change_persons(self, call, then=None) -> None:
         """call(the library on this PC, when it is Immich that is changed)"""
         here = None if self.local else self.catalog
 
@@ -1557,7 +1617,12 @@ class Window(QMainWindow):
             self._failed(exc)
             self._persons_named()
         self.people._choose_nobody()
-        self.tasks.run(lambda: call(here), lambda _: self._persons_named(), failed)
+
+        def done(_) -> None:
+            if then:
+                then()
+            self._persons_named()
+        self.tasks.run(lambda: call(here), done, failed)
 
     @staticmethod
     def _give_name(c, here, ident: str, was: str, name: str) -> None:
@@ -1582,7 +1647,8 @@ class Window(QMainWindow):
         stays = dialog.stays
         dialog.deleteLater()
         if stays and c is self.client:
-            self._change_persons(lambda here: self._join_all(c, here, {i: n for i, n in names.items() if i != stays}, stays, names[stays]))
+            self._change_persons(lambda here: self._join_all(c, here, {i: n for i, n in names.items() if i != stays}, stays, names[stays]),
+                                 lambda: c is self.client and [self._became(i, stays, names[stays]) for i in names if i != stays])
 
     def _hide_persons(self, idents: list[str], hidden: bool) -> None:
         if self.locked:
@@ -1641,6 +1707,7 @@ class Window(QMainWindow):
             if self.catalog and self.catalog.in_files != self.conf["in_files"]:
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
+            self._use_even(self.conf["even"])
             self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
             self._use_content(was, dialog.content.isChecked())
@@ -1943,7 +2010,7 @@ class Window(QMainWindow):
         door.deleteLater()
         if not ok:
             return
-        window = LockedWindow(self, c, self.tasks, self.zoom.value(), self.conf["read_only"])
+        window = LockedWindow(self, c, self.tasks, self.zoom.value(), self.conf["read_only"], self.conf["even"])
         window.exec()
         changed, expired = window.changed, window.expired
         window.deleteLater()
@@ -2677,6 +2744,7 @@ class Window(QMainWindow):
         self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
         named = [p for p in self.viewer.people if p.get("count") != 0]
         self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
+        self._show_name()
         self._faces_changed()
         self.tree.map_item = add(root, tr("Kart"), ("map",), None, "place", "green")
         if folders:
@@ -2817,9 +2885,8 @@ class Window(QMainWindow):
         if kind == "people":
             self._show_people()
         elif kind == "person":
-            known, name = self.viewer, item.text(0)
-            now = lambda: next((p["name"] for p in known.people if p["id"] == spec[1]), name)       # it may be changed later
-            self._fetch_view(lambda: timeline_view(c, now(), personId=spec[1], **self._as_shown), name)
+            name = item.text(0)
+            self._fetch_view(lambda: timeline_view(c, self._called(self._now(spec[1]), name), personId=self._now(spec[1]), **self._as_shown), name)
         elif kind == "duplicates":
             self._show_duplicates()
         elif kind == "map":
@@ -3116,6 +3183,7 @@ class Window(QMainWindow):
         self.timeline.show_sections([])
         self.view_title.setText(title)
         self.portrait.show_person(None)
+        self._show_name()
         self.view_count.setText("")
 
     def _seen_so_far(self) -> str:
@@ -3222,13 +3290,16 @@ class Window(QMainWindow):
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
         self.portrait.show_person(self._person_shown())
+        self.portrait.setHidden(self._tight >= 5 or not self._person_shown())
+        self._show_name()
         fits = self._found_inside() and bool(view.sections) and (view.ranked or view.sections[-1].bucket == INSIDE)
         self._show_orders(fits)
         self.order.setEnabled(fits or not view.ranked)
         only = view.filters.get("only")
         sent = isinstance(self._make, Comparing) and self._make.sent
-        for w in (self.order, self.b_newest):   # they mean nothing there, and the button needs the room
-            w.setHidden(sent)
+        self._unordered = sent                  # they mean nothing there, and the button needs the room
+        self.order.setHidden(sent)
+        self.b_newest.setHidden(sent or self._tight >= 4)
         self.kind.setHidden(sent or bool(only))
         self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked and not fits else tr("Rekkefølgen bildene vises i"))
         videos = only or self._as_shown.get("kind") == "video"
@@ -3345,14 +3416,16 @@ class Window(QMainWindow):
         self.b_collage.setEnabled(n > 1)
         self.b_place.setEnabled(n > 0)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
-        self.b_film.setVisible(bool(self._person_shown()))
+        self.b_film.setVisible(bool(self._person_shown()) and self._tight < 4)      # it is among the choices for the person too
         self.b_missing.setVisible(bool(self._missing()))
         self.b_import.setEnabled(writable)
         self.b_trash.setAccessibleName(tr("Gjenopprett") if trash_view else tr("Papirkurv"))
         if self.b_trash.text():
             self.b_trash.setText(tr("&Gjenopprett") if trash_view else tr("&Papirkurv"))
         self.act_ro.setChecked(not writable)
-        self.people.lock(not writable)
+        if self.people.locked == writable:
+            self.people.lock(not writable)
+            self._show_name()
         self.b_lock.setText(tr("Endringer tillatt") if writable else tr("Skrivebeskyttet"))
         self.b_lock.set_glyph("unlock" if writable else "lock")
         self.b_lock.setToolTip(tr("Klikk for å låse, så ingenting på Immich-serveren kan endres") if writable else
@@ -3397,6 +3470,9 @@ class Window(QMainWindow):
             name = next((p["name"] for p in self.viewer.people if p["id"] == whose), "").replace("&", "&&")
             menu.addAction(icon("people"), tr("&Bruk som hovedbilde for {name}", name=name) if name else tr("&Bruk som hovedbilde for personen"),
                            self.show_person_with).setEnabled(len(self.box.selected) == 1 and not self.locked)
+            more = menu.addMenu(tr("G&jør mer med {name}", name=name) if name else tr("G&jør mer med personen"))
+            more.setIcon(icon("more"))
+            self._person_choices(more)
         if self.local:
             menu.addSeparator()
             if self.has_immich:
@@ -4219,12 +4295,76 @@ class Window(QMainWindow):
     def _film_this(self) -> None:
         ident = self._person_shown()
         if ident:
-            self.make_face_film(ident, next((p["name"] for p in self.viewer.people if p["id"] == ident), ""))
+            self.make_face_film(ident, self._called(ident))
+
+    def _person(self, ident: str) -> dict:
+        """What is known about them, also when they are hidden."""
+        return next((p for p in self.people.people if p["id"] == ident), {})
+
+    def _called(self, ident: str, name: str = "") -> str:
+        """name: when nobody has another one for them. It may be changed after the pictures were opened."""
+        return self._person(ident).get("name") or name
+
+    def _show_name(self) -> None:
+        """Whose pictures these are, and what can be done with them from here."""
+        ident, view = self._person_shown(), self.box.view_data
+        if ident != self._editing:              # the field was about somebody else
+            self.name_field.end(False)
+        if ident and (name := self._called(ident)):
+            view.title = name
+            self.view_title.setText(name)
+        self.view_title.offer("" if not ident else LOCKED if self.locked else tr("Klikk for å endre navnet") if self._called(ident) else tr("Klikk for å gi et navn"))
+        self.b_person.setVisible(bool(ident) and self.name_field.isHidden())
+
+    def _edit_name(self) -> None:
+        """The name above the pictures was clicked."""
+        ident = self._person_shown()
+        if not ident:
+            return
+        name = self._called(ident)
+        if self.locked or not name:             # someone new: with the likely ones first
+            return self._name_person(ident, name)
+        self._editing = ident
+        self.view_title.hide()
+        self.b_person.hide()
+        self.name_field.begin(name, NAME_FIELD[0], min(NAME_FIELD[1], max(NAME_FIELD[0], self.view_title.sizeHint().width() + NAME_FIELD[2])))
+
+    def _name_edited(self, inside: bool) -> None:
+        self.view_title.show()
+        self.b_person.setVisible(bool(self._person_shown()))
+        if inside:
+            self.box.setFocus()
+
+    def _name_typed(self, new: str, enter: bool) -> None:
+        ident, self._editing = self._editing, None
+        name = self._called(ident) if ident else ""
+        if ident and new and new != name:
+            if not enter and self._namesake(ident, new):        # no question to somebody who is on the way to something else
+                return self.toast(tr("«{name}» finnes fra før. Trykk Enter etter navnet for å slå dem sammen.", name=new))
+            self._rename_person(ident, name, None, new)
+
+    def _person_menu(self, at: QPoint) -> None:
+        menu = Menu(self)
+        self._person_choices(menu)
+        menu.exec(at)
+        menu.deleteLater()
+
+    def _person_choices(self, menu: Menu) -> None:
+        """The same as for a face among the people."""
+        ident = self._person_shown()
+        self.people._own_menu(menu, ident, self._called(ident), bool(self._person(ident).get("isHidden")))
+
+    def _use_even(self, on: bool) -> None:
+        self.b_even.setChecked(on)
+        self.box.set_even(on)
+        if self.conf["even"] != on:
+            self.conf["even"] = on
+            settings.save(self.conf)
 
     def _person_shown(self) -> str | None:
         """Whose pictures these are, whichever way the user came here."""
         view = self.box.view_data
-        return (view.filters or {}).get("personId") if view else None
+        return self._now((view.filters or {}).get("personId")) if view else None
 
     def make_face_film(self, ident: str, name: str) -> None:
         c = self.client
@@ -4393,17 +4533,21 @@ class Window(QMainWindow):
 
     def _fit_head(self) -> None:
         """What gives way above the pictures when it is narrow: the words on the buttons, then the number, half the slider and
-        the word for the colour, then the words in the boxes. The title comes first."""
+        the word for the colour, then the words in the boxes, then the buttons that are not the only way.
+        The name of a person also gets the room of the face and of the button for choosing all. The title comes first."""
         room = self.bar.inside().width()
         if room <= 0:
             return
-        holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), self.portrait.isHidden(), self.order.isHidden(),
-                 self.kind.isHidden(), self.b_hidden.isHidden(), self.b_all.isHidden(), self.b_newest.isHidden(), self.b_show.isHidden(),
-                 self.b_missing.isHidden())
+        holds = (self.view_title.sizeHint().width(), self.view_count.text(), self.b_back.isHidden(), bool(self._person_shown()), self.order.isHidden(),
+                 self.kind.isHidden(), self.b_hidden.isHidden(), self._unordered, self.b_show.isHidden(),
+                 self.b_missing.isHidden(), self.name_field.isHidden(), self.b_person.isHidden())
         if holds != self._holds:                # what was needed before says nothing about this
             self._holds = holds
             self._needs.clear()
-        while self._tight < 3 and self._head_needs() > room:
+        most = 5 if self._person_shown() else 4
+        if self._tight > most:
+            self._tighten(most)
+        while self._tight < most and self._head_needs() > room:
             self._needs[self._tight] = self._head_needs()
             self._tighten(self._tight + 1)
         while self._tight and self._needs.get(self._tight - 1, 0) <= room:
@@ -4415,6 +4559,8 @@ class Window(QMainWindow):
 
     def _head_needs(self) -> int:
         title = self.view_title
+        if title.isHidden():                    # the name is being changed
+            return self.head.minimumSize().width() - self.name_field.minimumWidth() + self.name_field.maximumWidth()
         return self.head.minimumSize().width() - title.minimumSizeHint().width() + min(TITLE_ROOM, title.sizeHint().width())
 
     def _tighten(self, level: int) -> None:
@@ -4430,6 +4576,9 @@ class Window(QMainWindow):
         self.colours.shorten(level >= 2)
         for box in (self.order, self.kind):
             box.shorten(level >= 3)
+        self.b_newest.setHidden(self._unordered or level >= 4)       # the Home key does the same
+        self.b_all.setHidden(level >= 5)        # and Ctrl+A
+        self.portrait.setHidden(level >= 5 or not self._person_shown())
         self.head.invalidate()
         self._refresh_actions()
 
