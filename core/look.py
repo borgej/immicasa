@@ -7,6 +7,7 @@ the two says how well they fit: about 0.10 for a good match, and around 0.03 for
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import string
 import time
@@ -31,6 +32,7 @@ class Pieces:
         self.order = {(a, b): n for n, (a, b) in enumerate(told["merges"])}
 
     def of(self, text: str) -> list[int]:
+        text = re.sub(r"[/,;|+&]", " ", text)     # «hund/katt» is two words
         text = " ".join(text.translate(str.maketrans("", "", string.punctuation)).lower().split()).replace(" ", "\u2581")
         parts: list[str] = []
         for letter in text:

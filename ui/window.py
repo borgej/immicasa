@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -61,10 +61,10 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (signed, MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
-from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, patterns, told
+from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, describes, patterns, told
 from ui.taskbar import TaskbarProgress
 from ui.reading import Reading, TextDialog, words as text_words
-from ui.seeing import ContentDialog, Seeing, words as content_words
+from ui.seeing import ContentDialog, Seeing, and_inside, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
 from ui.storage import Storage
 from ui.suggest import Known, Suggestions, legal, without
@@ -107,6 +107,9 @@ class Hits:
 
     def __init__(self, words: str, make, where: str = "", wanted: dict | None = None, kind: str = ""):
         self.words, self._make, self.where, self.wanted, self.kind = words, make, where, wanted or {}, kind
+        self.inside = None                      # finds those with this in them as well, a moment after those by name
+        self.whole = False                      # and now it does
+        self.failed: Exception | None = None    # why it could not
 
     @property
     def asked(self) -> tuple:
@@ -117,7 +120,14 @@ class Hits:
         return not self.where and any(map(colours.word, self.words.split()))
 
     def __call__(self) -> View:
-        return self._make()
+        view = self._make()
+        if not self.whole:
+            return view
+        try:
+            return and_inside(view, self.inside())
+        except Exception as exc:                # those by name are as good as before
+            self.failed = exc
+            return view
 
 
 class ConnectDialog(Dialog):
@@ -390,6 +400,8 @@ class Window(QMainWindow):
         self.search.textEdited.connect(self._typed)
         self._pause = QTimer(self, singleShot=True, interval=TYPING_PAUSE_MS)
         self._pause.timeout.connect(self._look_up)
+        self._inside = QTimer(self, singleShot=True, interval=INSIDE_PAUSE_MS)
+        self._inside.timeout.connect(self._look_inside)
         self.mode = Choice()
         self.mode.addItems([tr("Innhold"), tr("Filnavn"), tr("Bildetekst")])
         self.mode.set_glyphs(*MODE_GLYPHS[:WRITTEN])
@@ -501,6 +513,7 @@ class Window(QMainWindow):
         self.view_title.setProperty("title", True)
         self.view_count = QLabel("")
         self.view_count.setProperty("muted", True)
+        self.view_count.linkActivated.connect(lambda bucket: self.box.scroll_to_bucket(bucket))
         self.view_count.setContentsMargins(0, 7, 0, 0)          # on the title's baseline
         self.zoom = Slider(Qt.Orientation.Horizontal, minimum=CELL_MIN, maximum=CELL_MAX, value=self.box.cell)
         self.zoom.setFixedWidth(120)
@@ -800,6 +813,8 @@ class Window(QMainWindow):
         paint_title_bar(self, theme().canvas)
         if hasattr(self, "side_glass"):
             self._take_colours()
+        if hasattr(self, "view_count") and self.box.view_data and "<a" in self.view_count.text():
+            self._headline()
 
     def _set_theme(self, mode: str) -> None:
         self.conf["theme"] = mode
@@ -1179,6 +1194,9 @@ class Window(QMainWindow):
             self._select_source(spec)
             self._back = back
             self.b_back.setVisible(back is not None)
+            if isinstance(old, Hits) and old.inside and not (view and view.sections and view.sections[-1].bucket == INSIDE):
+                old.whole = False               # the user left before those had come
+                self._inside.start()
             if self._on_way:
                 self._reopening = bool(asset)
             else:
@@ -1417,7 +1435,15 @@ class Window(QMainWindow):
         self._look_up()
 
     def _hint(self) -> str:
-        return tr("Søk etter motiv, for eksempel barn på stranden") if not self.local or self.where.currentData() == CONTENT else tr("Søk etter filnavn, mappe, etikett eller person")
+        if not self.local or self.where.currentData() == CONTENT:
+            return tr("Søk etter motiv, for eksempel barn på stranden")
+        if self.where.currentData() == ANY and self._sees():
+            return tr("Søk etter motiv, filnavn, mappe eller person")
+        return tr("Søk etter filnavn, mappe, etikett eller person")
+
+    def _sees(self) -> bool:
+        """Whether what is in the pictures on the PC can be searched for."""
+        return bool(self.conf["content"] and self.seeing.ready and self.catalog and self.client is self.catalog)
 
     def _friends(self) -> ImmichClient | None:
         """For reading who has a name in Immich. Runs in the background, also when only the pictures on the PC are in use."""
@@ -2187,7 +2213,7 @@ class Window(QMainWindow):
         kind = view and view.filters.get("only") or self._as_shown["kind"]
         self._counts += 1
         turn = self._counts
-        if not self.colours.in_use or not view or not c:
+        if not self.colours.in_use or not view or not c or view.sections and view.sections[-1].bucket == INSIDE:     # the library only counts those by name
             return self.colours.set_counts(None)
 
         def work():
@@ -3001,14 +3027,38 @@ class Window(QMainWindow):
 
         back = before or self._back             # it clears the words as well
         make = Hits(text, (lambda: self.seeing.view(c, text, wanted, **self._as_shown)) if content else lambda: search_view(c, text, False, wanted=wanted, where=where, **self._as_shown), where, wanted, self._as_shown["kind"])
+        if where == ANY and describes(text) and self._sees():
+            make.inside = lambda: self.seeing.view(c, text, wanted, besides=True, **self._as_shown)
         if make.coloured:
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
         self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=not content,
-                         shown=lambda _view: None if self.focusWidget() is self.search else self._hits_used())
+                         shown=lambda _view: self._hits_shown(make))
         self._back = back
         self.b_back.show()
+
+    def _hits_shown(self, make: Hits) -> None:
+        if make.inside and not make.whole:
+            self._inside.start()
+        if make.failed:
+            self._failed(make.failed)
+            make.failed = make.inside = None    # not again until the next search
+            make.whole = False
+        if self.focusWidget() is not self.search:
+            self._hits_used()
+
+    def _look_inside(self) -> None:
+        """The words have been left alone for a moment. What is shown stays, and more comes below it."""
+        make, back = self._make, self._back
+        if not isinstance(make, Hits) or not make.inside or make.whole or self.middle.currentWidget() is not self.library:
+            return
+        if self._on_way or self._pause.isActive() or self.pages.currentWidget() is self.viewer:
+            return self._inside.start()         # a little later
+        make.whole = True
+        self._fetch_view(make, tr("Søk: {query}", query=make.words), calm=True, stay=True, shown=lambda _view: self._hits_shown(make))
+        self._back = back
+        self.b_back.setVisible(back is not None)
 
     def _leave_hits(self) -> None:
         """Esc among the pictures."""
@@ -3055,7 +3105,9 @@ class Window(QMainWindow):
         if self._on_hits():
             if self._make.where in (CONTENT, IN_IT) and self._make.words:
                 return NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")
-            return NO_HITS + ("\n" + tr("Velg «Innhold» ved siden av søkefeltet for å søke etter det som er i bildene.") if self.conf["content"] and self.catalog is self.client else "")
+            if self._make.inside:
+                return (NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")) if self._make.whole else tr("Ser etter det i bildene …")
+            return NO_HITS
         if self.colours.colour:
             return (tr("Ingen av bildene appen har sett på, har denne fargen.") if self._unseen and self.local else
                     tr("Ingen bilder her med denne fargen."))
@@ -3152,8 +3204,12 @@ class Window(QMainWindow):
         self.kind.setHidden(sent or bool(only))
         self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked else tr("Rekkefølgen bildene vises i"))
         videos = only or self._as_shown.get("kind") == "video"
-        self.view_count.setText(in_words(0, view.total) if videos and view.total else
-                                pictures(view.total))
+        inside = view.sections[-1].count if len(view.sections) > 1 and view.sections[-1].bucket == INSIDE else 0
+        said = in_words(0, view.total) if videos and view.total else pictures(view.total)
+        if inside:                              # they are below the others, perhaps far down
+            said = f'<a href="{INSIDE}" style="color:{theme().accent.name()}">{tr("{n} med dette i bildet", n=number(inside))}</a>'
+        self.view_count.setText(said)
+        self.view_count.setVisible(self._tight < (3 if inside else 2))
 
     def _load_section(self, section: Section, then=None) -> None:
         view, began = self.box.view_data, self._edition
@@ -4340,7 +4396,7 @@ class Window(QMainWindow):
                 b.shorten("" if level else text)
         if bool(self.b_missing.text()) != (level < 3):         # what the user came for keeps its words the longest
             self.b_missing.shorten("" if level > 2 else tr("Last &opp de som mangler"))
-        self.view_count.setVisible(level < 2)
+        self.view_count.setVisible(level < (3 if "<a" in self.view_count.text() else 2))      # a way to more hits is kept longer
         self.zoom.setFixedWidth(120 if level < 2 else 60)
         self.head.setSpacing(10 if level < 2 else 6)
         self.colours.shorten(level >= 2)

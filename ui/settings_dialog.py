@@ -343,7 +343,7 @@ class SettingsDialog(Dialog):
                 ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker. "
                  "Ctrl+Shift+H og knappen over bildene slår det av og på."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
-                ("content", tr("Smart søk i lokale filer"), tr("Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en."),
+                ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),
                 ("text", tr("Tekst i bilder i lokale filer"), tr("Søk som vanlig, eller velg «Tekst i bildet» ved siden av søkefeltet: da finnes også ord der en bokstav er lest feil. Teksten står under «Om bildet». Alt skjer på denne PC-en."),
                  ((None, self.text), (None, self.text_state))),

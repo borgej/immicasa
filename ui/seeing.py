@@ -12,13 +12,13 @@ from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
 
-from core import parts, settings
+from core import config, parts, settings
 from core.catalog import cut_off
 from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
 from core.engine import Engine, Stopped
 from core.language import number, tr
 from core.library import Asset, Section, View, asset_from_dto, file_size
-from core.wanted import local_fields, told
+from core.wanted import ANY, local_fields, told
 from ui.colour_bar import AtHand, _give_way
 from ui.dialogs import buttons
 from ui.faces import CRASHES, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, bring
@@ -311,15 +311,28 @@ class Seeing(QObject):
         there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
         return [there[i] for i in ids if i in there]
 
-    def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", **_order) -> View:
-        """The pictures that fit the words, the best first, as in Immich."""
+    def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", besides: bool = False, **_order) -> View:
+        """The pictures that fit the words, the best first, as in Immich. besides: without those that are found by name."""
         filters = {k: v for k, v in ({"kind": kind, "colour": colour} | local_fields(wanted)).items() if v}
         among = catalog.those(**filters) if filters else None       # the best of these, and not these of the best
+        if besides:
+            named = set(catalog.those(query=text, where=ANY, **filters))
+            among = [i for i in (catalog.those() if among is None else among) if i not in named]
         ids = self._running_engine().ask("search", str(catalog.database), text, SEARCH_LIMIT, among) if self.conf["content"] else []
         there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
         assets = [there[i] for i in ids if i in there]
         title = tr("Søk: {query}", query=", ".join(filter(None, (text, told(wanted)))))
         return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=True)
+
+
+def and_inside(view: View, found: View) -> View:
+    """The hits by name, and below them those by what is in the pictures, the best first."""
+    assets = [a for s in found.sections for a in s.assets or ()]
+    if not assets:
+        return view
+    view.sections.append(Section(tr("Med dette i bildet"), len(assets), config.INSIDE, assets))
+    view.ranked = len(view.sections) == 1
+    return view
 
 
 def words(s: Seeing) -> tuple[str, str]:

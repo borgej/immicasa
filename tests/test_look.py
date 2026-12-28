@@ -271,3 +271,71 @@ def test_the_switch_in_the_settings_says_how_it_goes(smart, monkeypatch):
     monkeypatch.setattr("ui.window.ask", lambda *a: False)
     win.open_settings()
     assert not win.conf["content"] and said == ["Av.", "Starter når du lagrer."] * 2 + ["På. Alle bildene er sett gjennom.", "Stopper når du lagrer."]
+
+
+def test_everything_is_also_what_is_in_the_pictures(smart, monkeypatch):
+    """The words found by name come at once, and those with it in them below, a moment after."""
+    win = smart
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    assert win.start_content()
+    win.until(lambda: win.seeing.state == module.DONE)
+    usual, ids = win.engine.ask, [a.id for a in win.box.loaded_assets()]
+    first = next(i for i in ids if win.catalog.path(i).endswith("20240510_120000.jpg"))
+
+    def ask(name, *given):
+        if name == "search":
+            win.engine.asked.append((name, *given[1:]))
+            return [i for i in reversed(ids) if given[3] is None or i in given[3]]
+        return usual(name, *given)
+    monkeypatch.setattr(win.engine, "ask", ask)
+    win.search.setText("fjell")                         # in no name
+    win._typed()
+    win.until(lambda: win._on_hits() and win._make.whole and not win._on_way)
+    assert [a.id for a in win.box.loaded_assets()] == ids[::-1] and win.box.view_data.ranked
+    win.catalog.change_labels([first], ["Fjell"], [])
+    win.search.setText("fjel")
+    win._typed()
+    win.until(lambda: win._make.words == "fjel" and win._make.whole and not win._on_way)
+    named, inside = win.box.view_data.sections
+    assert named.count == 1 and inside.count == 3 and first not in [a.id for a in inside.assets] and not win.box.view_data.ranked
+    assert "href=\"inside\"" in win.view_count.text()
+    win.until(lambda: len(win.box.loaded_assets()) == 4)        # the month is still fetched as before
+    before = len(win.engine.asked)
+    win.search.setText("IMG_2024")                      # the name of a file says nothing about what is in it
+    win._typed()
+    win.until(lambda: win._make.words == "IMG_2024" and not win._on_way)
+    assert win._make.inside is None and len(win.engine.asked) == before
+
+
+def test_which_words_may_say_what_is_in_a_picture():
+    from core.wanted import describes
+    assert all(map(describes, ("fjell", "barn på 17. mai", "hund/katt", "Kari", "snø")))
+    assert not any(map(describes, ("2024", "IMG_1234", "bilde.jpg", "fje*", "DSC0012", "a", "")))
+
+
+def test_hits_by_name_stay_when_the_other_search_fails_or_the_user_goes_on(smart, monkeypatch):
+    win, said = smart, []
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    assert win.start_content()
+    win.until(lambda: win.seeing.state == module.DONE)
+    win.catalog.change_labels([win.box.loaded_assets()[0].id], ["Fjell"], [])
+    usual = win.engine.ask
+
+    def ask(name, *given):
+        if name == "search":
+            raise ValueError("no")
+        return usual(name, *given)
+    monkeypatch.setattr(win.engine, "ask", ask)
+    monkeypatch.setattr(win, "toast", lambda text, *_a, **_k: said.append(text))
+    win.search.setText("fjell")
+    win._typed()
+    win.until(lambda: said)
+    assert win.box.view_data.total == 1 and len(said) == 1 and win._make.inside is None        # and it is not tried again
+    monkeypatch.setattr(win.engine, "ask", usual)
+    win.search.setText("fjel")
+    win._typed()
+    win.until(lambda: win._make.words == "fjel" and win._inside.isActive())
+    win._show_people()
+    win._inside.stop()
+    win._look_inside()
+    assert win.middle.currentWidget() is win.people and not win._make.whole                    # nobody is taken away from there

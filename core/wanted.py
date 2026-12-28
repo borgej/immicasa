@@ -57,6 +57,14 @@ def wild(word: str) -> bool:
     return "*" in word or "?" in word
 
 
+_FILE = re.compile(r"\w[_.\\]\w|[^\W\d_]\d|\d[^\W\d_]")
+
+
+def describes(text: str) -> bool:
+    """Whether the words may say what is in a picture. The name of a file does not, nor does a number."""
+    return not wild(text) and not _FILE.search(text) and bool(re.search(r"[^\W\d_]{2}", text))
+
+
 _LOOK_ALIKE = str.maketrans({"ø": "o", "φ": "o", "0": "o", "æ": "ae", "œ": "oe", "1": "l", "|": "l", "i": "l", "ß": "ss"})
 
 

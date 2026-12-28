@@ -7,6 +7,8 @@ SEARCH_PAGE, SEARCH_LIMIT = 200, 1000
 SEARCHES_KEPT = 8               # what was searched for lately, for the PC and for Immich
 SUGGEST_LATELY, SUGGEST_NAMES, SUGGEST_ROW = 3, 6, 34     # below the search field while the user types: rows of each kind, and pixels
 TYPING_PAUSE_MS = 180            # so long after the last letter the hits are found, for pictures on the PC
+INSIDE_PAUSE_MS = 450            # and so long after them, those by what is in the pictures: half a word means something else
+INSIDE = "inside"                # the name of the part with them
 FILTER_PAGE, FILTER_LIMIT = 1000, 50_000      # everything from one place or camera
 
 # Thumbnails

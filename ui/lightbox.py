@@ -301,10 +301,13 @@ class Lightbox(QAbstractScrollArea):
         sections = self._sections()
         if not self.by_date():
             return None
-        first, last = sections[0].bucket, sections[-1].bucket
+        first, last = sections[0].bucket, next(s.bucket for s in reversed(sections) if is_month(s.bucket))
         if len(sections) == 1 and sections[0].assets:
             first, last = sections[0].assets[0].taken, sections[0].assets[-1].taken
-        return 0 if first >= last else self.verticalScrollBar().maximum()
+        if first >= last:
+            return 0
+        end = self.verticalScrollBar().maximum()        # those below the months are not sorted by date
+        return end if is_month(sections[-1].bucket) else max(0, min(end, self._tops[len(sections) - 1] - self.viewport().height()))
 
     def go_newest(self) -> None:
         place = self._newest()

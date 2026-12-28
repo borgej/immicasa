@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QToolTip, QWidget
 
-from core.config import ELSE, MISSING
+from core.config import ELSE, INSIDE, MISSING
 from core.language import tr
 from core.library import SIZE, Section, is_month, pictures
 from ui.theme import CAPTION, font, theme
@@ -37,7 +37,7 @@ class Timeline(QWidget):
         self._peak = 1
 
     def show_sections(self, sections: list[Section]) -> None:
-        self.sections = [s for s in sections if s.bucket and not s.bucket.startswith((SIZE, MISSING, ELSE))]
+        self.sections = [s for s in sections if s.bucket and not s.bucket.startswith((SIZE, MISSING, ELSE, INSIDE))]
         self._peak = max((s.count for s in self.sections), default=1)
         self._hover = -1
         self.setVisible(len(self.sections) > 2)
