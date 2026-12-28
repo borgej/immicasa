@@ -104,6 +104,17 @@ Fjern haken ved **Ta med kameradata og sted** når du vil dele et bilde uten å 
 JPEG og fra PNG til PNG, og de utelates hvis de alene fyller mye av den største filstørrelsen. «Som originalen» kopierer filen med alt som står i
 den. Det samme gjelder videoer og animasjoner, uansett hva du velger.
 
+## Skrive ut
+
+Velg ett eller flere bilder og trykk **Skriv ut** nederst eller Ctrl+P. Du kan også høyreklikke et bilde, eller trykke Ctrl+P mens du ser på det. Vinduet viser hvert ark slik det blir.
+
+- Velg papir (A4, A3, A5, fotopapir på 10 × 15 eller 13 × 18 cm, eller Letter) og 1, 2, 4, 6, 9 eller 16 bilder på hvert ark. Hvert ark snus den veien som gir størst bilder, hvis du ikke velger retning selv.
+- **Marg** er den hvite kanten rundt bildene. De fleste skrivere kan ikke skrive helt ut til kanten, og da blir kanten så bred som skriveren trenger.
+- **Fyll plassen** skjærer bort kantene av bildene, så det ikke blir hvitt ved siden av. Ellers skrives hele bildet ut.
+- Trykk **Skriv ut** for å velge skriver og antall i vinduet til Windows. Velg **Microsoft Print to PDF** der for å lagre en PDF-fil i stedet.
+
+Bildene skrives ut i full størrelse når den finnes. Videoer blir ikke med. Er du i gang med å redigere et bilde, må du lagre endringene først. En kollasj har sin egen **Skriv ut**-knapp.
+
 ## Åpne bilder fra Utforsker
 
 Slå på **Tilby ImmiCasa når jeg åpner bilder i Utforsker** i innstillingene. ImmiCasa legger ut en kopi av seg selv som starter raskt (omtrent
@@ -223,7 +234,7 @@ andre rundt, rutenett, bunke, kontaktark med filnavn, og alle oppå hverandre.
 
 - Velg format, avstand og bakgrunn: en farge, en farge du henter fra bildene med pipetten, eller det første bildet uskarpt bak.
 - Dra et bilde til et annet for å bytte plass. Dobbeltklikk på et bilde for å sette det først, som i «Ett stort bilde» er i midten.
-- **Lagre som bilde** lager en ny JPG- eller PNG-fil på 4096 piksler. **Bruk som bakgrunnsbilde** setter den på skrivebordet.
+- **Lagre som bilde** lager en ny JPG- eller PNG-fil på 4096 piksler. **Skriv ut** viser hvordan den blir på arket, og sender den til en skriver. **Bruk som bakgrunnsbilde** setter den på skrivebordet.
 
 Bildene du valgte, endres ikke.
 
@@ -319,6 +330,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | Ctrl+M / Ctrl+Shift+M | Last opp bilder / en mappe |
 | Ctrl+V | Last opp filer kopiert i Utforsker |
 | Ctrl+Shift+S | Eksporter |
+| Ctrl+P | Skriv ut |
 | Ctrl+, | Innstillinger |
 | F5 | Oppdater, og let etter nye bilder på PC-en |
 | Delete | Flytt til papirkurven i Immich eller Windows |

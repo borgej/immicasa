@@ -104,6 +104,17 @@ Clear **Include camera data and place** to share a picture without showing where
 to JPEG and from PNG to PNG, and is left out if it takes much of the largest file size by itself. “Same as the original” copies the file with
 everything in it. So are videos and animations, whatever you choose.
 
+## Printing
+
+Choose one or more pictures and press **Print** at the bottom or Ctrl+P. You can also right-click a picture, or press Ctrl+P while you look at it. The window shows each page as it will be.
+
+- Choose the paper (A4, A3, A5, photo paper of 10 × 15 or 13 × 18 cm, or Letter) and 1, 2, 4, 6, 9 or 16 pictures on each page. Each page is turned the way that makes its pictures largest, unless you choose the orientation.
+- **Margin** is the white edge around the pictures. Most printers cannot print all the way out to the edge, and then the edge is as wide as the printer needs.
+- **Fill the space** cuts off the edges of the pictures so that nothing is white beside them. Otherwise the whole picture is printed.
+- Press **Print** to choose the printer and the number of copies in the window of Windows. Choose **Microsoft Print to PDF** there to save a PDF file instead.
+
+The pictures are printed in full size when it can be had. Videos are left out. For a picture you are editing, save the changes first. A collage has its own **Print** button.
+
 ## Opening pictures from Explorer
 
 Turn on **Offer ImmiCasa when I open pictures in Explorer** in the settings. ImmiCasa puts out a copy of itself that starts quickly (about
@@ -225,7 +236,7 @@ with the others around it, grid, pile, contact sheet with file names, and all on
 
 - Choose format, spacing and background: a colour, a colour you pick from the pictures, or the first picture blurred behind.
 - Drag one picture to another to swap them. Double-click a picture to put it first, which is in the middle with “One large picture”.
-- **Save as a picture** makes a new JPG or PNG file of 4096 pixels. **Use as wallpaper** puts it on the desktop.
+- **Save as a picture** makes a new JPG or PNG file of 4096 pixels. **Print** shows how it will be on the page and sends it to a printer. **Use as wallpaper** puts it on the desktop.
 
 The pictures you chose are not changed.
 
@@ -321,6 +332,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | Ctrl+M / Ctrl+Shift+M | Upload pictures / a folder |
 | Ctrl+V | Upload files copied in File Explorer |
 | Ctrl+Shift+S | Export |
+| Ctrl+P | Print |
 | Ctrl+, | Settings |
 | F5 | Refresh, and look for new pictures on the PC |
 | Delete | Move to the trash in Immich or the Recycle Bin in Windows |

@@ -50,7 +50,7 @@ from ui.map import MapPage
 from ui.debug import KEYS
 from ui.moment import MomentDialog, shifted
 from ui.about import AboutDialog
-from ui import batch, collage, dragging, facefilm, film, prefs, render, shell
+from ui import batch, collage, dragging, facefilm, film, prefs, printing, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -607,6 +607,7 @@ class Window(QMainWindow):
         self.b_collage = Button("collage", tr("Ko&llasj"), tr("Sett de valgte bildene sammen til ett"), self.make_collage)
         self.b_place = Button("place", tr("Ste&d"), tr("Velg på kartet hvor bildene er tatt"), self.place_pictures)
         self.b_export = Button("export", tr("E&ksporter"), tr("Lagre kopier i en mappe (Ctrl+Shift+S)"), self.export)
+        self.b_print = Button("print", tr("Skriv &ut"), tr("Skriv ut de valgte bildene (Ctrl+P)"), self.print_pictures)
         self.b_upload = Button("upload", tr("&Til Immich"), tr("Last opp bildene til Immich"), self.upload_tray)
         self.b_upload.hide()
         self.b_trash = Button("trash", tr("&Papirkurv"), tr("Flytt til papirkurven i Immich (Delete)"), self.trash)
@@ -629,7 +630,7 @@ class Window(QMainWindow):
         bottom.addStretch(1)
         bottom.addSpacing(10)
         self._tray_words = {b: b.text() for b in (
-            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export, self.b_upload, self.b_trash)}
+            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export, self.b_print, self.b_upload, self.b_trash)}
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
 
@@ -1168,7 +1169,7 @@ class Window(QMainWindow):
             return
         menu = Menu(self)
         if self.has_immich:
-            mark(menu.addAction(tr("Finnes de&t i Immich?"), lambda: self.find_present(folder)), "server")
+            mark(menu.addAction(tr("Finnes det i Immi&ch?"), lambda: self.find_present(folder)), "server")
         mark(menu.addAction(tr("Vis i &Utforsker"), lambda: self.tasks.run(lambda: os.startfile(folder), None, self._failed)), "folder")
         menu.exec(at)
         menu.deleteLater()
@@ -1827,7 +1828,7 @@ class Window(QMainWindow):
         for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
-                           ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings), (KEYS, lambda: self.open_settings(debug=True))):
+                           ("Ctrl+Shift+S", self.export), ("Ctrl+P", self._print_seen), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings), (KEYS, lambda: self.open_settings(debug=True))):
             a = QAction(self, shortcut=QKeySequence(keys))
             a.triggered.connect(lambda _c=False, s=slot: s())
             self.addAction(a)
@@ -2088,6 +2089,7 @@ class Window(QMainWindow):
             self.storage.hide()
         self.b_folders.setVisible(local)
         self.b_upload.setVisible(local and there)
+        self._fit_tray()
         self._show_orders()
         self.search.setPlaceholderText(self._hint())
         if not local:
@@ -3414,6 +3416,7 @@ class Window(QMainWindow):
         self.b_trash.setEnabled(bool(n) and writable)
         self.b_export.setEnabled(bool(n))
         self.b_collage.setEnabled(n > 1)
+        self.b_print.setEnabled(bool(n))
         self.b_place.setEnabled(n > 0)
         self.b_show.setEnabled(bool(self.box.view_data and self.box.view_data.total))
         self.b_film.setVisible(bool(self._person_shown()) and self._tight < 4)      # it is among the choices for the person too
@@ -3456,7 +3459,10 @@ class Window(QMainWindow):
         for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
                         (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
-            menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
+            words = tr("&Gjenopprett") if b is self.b_trash and self.box.view_data and self.box.view_data.trash else self._tray_words[b]     # the buttons may be bare
+            menu.addAction(b.icon(), words, slot).setEnabled(b.isEnabled())
+            if b is self.b_export:
+                menu.addAction(self.b_print.icon(), tr("Skriv u&t …\tCtrl+P"), self.print_pictures).setEnabled(self.b_print.isEnabled())
         menu.addSeparator()
         for glyph, text, degrees in (("turn_left", tr("Roter mot &venstre\tCtrl+Shift+R"), 270), ("turn", tr("Roter mot h&øyre\tCtrl+R"), 90)):
             menu.addAction(icon(glyph), text, lambda d=degrees: self.turn(d)).setEnabled(self.b_many.isEnabled() and any(a.is_image for a in self.tray()))
@@ -3477,7 +3483,7 @@ class Window(QMainWindow):
             menu.addSeparator()
             if self.has_immich:
                 menu.addAction(self.b_upload.icon(), tr("Last &opp til Immich …"), self.upload_tray)
-                menu.addAction(icon("server"), tr("Finnes de&t i Immich?"), self.find_present)
+                menu.addAction(icon("server"), tr("Finnes det i Immi&ch?"), self.find_present)
             menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
             menu.addAction(self.b_folders.icon(), tr("Vis i &Utforsker"), self.show_in_explorer)
@@ -3920,7 +3926,7 @@ class Window(QMainWindow):
             except (OSError, ValueError) as exc:        # it may be gone
                 self._failed(exc)
             return
-        {"copy": self.copy, "export": self.export, "move": self.move_files, "rename": self.rename_files,
+        {"copy": self.copy, "export": self.export, "print": lambda _items: self._print_seen(), "move": self.move_files, "rename": self.rename_files,
          "trash": self.trash, "show": lambda _items: self.show_in_explorer(asset)}[what](items)
 
     def _clip_changed(self) -> None:
@@ -4178,6 +4184,71 @@ class Window(QMainWindow):
             self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make),
                            lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1]))
 
+    def _print_seen(self) -> None:
+        """The open picture, or those that are chosen."""
+        if self.pages.currentWidget() is not self.viewer:
+            return self.print_pictures()
+        if self.viewer.unsaved:
+            return self.toast(tr("Lagre endringene først, så de kommer med på papiret."))
+        if self.viewer.asset:
+            self.print_pictures([self.viewer.asset])
+
+    def print_pictures(self, items: list[Asset] | None = None) -> None:
+        items, c = items or self.tray(), self.client
+        found = [a for a in items if a.is_image]
+        if not c or not items:
+            return
+        if not found:
+            return self.toast(tr("Videoer kan ikke skrives ut."))
+        dialog = printing.PrintDialog(self, self.tasks, [a.ratio for a in found], lambda n: render.decode(c.thumbnail(found[n].id, "preview")),
+                                      printing.Layout.kept(self.conf["print"]))
+        yes = dialog.exec()
+        if yes:
+            self._keep_print(dialog.layout_, dialog.layout_.each)
+            poor: set[int] = set()
+
+            def full(n, _cancel):
+                image, small = printing.largest(c, found[n])
+                if small:
+                    poor.add(n)
+                return image
+
+            def shape(n: int) -> float:
+                image = render.decode(c.thumbnail(found[n].id, "preview"))
+                return image.width() / max(1, image.height())
+            self._transfer(tr("Skriver ut …"), self._on_paper(dialog, full, shape), lambda r: self._was_printed(r, len(items) - len(found), len(poor)))
+        dialog.deleteLater()
+
+    def _keep_print(self, layout: printing.Layout, each: int) -> None:
+        self.conf["print"] = layout.stored | {"each": each}
+        self._save_soon.start()
+
+    @staticmethod
+    def _on_paper(dialog: printing.PrintDialog, full, shape=None):
+        printer, shapes, layout = dialog.printer, dialog.shapes, dialog.layout_
+        name = Path(printer.outputFileName()).name or printer.printerName()
+
+        def work(progress, cancel):
+            try:
+                return name, printing.printed(printer, shapes, layout, full, progress, cancel, shape), len(shapes), bool(printer.outputFileName())
+            except InterruptedError:
+                return None
+        return work
+
+    def _was_printed(self, result, videos: int = 0, poor: int = 0) -> None:
+        """poor: how many in a collage that are not as sharp as they could have been."""
+        if not result:
+            return
+        name, lost, count, saved = result
+        text = tr("Ingen av bildene kunne skrives ut.") if lost == count else tr("Lagret som {name}.", name=name) if saved else tr("Sendt til {printer}.", printer=name)
+        if 0 < lost < count:
+            text += " " + tr("{pictures} kunne ikke hentes, og er ikke med.", pictures=pictures(lost))
+        if poor:
+            text += " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(poor))
+        if videos:
+            text += " " + many(videos, "1 video er ikke med.", "{n} videoer er ikke med.")
+        self.toast(text)
+
     def drag_out(self) -> None:
         """The chosen pictures are pulled: copies of the files land where they are let go."""
         items, c, gone = self.tray(), self.client, 0
@@ -4235,8 +4306,20 @@ class Window(QMainWindow):
             return self.toast(tr("Velg minst to bilder til kollasjen."))
         if len(items) > config.COLLAGE_MOST:
             return self.toast(tr("En kollasj kan ha høyst {most} bilder.", most=config.COLLAGE_MOST))
-        dialog = collage.CollageDialog(self, c, self.tasks, items)
+        dialog = collage.CollageDialog(self, c, self.tasks, items, printing.Layout.kept(self.conf["print"]))
         yes, wall, what = dialog.exec(), dialog.wallpaper, (dialog.assets, dialog.shapes, dialog.names, dialog.look, dialog.back, dialog.images)
+        if yes and (sheet := dialog.paper):
+            self._keep_print(sheet.layout_, dialog.last.each)
+            poor = 0
+
+            def full(_n, cancel):
+                nonlocal poor
+                image, poor = collage.made(c, *what, None, cancel)
+                return image
+
+            self._transfer(tr("Skriver ut …"), self._on_paper(sheet, full), lambda r: self._was_printed(r, poor=poor))
+            dialog.deleteLater()
+            return self.box.setFocus()
         dialog.deleteLater()
         self.box.setFocus()
         if not yes:
@@ -4595,13 +4678,16 @@ class Window(QMainWindow):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self._place_toast()
-        wide = self.width() >= TRAY_ROOMY
+        self._fit_tray()
+        self.activity.setGeometry(0, 0, self.width(), 3)
+        self._place_uploads()
+
+    def _fit_tray(self) -> None:
+        wide = self.width() >= TRAY_ROOMY[not self.b_upload.isHidden()]
         if wide != bool(self.b_hold.text()):
             for b, text in self._tray_words.items():
                 b.shorten(text if wide else "")
             self._refresh_actions()
-        self.activity.setGeometry(0, 0, self.width(), 3)
-        self._place_uploads()
 
     def _show_uploaded(self, ident: str, name: str) -> None:
         if self.local:

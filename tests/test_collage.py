@@ -162,7 +162,7 @@ def test_one_that_is_gone_does_not_stop_it_and_a_low_screen_has_room(dialog, mon
 def test_a_place_that_is_taken_asks_again_without_making_it_twice(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from ui import collage, window
-    d = SimpleNamespace(exec=lambda: True, wallpaper=False, assets=[1, 2], shapes=[], names=[], look=None, back=None, images=[], deleteLater=lambda: None)
+    d = SimpleNamespace(exec=lambda: True, wallpaper=False, paper=None, assets=[1, 2], shapes=[], names=[], look=None, back=None, images=[], deleteLater=lambda: None)
     made, places, said = [], [str(tmp_path / "a.jpg"), str(tmp_path / "b.jpg")], []
     monkeypatch.setattr(collage, "CollageDialog", lambda *_a: d)
     monkeypatch.setattr(collage, "made", lambda *_a: (made.append(1), ("image", 0))[1])
@@ -172,7 +172,7 @@ def test_a_place_that_is_taken_asks_again_without_making_it_twice(monkeypatch, t
             raise PermissionError
     monkeypatch.setattr(collage, "write", write)
     monkeypatch.setattr(window.QFileDialog, "getSaveFileName", lambda *_a: (places.pop(0), ""))
-    w = SimpleNamespace(tray=lambda: [SimpleNamespace(is_image=True)] * 2, client=object(), tasks=None, box=SimpleNamespace(setFocus=lambda: None),
+    w = SimpleNamespace(conf={"print": {}}, tray=lambda: [SimpleNamespace(is_image=True)] * 2, client=object(), tasks=None, box=SimpleNamespace(setFocus=lambda: None),
                         toast=said.append, _failed=said.append, _transfer=lambda _t, work, done: done(work(None, None)))
     window.Window.make_collage(w)
     assert made == [1] and places == [] and isinstance(said[0], PermissionError) and "b.jpg" in said[1]

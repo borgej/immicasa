@@ -30,7 +30,7 @@ FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke fo
         ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
 TAKEN = {"Left", "Right", "PgUp", "PgDown", "Esc", "Space", "Del", "Return", "Enter", "Tab", "Shift+Tab", "Home", "End",
          "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+Shift+H", "Ctrl+D",
-         "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+4", "Ctrl+,", "Ctrl+Shift+D"}
+         "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+P", "Ctrl+4", "Ctrl+,", "Ctrl+Shift+D"}
 
 
 class KeyField(QKeySequenceEdit):

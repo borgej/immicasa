@@ -34,7 +34,8 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping.
 - Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
-- Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save or use as wallpaper.
+- Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save, print or use as wallpaper.
+- Printing, with one to sixteen pictures on each page and a preview of every page.
 - Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 
 **Organise**

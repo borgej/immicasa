@@ -3091,6 +3091,8 @@ class Viewer(QWidget):
         menu.addSeparator()
         add("duplicates", tr("Kop&ier\tCtrl+C"), wish("copy"), self.local or asset.is_image)
         add("save_copy", tr("K&opier til mappe …"), wish("export"))
+        if asset.is_image:
+            add("print", tr("&Skriv ut …\tCtrl+P"), wish("print"))
         if self.local:
             add("folder", tr("Flytt til m&appe …"), wish("move"))
             add("letters", tr("Gi &nytt navn …\tF2"), wish("rename"))

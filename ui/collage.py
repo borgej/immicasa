@@ -22,6 +22,7 @@ from core.language import tr
 from core.library import Asset, pictures
 from ui import render
 from ui.glass import Dialog
+from ui.printing import Layout, PrintDialog
 from ui.sheet import softened
 from ui.theme import Button, Check, Choice, Slider, theme
 from ui.viewer import TINTS, Swatch
@@ -279,15 +280,17 @@ class Board(QWidget):
 
 
 class CollageDialog(Dialog):
-    """The answer is in `wallpaper` (or else it is to be saved), `assets`, `shapes`, `names`, `look` and `back`."""
+    """The answer is in `wallpaper` or `paper` (or else it is to be saved), `assets`, `shapes`, `names`, `look` and `back`."""
 
-    def __init__(self, parent, client, tasks, assets: list[Asset]):
+    def __init__(self, parent, client, tasks, assets: list[Asset], last: Layout = Layout()):
+        """last: how something was printed the last time."""
         super().__init__(parent)
         self.setWindowTitle(tr("Lag kollasj"))
         self.client, self.assets, self.look, self.wallpaper = client, list(assets), Look(), False
         self.shapes, self.names = [1.5] * len(assets), [""] * len(assets)
         self.images: list[QImage | None] = [None] * len(assets)
         self._lost, self.back, self._behind = 0, None, 0
+        self.tasks, self.last, self.paper = tasks, last, None      # paper: the window that knows how it is to be printed
         self._own: set = set()                  # what the user has chosen, and a layout must not change
         self.board = Board()
         self.board.swapped.connect(self._swap)
@@ -325,6 +328,7 @@ class CollageDialog(Dialog):
         self.missing.hide()
         self.b_save = Button("save", tr("&Lagre som bilde …"), "", self.accept, "primary")
         self.b_wall = Button("pc", tr("Bruk som bakgrunnsbil&de"), tr("På skrivebordet på denne PC-en"), self._as_wallpaper, "plain")
+        self.b_print = Button("print", tr("S&kriv ut …"), tr("Se hvordan den blir på arket, og velg skriver"), self._print, "plain")
         b_no = Button("close", tr("&Avbryt"), "", self.reject, "plain")
         choices, area = QWidget(), QScrollArea(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
         area.setFixedWidth(config.COLLAGE_CHOICES + 16)         # room for the scroll bar on a low screen
@@ -350,7 +354,7 @@ class CollageDialog(Dialog):
         side.setSpacing(8)
         side.addWidget(title)
         side.addWidget(area, 1)
-        for b in (self.b_save, self.b_wall, b_no):
+        for b in (self.b_save, self.b_print, self.b_wall, b_no):
             b.setFixedWidth(config.COLLAGE_CHOICES)
             side.addWidget(b)
         whole = QHBoxLayout(self)
@@ -447,6 +451,7 @@ class CollageDialog(Dialog):
         ready = bool(self.images) and all(i is not None for i in self.images)
         self.b_save.setEnabled(ready)
         self.b_wall.setEnabled(ready)
+        self.b_print.setEnabled(ready)
 
     def _order(self, order: list[int]) -> None:
         self.assets, self.shapes, self.names, self.images = ([part[n] for n in order] for part in (self.assets, self.shapes, self.names, self.images))
@@ -465,6 +470,19 @@ class CollageDialog(Dialog):
         order = list(range(len(self.assets)))
         random.shuffle(order)
         self._order(order)
+
+    def _print(self) -> None:
+        """"Cancel" leads back here, with the collage as it was."""
+        small, longest = self.look.shape, config.COLLAGE_PRINTED
+        image = QImage(*((longest, round(longest / small)) if small >= 1 else (round(longest * small), longest)), QImage.Format.Format_RGB32)
+        p = QPainter(image)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
+        draw(p, image.width(), image.height(), self.look, self.board.places, self.shapes, self.names, lambda n, size: shrunk(self.images[n], size), self.back)
+        p.end()
+        dialog = PrintDialog(self, self.tasks, [small], lambda _n: image, self.last, one=True)
+        if dialog.exec():
+            self.paper = dialog
+            self.accept()
 
     def _as_wallpaper(self) -> None:
         self.wallpaper = True
