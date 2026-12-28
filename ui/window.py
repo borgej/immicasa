@@ -4763,6 +4763,7 @@ class Window(QMainWindow):
             self.sizes.set_client(None)
             self.uploads.abandon()
             self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)
+            self.thumbs.halt()                  # or clearing them would go on
             idle = [tasks.pool.waitForDone(CLOSE_WAIT_MS) for tasks in (self.viewer.details, self.viewer.ahead._quiet, self.sizes.tasks,
                                                                         self.tasks)]       # the last: a change on its way must arrive
             settings.save(self.conf)

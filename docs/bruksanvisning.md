@@ -275,8 +275,10 @@ bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne n
 
 ## Innstillinger
 
-Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har åtte sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store, hvor store bildene vises, hva musehjulet gjør,
+Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har ni sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker**, **Lokale data** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+
+Under **Lokale data** ser du hvor mye plass appen bruker, hva det er, og hvor det ligger. **Tøm** sletter miniatyrene. Bildene dine røres ikke, og miniatyrene lages på nytt etter hvert som du ser på bildene.
 
 Under **Smart søk** velger du modell. Den vanlige passer for de fleste. Den største (3,6 GB) er mest treffsikker, men bruker rundt fire ganger så lang tid på bildene og mer minne. Den raskeste bruker under halvparten av tiden og er litt mindre treffsikker. Bytter du, lastes den nye ned, og alle bildene ses på nytt i bakgrunnen; så lenge finner søket bare i dem som er sett. Under **Treff** bestemmer du hvor godt et bilde må passe, hvor mange treff du høyst vil ha, og hvor like «Finn like bilder» skal være. Det virker med en gang.
 

@@ -65,6 +65,7 @@ class Thumbnails(QObject):
     each repaint replaces the queue, so fast scrolling never builds a backlog."""
     ready = Signal(str)
     _loaded = Signal(str, QImage, int)
+    cleared = Signal(int)                       # how many percent of them that are gone from the disk
 
     def __init__(self, cache_dir: Path, parent=None):
         super().__init__(parent)
@@ -77,6 +78,7 @@ class Thumbnails(QObject):
         self._failed: dict[str, float] = {}                                 # key -> when to try again
         self._cond = threading.Condition()
         self._stop = False
+        self.clearing = False                   # all of them are being taken off the disk
         self._faces_age = 0                     # goes up each time they are forgotten
         self._secret: set[str] = set()          # pictures that must not be stored on the disk
         self._old: set[str] = set()             # faces that are shown until the new ones have come
@@ -190,14 +192,52 @@ class Thumbnails(QObject):
             self._dir.mkdir(parents=True, exist_ok=True)
             mark.write_bytes(b"")
 
+    @property
+    def stopped(self) -> bool:
+        return self._stop
+
+    def clear(self) -> int:
+        """Takes all of them off the disk, on another thread, and says how many that could not be. Those in memory are still shown."""
+        if self.clearing:
+            return 0
+        self.clearing, left = True, 0
+        try:
+            folders = [f for f in self._dir.iterdir() if len(f.name) == 2 and f.is_dir()] if self._dir.exists() else []
+            for n, folder in enumerate(folders):
+                with contextlib.suppress(OSError):
+                    for name in os.listdir(folder):
+                        if self._stop:
+                            return 0
+                        if not name.startswith(folder.name):        # not one of ours
+                            continue
+                        try:
+                            os.unlink(folder / name)
+                        except FileNotFoundError:
+                            pass
+                        except OSError:
+                            left += not name.endswith(".tmp")       # one that is on its way in
+                self._tell_cleared(min(99, (n + 1) * 100 // len(folders)))
+                time.sleep(0.002)               # the window goes first
+        finally:
+            self.clearing = False
+            self._tell_cleared(100)
+        return left
+
+    def _tell_cleared(self, percent: int) -> None:
+        with contextlib.suppress(RuntimeError):         # the window closed meanwhile
+            self.cleared.emit(percent)
+
     def forget_failures(self) -> None:
         with self._cond:
             self._failed.clear()
 
-    def stop(self) -> bool:
+    def halt(self) -> None:
         with self._cond:
             self._stop = True
             self._cond.notify_all()
+
+    def stop(self) -> bool:
+        self.halt()
         for t in self._threads:
             t.join(0.3)
         return not any(t.is_alive() for t in self._threads)
