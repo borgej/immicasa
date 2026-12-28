@@ -109,9 +109,10 @@ den. Det samme gjelder videoer og animasjoner, uansett hva du velger.
 Velg ett eller flere bilder og trykk **Skriv ut** nederst eller Ctrl+P. Du kan også høyreklikke et bilde, eller trykke Ctrl+P mens du ser på det. Vinduet viser hvert ark slik det blir.
 
 - Velg papir (A4, A3, A5, fotopapir på 10 × 15 eller 13 × 18 cm, eller Letter) og 1, 2, 4, 6, 9 eller 16 bilder på hvert ark. Hvert ark snus den veien som gir størst bilder, hvis du ikke velger retning selv.
-- **Marg** er den hvite kanten rundt bildene. De fleste skrivere kan ikke skrive helt ut til kanten, og da blir kanten så bred som skriveren trenger.
+- **Marg** er den hvite kanten rundt bildene. De fleste skrivere kan ikke skrive helt ut til kanten. Da viser forhåndsvisningen kanten skriveren trenger.
 - **Fyll plassen** skjærer bort kantene av bildene, så det ikke blir hvitt ved siden av. Ellers skrives hele bildet ut.
-- Trykk **Skriv ut** for å velge skriver og antall i vinduet til Windows. Velg **Microsoft Print to PDF** der for å lagre en PDF-fil i stedet.
+- Velg skriver og antall øverst, eller **PDF-fil** for å lagre en fil i stedet. Skriveren du brukte sist, blir husket.
+- **Papirtype og kvalitet** åpner vinduet til Windows, med alt skriveren kan. Det vinduet kan ikke vise bildene, men det du har valgt her, gjelder fortsatt.
 
 Bildene skrives ut i full størrelse når den finnes. Videoer blir ikke med. Er du i gang med å redigere et bilde, må du lagre endringene først. En kollasj har sin egen **Skriv ut**-knapp.
 

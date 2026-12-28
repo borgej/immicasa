@@ -109,9 +109,10 @@ everything in it. So are videos and animations, whatever you choose.
 Choose one or more pictures and press **Print** at the bottom or Ctrl+P. You can also right-click a picture, or press Ctrl+P while you look at it. The window shows each page as it will be.
 
 - Choose the paper (A4, A3, A5, photo paper of 10 × 15 or 13 × 18 cm, or Letter) and 1, 2, 4, 6, 9 or 16 pictures on each page. Each page is turned the way that makes its pictures largest, unless you choose the orientation.
-- **Margin** is the white edge around the pictures. Most printers cannot print all the way out to the edge, and then the edge is as wide as the printer needs.
+- **Margin** is the white edge around the pictures. Most printers cannot print all the way out to the edge. The preview then shows the edge the printer needs.
 - **Fill the space** cuts off the edges of the pictures so that nothing is white beside them. Otherwise the whole picture is printed.
-- Press **Print** to choose the printer and the number of copies in the window of Windows. Choose **Microsoft Print to PDF** there to save a PDF file instead.
+- Choose the printer and the number of copies at the top, or **PDF file** to save a file instead. The printer you used last is remembered.
+- **Paper type and quality** opens the window of Windows, with everything the printer can do. That window cannot show the pictures, but what you chose here still holds.
 
 The pictures are printed in full size when it can be had. Videos are left out. For a picture you are editing, save the changes first. A collage has its own **Print** button.
 

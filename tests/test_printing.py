@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QImage, QPageSize
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QApplication
 
-import ui.window as window_module
+from core import config
 from test_ui import app, win  # noqa: F401
 from ui import printing
 from ui.printing import Layout, PrintDialog, lies, pages, places, printed
@@ -27,6 +27,23 @@ def to_file(path, paper=None):
     p.setOutputFileName(str(path))
     p.setPageSize(paper or QPageSize(QPageSize.PageSizeId.A4))
     return p
+
+
+@pytest.fixture(autouse=True)
+def no_printer(monkeypatch):
+    """Whatever is chosen, no printer of this PC is touched."""
+    monkeypatch.setattr(printing.QPrintDialog, "exec", lambda *_a: pytest.fail("a real window"))
+    monkeypatch.setattr(printing.QFileDialog, "getSaveFileName", lambda *_a: pytest.fail("a real window"))
+    monkeypatch.setattr(printing, "printers", lambda: (["Laser", "Photo"], "Photo"))
+    monkeypatch.setattr(printing, "about", lambda name, layout: (QMarginsF(4, 5, 4, 4), layout.paper != "a3"))
+    real = printing.printer_for
+
+    def made(name, layout):
+        printer = real(printing.PDF, layout)
+        if name != printing.PDF:
+            monkeypatch.setattr(printer, "printerName", lambda: name if name in printing.printers()[0] else "the usual one")
+        return printer
+    monkeypatch.setattr(printing, "printer_for", made)
 
 
 def sheets(path) -> list[tuple]:
@@ -145,7 +162,8 @@ def test_the_window_goes_through_the_pages(app):  # noqa: F811
     assert not d.page.grab().isNull()
     answers = [False, True]
     d._choose = lambda printer: answers.pop(0)
-    d.b_print.click()
+    d._to_file = lambda printer: True
+    d.b_more.click()
     assert d.printer is None and d.result() == 0                # "Cancel" in the window of Windows leads back
     d.paper.setCurrentIndex(d.paper.findData("10x15"))
     d.b_print.click()
@@ -156,7 +174,6 @@ def test_the_window_goes_through_the_pages(app):  # noqa: F811
 
 
 def test_a_pdf_gets_its_name_before_the_printing(app, tmp_path, monkeypatch):  # noqa: F811
-    from core import config
     d = PrintDialog(None, Now(), [1.5], lambda _n: one())
     printer = QPrinter()
     monkeypatch.setattr(printer, "printerName", lambda: config.PRINT_PDF)
@@ -187,6 +204,45 @@ def test_it_is_told_when_only_a_small_one_can_be_had():
     assert printing.largest(Poor(), SimpleNamespace(id="a"))[1] is True
     size = (600, 400)
     assert printing.largest(Poor(), SimpleNamespace(id="a"))[1] is False
+
+
+def test_the_printer_is_chosen_in_the_window(app, monkeypatch, tmp_path):  # noqa: F811
+    d = PrintDialog(None, Now(), [1.5], lambda _n: one(), Layout(margin=0, printer="gone"))
+    assert d.device.currentData() == "Photo" and d.b_print.isEnabled()          # the usual one, when the last is gone
+    d._ask_printer()
+    assert d.page.least.top() == 5 and "5" in d.note.text()
+    d.margin.setValue(12)
+    assert not d.note.text()
+    d.paper.setCurrentIndex(d.paper.findData("a3"))
+    d._ask_printer()
+    assert d.note.text()
+    assert not d.b_fewer.isEnabled()
+    d.b_again.click()
+    d.b_again.click()
+    assert d.b_fewer.isEnabled()
+    d._to_file = lambda printer: True
+    d._choose = lambda printer: pytest.fail("the window of Windows")
+    names = [["Laser"]]
+    monkeypatch.setattr(printing, "printers", lambda: (names[0], ""))
+    d.b_print.click()
+    assert d.result() == 0 and d.note.text()                    # it is gone: not to another one
+    names[0] = ["Photo"]
+    d.device.setCurrentIndex(d.device.findData(printing.PDF))
+    assert not d.note.text()
+    d.device.setCurrentIndex(d.device.findData("Photo"))
+    d.b_print.click()
+    assert d.result() == 1 and d.printer.copyCount() == 3 and d.layout_.printer == "Photo"
+    d.deleteLater()
+    d = PrintDialog(None, Now(), [1.5], lambda _n: one(), Layout(printer=printing.PDF))
+    monkeypatch.setattr(printing.QFileDialog, "getSaveFileName", lambda *_a: (str(tmp_path / "x.pdf"), ""))
+    assert not d.b_more.isEnabled() and not d.copies.isEnabled()
+    d.b_print.click()
+    assert d.result() == 1 and d.printer.outputFileName().endswith("x.pdf")
+    d.deleteLater()
+    monkeypatch.setattr(printing, "printers", lambda: (["Fax"], config.PRINT_PDF))
+    d = PrintDialog(None, Now(), [1.5], lambda _n: one())
+    assert d.device.currentData() == printing.PDF and d.b_print.isEnabled()
+    d.deleteLater()
 
 
 def test_from_the_library_to_the_paper(win, monkeypatch, tmp_path):  # noqa: F811
