@@ -9,24 +9,30 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
 from core import parts, wanted as w
+from core.config import LOOKS
 from core.engine import Engine
+from core.catalog import ALWAYS, NAME, Catalog
 from tests.test_ui import app  # noqa: F401
 from tests.test_ui_local import open_local, picture, win  # noqa: F401
 from ui import seeing as module
 from ui.seeing import ContentDialog, Seeing, square
+from ui.window import BEST
 
 HERE = Path(__file__).parent.parent
-MODEL, PICTURES = HERE / "modell" / "content", HERE / "testbilder"
+PICTURES = HERE / "testbilder"
 
 
-@pytest.mark.skipif(not (MODEL / "visual.onnx").exists() or not (PICTURES / "015.jpg").exists(), reason="the model is not here")
-def test_norwegian_words_find_the_right_pictures(app, tmp_path):  # noqa: F811
-    from core.catalog import ALWAYS, Catalog
+@pytest.mark.parametrize("model", ["siglip2-b32", "siglip2-b16", "siglip2-l16"])
+def test_norwegian_words_find_the_right_pictures(app, tmp_path, model):  # noqa: F811
+    place = HERE / "modell" / {"siglip2-b16": "content"}.get(model, "content-" + model[-3:])
+    if not (place / "visual.onnx").exists() or not (PICTURES / "015.jpg").exists():
+        pytest.skip("the model is not here")
+    side = LOOKS[model][0]
     c = Catalog(tmp_path / "library.db", lambda p, s: b"", None)
     folder = tmp_path / "b"
     folder.mkdir()
     c.set_modes({str(folder): ALWAYS})
-    e = Engine(MODEL, None, "look")
+    e = Engine(place, None, "look")
     names = ("012", "015", "010", "042", "022", "000")
     try:
         for n in names:
@@ -34,30 +40,30 @@ def test_norwegian_words_find_the_right_pictures(app, tmp_path):  # noqa: F811
             path.write_bytes((PICTURES / f"{n}.jpg").read_bytes())
             s = path.stat()
             c.store([c.describe(str(path), s.st_size, s.st_mtime)])
-        assert c.seen_facts() == {"left": 6, "seen": 0}
-        c.set_sight([(i, size, at, e.ask("see", square(QImage(c.path(i))))) for i, size, at, _v in c.without_sight(9, set(), set())])
-        assert c.seen_facts() == {"left": 0, "seen": 6}
+        assert c.seen_facts(model) == {"left": 6, "seen": 0}
+        c.set_sight([(i, size, at, e.ask("see", square(QImage(c.path(i)), side))) for i, size, at, _v in c.without_sight(9, set(), set(), model)], model)
+        assert c.seen_facts(model) == {"left": 0, "seen": 6}
         for words, best in (("strand", "012"), ("foss", "015"), ("skog", "010"), ("kaffe", "042"), ("en person som går", "022"), ("datamaskin", "000"), ("waterfall!", "015")):
-            ids = e.ask("search", str(c.database), words, 100)
+            ids = e.ask("search", str(c.database), words, 100, None, model)
             assert Path(c.path(ids[0])).stem == best, words
-        assert len(e.ask("search", str(c.database), "foss", 100)) < 4
+        assert len(e.ask("search", str(c.database), "foss", 100, None, model)) < 4
         forest = c.at(str(folder / "010.jpg"))
         cut = folder / "cut.jpg"                 # a part of the forest, mirrored
         image = QImage(str(folder / "010.jpg"))
         image.copy(image.width() // 8, 0, image.width() * 3 // 4, image.height() * 7 // 8).flipped(Qt.Orientation.Horizontal).save(str(cut), "JPG", 80)
         c.store([c.describe(str(cut), cut.stat().st_size, cut.stat().st_mtime)])
-        assert e.ask("like", str(c.database), c.at(str(cut)), 100) == []      # nobody has looked at it yet
-        c.set_sight([(i, size, at, e.ask("see", square(QImage(c.path(i))))) for i, size, at, _v in c.without_sight(9, set(), set())])
+        assert e.ask("like", str(c.database), c.at(str(cut)), 100, model) == []      # nobody has looked at it yet
+        c.set_sight([(i, size, at, e.ask("see", square(QImage(c.path(i)), side))) for i, size, at, _v in c.without_sight(9, set(), set(), model)], model)
         for one, other in ((forest, c.at(str(cut))), (c.at(str(cut)), forest)):
-            like = e.ask("like", str(c.database), one, 100)
+            like = e.ask("like", str(c.database), one, 100, model)
             assert like[0] == other and len(like) < 4 and one not in like
-        c.set_sight([(c.at(str(cut)), 1, 1.0, b"")])
-        assert e.ask("search", str(c.database), "skog", 100, [forest]) == [forest] and e.ask("search", str(c.database), "skog", 100, []) == []
+        c.set_sight([(c.at(str(cut)), 1, 1.0, b"")], model)
+        assert e.ask("search", str(c.database), "skog", 100, [forest], model) == [forest] and e.ask("search", str(c.database), "skog", 100, [], model) == []
         other = Catalog(tmp_path / "other.db", None, None)      # another library asks the same process
         other.close()
-        assert e.ask("search", str(tmp_path / "other.db"), "skog", 100) == [] and e.ask("search", str(c.database), "skog", 100)[0] == forest
-        c.set_sight([(c.at(str(folder / "015.jpg")), 1, 1.0, b"")])                 # new in the library: it is read again
-        assert Path(c.path(e.ask("search", str(c.database), "foss", 100)[0])).stem != "015"
+        assert e.ask("search", str(tmp_path / "other.db"), "skog", 100, None, model) == [] and e.ask("search", str(c.database), "skog", 100, None, model)[0] == forest
+        c.set_sight([(c.at(str(folder / "015.jpg")), 1, 1.0, b"")], model)                 # new in the library: it is read again
+        assert Path(c.path(e.ask("search", str(c.database), "foss", 100, None, model)[0])).stem != "015"
     finally:
         e.close()
         c.close()
@@ -75,7 +81,7 @@ class Fake:
         self.asked.append((name, *given[1:]))
         if name == "see":
             self.gate.wait(5)
-            assert len(given[0]) == 224 * 224 * 3
+            assert len(given[0]) in (224 * 224 * 3, 256 * 256 * 3)
             return b"\0" * 1536
         if name == "like":
             if self.broken:
@@ -167,7 +173,7 @@ def test_turning_it_off_leaves_the_search_and_starts_nothing(smart, monkeypatch)
     win.search.setText("2024")
     win._search()
     win.until(lambda: len(win.box.loaded_assets()) == 3 and not win._on_way)
-    win._use_content(False)
+    win._use_content(dict(win.conf), False)
     win.until(lambda: len(win.box.loaded_assets()) == 4)
     assert win.where.currentData() == w.ANY and s.engine is None and s.state == module.OFF
     assert not s.view(win.catalog, "2024", {}).sections and s.engine is None
@@ -339,3 +345,142 @@ def test_hits_by_name_stay_when_the_other_search_fails_or_the_user_goes_on(smart
     win._inside.stop()
     win._look_inside()
     assert win.middle.currentWidget() is win.people and not win._make.whole                    # nobody is taken away from there
+
+
+def test_what_another_model_saw_is_not_used(tmp_path):
+    c, folder = Catalog(tmp_path / "library.db", lambda p, s: b"", None), tmp_path / "b"
+    folder.mkdir()
+    c.set_modes({str(folder): ALWAYS})
+    try:
+        for n in range(3):
+            path = folder / f"{n}.jpg"
+            path.write_bytes(b"x")
+            c.store([c.describe(str(path), 1, path.stat().st_mtime)])
+        ids = [r[0] for r in c.without_sight(9, set(), set())]
+        c.set_sight([(i, size, at, b"\0" * 1536) for i, size, at, _v in c.without_sight(9, set(), set())])
+        with c.write() as db:
+            db.execute("UPDATE seen SET model = NULL")          # as made before there was a choice
+        assert c.seen_facts()["left"] == 0 and c.has_sight(ids[0])
+        assert c.seen_facts("siglip2-b32")["left"] == len(ids) and not c.has_sight(ids[0], "siglip2-b32")
+        c.set_sight([(i, size, at, b"") for i, size, at, _v in c.without_sight(1, set(), set(), "siglip2-b32")], "siglip2-b32")
+        assert c.seen_facts("siglip2-b32")["left"] == len(ids) - 1 and c.seen_facts()["left"] == 1
+    finally:
+        c.close()
+
+
+def test_every_model_has_what_it_needs():
+    from core import config, parts
+    assert set(parts.LOOKERS) == set(config.LOOKS)
+    for model in parts.LOOKERS:
+        names = [p.name for p in parts.looker(model)]
+        assert len(set(names)) == len(names) and {"visual.onnx", "textual.onnx", "tokenizer.json"} < set(names)
+        assert all("/" not in n and len(p.sha256) == 64 and p.size for n, p in zip(names, parts.looker(model)))
+
+
+def test_another_model_takes_the_files_of_the_first_away(tmp_path, monkeypatch):
+    import hashlib
+    import httpx
+    from core import parts
+    part = lambda name, data: parts.Part(name, f"https://x/{name}", len(data), hashlib.sha256(data).hexdigest())
+    web = httpx.MockTransport(lambda r: httpx.Response(200, content=r.url.path[1:].encode()))
+    (tmp_path / parts.LIBRARIES).mkdir()
+    (tmp_path / "ready").write_text(parts.EDITION + " big")
+    for name in ("visual.onnx", "piece_1", "piece_2.12ab.part"):
+        (tmp_path / name).write_bytes(b"old")
+    assert parts.fetch(tmp_path, lambda n: None, lambda: False, web, (part("visual.onnx", b"visual.onnx"), part("textual.onnx", b"textual.onnx")), "1 small")
+    assert {p.name for p in tmp_path.iterdir()} == {"visual.onnx", "textual.onnx", "ready", parts.LIBRARIES} and parts.ready(tmp_path, "1 small")
+
+
+def test_nothing_is_left_of_any_model(tmp_path):
+    for model in parts.LOOKERS:
+        folder = tmp_path / model
+        folder.mkdir()
+        for p in parts.looker(model):
+            (folder / p.name).write_bytes(b"x")
+            (folder / f"{p.name}.{p.sha256[:8]}.part").write_bytes(b"x")
+        parts.remove(folder)
+        assert not folder.exists()
+
+
+def test_another_model_goes_before_the_faces(smart, monkeypatch):
+    from ui.faces import WORKING
+    win, s, paused = smart, smart.seeing, []  # noqa: F811
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    assert win.start_content()
+    win.until(lambda: s.state == module.DONE)
+    before = dict(win.conf)
+    win.conf["content_model"] = "siglip2-b32"
+
+    def pause(after=""):
+        paused.append(after)
+        win.recognition.state = "paused"
+    monkeypatch.setattr(win.recognition, "pause", pause)
+    win.recognition.state = WORKING
+    win._use_content(before, True)
+    win.until(lambda: s.state == module.DONE and win.catalog.seen_facts("siglip2-b32")["left"] == 0)
+    assert paused == ["content"]
+
+
+def test_the_model_and_the_limits_are_chosen_in_the_settings(smart, monkeypatch):
+    from ui.settings_dialog import SettingsDialog
+    win, s = smart, smart.seeing  # noqa: F811
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    choose(win, w.CONTENT)
+    win.until(lambda: s.state == module.DONE)
+    win.search.setText("2024")
+    win._search()
+    win.until(lambda: len(win.box.loaded_assets()) == 3 and not win._on_way)
+    searches = lambda: [a for a in win.engine.asked if a[0] == "search"]
+    assert searches()[-1][2] == 1000 and searches()[-1][-2:] == ("siglip2-b16", 0.62)
+
+    def tune(dialog):
+        assert dialog.eye.isEnabled()
+        dialog.search_tuned["content_near"]._put(0.8)
+        dialog.search_tuned["content_most"]._put(20)
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", tune)
+    before = len(searches())
+    win.open_settings()
+    win.until(lambda: len(searches()) > before)                 # the hits on the screen as well
+    assert searches()[-1][2] == 2000 and searches()[-1][-1] == 0.8 and s.state == module.DONE
+
+    def another(dialog):
+        dialog.eye.setCurrentIndex(dialog.eye.findData("siglip2-b32"))
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", another)
+    win.conf["content_paused"] = True
+    seen = sum(a[0] == "see" for a in win.engine.asked)
+    win.open_settings()
+    win.until(lambda: s.state == module.DONE and win.catalog.seen_facts("siglip2-b32")["left"] == 0)
+    assert s.model == "siglip2-b32" and not win.conf["content_paused"] and sum(a[0] == "see" for a in win.engine.asked) == 2 * seen
+    assert win.catalog.seen_facts()["seen"] == 0
+
+
+def test_the_hits_can_be_in_the_order_of_the_others(smart, monkeypatch):
+    win, s = smart, smart.seeing  # noqa: F811
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    choose(win, w.CONTENT)
+    win.until(lambda: s.state == module.DONE)
+    assert win.order.findData(BEST[1]) < 0
+    win.search.setText("2024")
+    win._search()
+    win.until(lambda: len(win.box.loaded_assets()) == 3 and not win._on_way)
+    names = lambda: [Path(win.catalog.path(a.id)).name for a in win.box.loaded_assets()]
+    best = names()
+    assert win.order.isEnabled() and win.order.currentData() == BEST[1] and best == sorted(best, reverse=True)
+
+    def order(by):
+        win.order.setCurrentIndex(win.order.findData(by))
+        win._arrange()
+        win.until(lambda: not win._on_way and win.order.currentData() == by)
+    order(NAME)
+    win.until(lambda: names() == sorted(best))
+    asked = [a for a in win.engine.asked if a[0] == "search"]
+    assert asked[-1][-1] > asked[0][-1] and not win.conf["content_best"] and win.conf["sort"] == NAME       # the weakest are left out
+    order(BEST[1])
+    win.until(lambda: names() == best)
+    assert win.conf["content_best"] and win.conf["sort"] == NAME
+    win.search.clear()
+    win._leave_hits()
+    win.until(lambda: not win._on_hits() and not win._on_way)
+    assert win.order.findData(BEST[1]) < 0 and win.order.currentData() == NAME

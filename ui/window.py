@@ -85,6 +85,8 @@ NONE_TODAY = tr("Ingen bilder er tatt på denne dagen. Høyreklikk på et bilde 
 ORDERS = ((tr("Nyeste først"), NEWEST, "falling"), (tr("Eldste først"), OLDEST, "up"), (tr("Filnavn A–Å"), NAME, "letters"),
           (tr("Filnavn Å–A"), NAME_DOWN, "letters"), (tr("Største først"), SIZE, "sort"))
 
+BEST = tr("Passer best"), "best", "search"      # for what was found by what is in the pictures
+
 
 MODE_GLYPHS = "photos", "file", "letters", "text"
 DESCRIBED, WRITTEN = 2, 3                                     # among the choices beside the search field; the last when Immich can
@@ -1091,7 +1093,7 @@ class Window(QMainWindow):
             if c is catalog:
                 with contextlib.suppress(OSError, ValueError, RuntimeError):    # the ones that look the same are found all the same
                     found = self.seeing.like(c, asset.id)
-                    blind[:] = [1] if self.conf["content"] and not (self.seeing.ready and c.has_sight(asset.id)) else []
+                    blind[:] = [1] if self.conf["content"] and not (self.seeing.ready and c.has_sight(asset.id, self.seeing.model)) else []
             return alike.and_content(view, found)
         title = tr("Like bilder")
         self._visit(title, Comparing(make, lambda n, whole: tr("Sammenligner bilder … {n} av {whole}", n=n, whole=whole)), opened or None,
@@ -1399,7 +1401,7 @@ class Window(QMainWindow):
         if not parts.usable():
             self.toast(tr("Smart søk virker bare i den ferdige appen, eller med Python 3.13."))
             return False
-        dialog = ContentDialog(self, self.seeing.ready)
+        dialog = ContentDialog(self, self.seeing.ready, parts.size(self.seeing.wanted))
         if yes := bool(dialog.exec()):
             self.seeing._catalog, self.seeing._thumbs = self.catalog, self.thumbs
             self.seeing.turn_on()
@@ -1408,19 +1410,30 @@ class Window(QMainWindow):
         dialog.deleteLater()
         return yes
 
-    def _use_content(self, on: bool) -> None:
-        """The switch in the settings."""
+    def _use_content(self, before: dict, on: bool) -> None:
+        """The page in the settings. before: what was chosen until now."""
+        other = lambda *names: any(self.conf[n] != before[n] for n in names)
         if on and not self.conf["content"]:
             self.start_content()
         elif not on and self.conf["content"]:
             self.seeing.turn_off(self.seeing.ready and ask(
                 self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
-                "Det som er sett i bildene, blir liggende.", size=file_size(parts.room(parts.CONTENT))), tr("Fjern"), tr("&Behold"), "trash"))
+                "Det som er sett i bildene, blir liggende.", size=file_size(parts.room(self.seeing.wanted))), tr("Fjern"), tr("&Behold"), "trash"))
             if self.where.currentData() == CONTENT:
                 if self._on_hits():
                     self._drop_search()
                 self.where.setCurrentIndex(0)
                 self.search.setPlaceholderText(self._hint())
+        elif on and other("content_model"):
+            self.seeing.another_model()
+            self.seeing._counted = 0
+            self.seeing.go_on()                 # before the faces, or there would be nothing to search with
+        elif on and other("content_near", "content_most") and self._found_inside():
+            self._again()
+
+    def _found_inside(self) -> bool:
+        """Whether what is shown was found by what is in the pictures."""
+        return self._on_hits() and (self._make.where == CONTENT and bool(self._make.words) or self._make.whole)
 
     def _look_where(self) -> None:
         """Another place to search in was chosen."""
@@ -1627,7 +1640,7 @@ class Window(QMainWindow):
             self.people.sort_by(self.conf["people_by"])
             self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
-            self._use_content(dialog.content.isChecked())
+            self._use_content(was, dialog.content.isChecked())
             self._use_text(was, dialog.text.isChecked(), dialog.films_again.isChecked())
             if self.conf["faces"] and dialog.other_model:
                 self.recognition.another_model()
@@ -2005,13 +2018,7 @@ class Window(QMainWindow):
             self.storage.hide()
         self.b_folders.setVisible(local)
         self.b_upload.setVisible(local and there)
-        choices = ORDERS if local else ORDERS[:2]       # Immich only knows the dates
-        if self.order.count() != len(choices):
-            self.order.clear()
-            for label, by, _glyph in choices:
-                self.order.addItem(label, by)
-            self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
-        self.order.setCurrentIndex(max(0, self.order.findData(self.conf["sort"])))
+        self._show_orders()
         self.search.setPlaceholderText(self._hint())
         if not local:
             self.search_strip.hide()
@@ -2019,12 +2026,28 @@ class Window(QMainWindow):
         self._refresh_actions()
 
     # ---- the order, and pictures or videos
+    def _show_orders(self, fits: bool = False) -> None:
+        """fits: how well they fit the words is one of them."""
+        choices = (*([BEST] if fits else []), *(ORDERS if self.local else ORDERS[:2]))       # Immich only knows the dates
+        if [self.order.itemData(i) for i in range(self.order.count())] != [by for _l, by, _g in choices]:
+            self.order.clear()
+            for label, by, _glyph in choices:
+                self.order.addItem(label, by)
+            self.order.set_glyphs(*(glyph for _l, _b, glyph in choices))
+        self.order.setCurrentIndex(0 if fits and self.conf["content_best"] else max(0, self.order.findData(self.conf["sort"])))
+
     def _arranged(self) -> dict:
-        return {"by": self.order.currentData() or NEWEST, "kind": self.kind.currentData() or "", "colour": self.colours.colour}
+        by = self.order.currentData() or NEWEST
+        return {"by": self.conf["sort"] if by == BEST[1] else by, "kind": self.kind.currentData() or "", "colour": self.colours.colour}
 
     def _arrange(self) -> None:
         """The same pictures in another order, or only some of them."""
-        arranged = self._arranged()
+        arranged, best = self._arranged(), self.order.currentData() == BEST[1]
+        if self.order.findData(BEST[1]) >= 0 and best != self.conf["content_best"]:
+            self.conf["content_best"] = best
+            settings.save(self.conf)
+            if arranged == self._as_shown:
+                return self._again()
         if arranged == self._as_shown:
             return
         if self.conf["sort"] != arranged["by"]:
@@ -3196,13 +3219,15 @@ class Window(QMainWindow):
             self.timeline.set_current(self.box.top_section() or view.sections[0])
         self.view_title.setText(view.title)
         self.portrait.show_person(self._person_shown())
-        self.order.setEnabled(not view.ranked)
+        fits = self._found_inside() and bool(view.sections) and (view.ranked or view.sections[-1].bucket == INSIDE)
+        self._show_orders(fits)
+        self.order.setEnabled(fits or not view.ranked)
         only = view.filters.get("only")
         sent = isinstance(self._make, Comparing) and self._make.sent
         for w in (self.order, self.b_newest):   # they mean nothing there, and the button needs the room
             w.setHidden(sent)
         self.kind.setHidden(sent or bool(only))
-        self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked else tr("Rekkefølgen bildene vises i"))
+        self.order.setToolTip(tr("De som ligner mest, står først") if view.ranked and not fits else tr("Rekkefølgen bildene vises i"))
         videos = only or self._as_shown.get("kind") == "video"
         inside = view.sections[-1].count if len(view.sections) > 1 and view.sections[-1].bucket == INSIDE else 0
         said = in_words(0, view.total) if videos and view.total else pictures(view.total)

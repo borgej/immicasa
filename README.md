@@ -24,7 +24,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name. Choose between three models, and tune how strict it is.
 - **Text in pictures on the PC:** find receipts, signs, letters and notes by what is written in them, handwriting too. Turned on in the settings, and nothing is sent anywhere. Videos too, if you want, and a click takes you to the place in the video.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
@@ -106,13 +106,13 @@ Your pictures on a map:
 
 ![Pictures on a map](docs/kart.jpg)
 
-## Faces and text
+## Faces, content and text
 
-Both are found on your own PC, and you choose the model and how thorough it is, in pictures and in videos:
+All three are found on your own PC, and you choose the model and how thorough it is:
 
-| People | Text in pictures |
-| :---: | :---: |
-| ![The settings for people](docs/innstillinger.jpg) | ![The settings for text in pictures](docs/innstillinger-tekst.jpg) |
+| People | Smart search | Text in pictures |
+| :---: | :---: | :---: |
+| ![The settings for people](docs/innstillinger.jpg) | ![The settings for smart search](docs/innstillinger-sok.jpg) | ![The settings for text in pictures](docs/innstillinger-tekst.jpg) |
 
 ## Collages
 

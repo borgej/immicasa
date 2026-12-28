@@ -1,6 +1,6 @@
 """Finds pictures by what is in them, from words in many languages. Qt-free, and only used in a process of its own, as core/recognise.py.
 
-The model is SigLIP2 (ViT-B-16), one of those Immich can use. A picture becomes 768 numbers, and so do some words. The product of
+The models are SigLIP2 (ViT-B-32, B-16 and L-16), which Immich can use too. A picture becomes 768 numbers or more, and so do some words. The product of
 the two says how well they fit: about 0.10 for a good match, and around 0.03 for something else.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime
 
-from core.config import LOOK_LEAST, LOOK_LIKE, LOOK_NEAR, LOOK_SIDE, LOOK_WORDS_S
+from core.config import LOOK_LIKE, LOOK_NEAR, LOOK_USUAL, LOOK_WORDS_S, LOOKS
 
 WORDS = 64                                      # the model reads so many pieces of words
 END, NOTHING = 1, 0
@@ -65,11 +65,12 @@ class Looker:
         return True
 
     def see(self, pixels: bytes) -> bytes:
-        """pixels: red, green and blue of a picture that has been made LOOK_SIDE wide and high."""
+        """pixels: red, green and blue of a picture that has been made as wide and high as the model wants it."""
         self.ready()
         if self._reads and time.monotonic() - self._asked > LOOK_WORDS_S:       # more than a gigabyte, and nobody is searching
             self._reads = self._pieces = None
-        rgb = np.frombuffer(pixels, np.uint8).reshape(LOOK_SIDE, LOOK_SIDE, 3).astype(np.float32) / 127.5 - 1
+        side = round((len(pixels) / 3) ** 0.5)
+        rgb = np.frombuffer(pixels, np.uint8).reshape(side, side, 3).astype(np.float32) / 127.5 - 1
         return _whole(self._sees.run(None, {self._sees.get_inputs()[0].name: rgb.transpose(2, 0, 1)[None]})[0]).astype(np.float16).tobytes()
 
     def warm(self) -> bool:
@@ -86,10 +87,10 @@ class Looker:
             self._known[text] = _whole(self._reads.run(None, {self._reads.get_inputs()[0].name: given})[0])
         return self._known[text]
 
-    def search(self, database: str, text: str, most: int, among: list[str] | None = None) -> list[str]:
-        """The pictures that fit the words, the best first. among: only these."""
+    def search(self, database: str, text: str, most: int, among: list[str] | None = None, model: str = LOOK_USUAL, near: float = LOOK_NEAR) -> list[str]:
+        """The pictures that fit the words, the best first. among: only these. near: how much of the best fit a hit must have."""
         words = self.read(text)
-        self._gather(database)
+        self._gather(database, model)
         if not self._ids:
             return []
         fit = self._all @ words
@@ -100,20 +101,20 @@ class Looker:
         order = order[:most]
         if not len(order):
             return []
-        least = max(LOOK_LEAST, float(fit[order[0]]) * LOOK_NEAR)
+        least = max(LOOKS[model][1], float(fit[order[0]]) * min(1.0, near + LOOKS[model][2]))
         return [self._ids[i] for i in order if fit[i] >= least]
 
-    def like(self, database: str, picture: str, most: int) -> list[str]:
+    def like(self, database: str, picture: str, most: int, model: str = LOOK_USUAL, alike: float = LOOK_LIKE) -> list[str]:
         """The pictures with something like it in them, the best first. Nothing for one nobody has looked at yet."""
-        self._gather(database)
+        self._gather(database, model)
         if picture not in self._ids:
             return []
         me = self._ids.index(picture)
         fit = self._all @ self._all[me]
         fit[me] = -1
-        return [self._ids[i] for i in np.argsort(-fit)[:most] if fit[i] >= LOOK_LIKE]
+        return [self._ids[i] for i in np.argsort(-fit)[:most] if fit[i] >= alike + LOOKS[model][3]]
 
-    def _gather(self, database: str) -> None:
+    def _gather(self, database: str, model: str = LOOK_USUAL) -> None:
         """What the pictures have become, straight from the library. It is only read again when something is new there."""
         if database != self._from:
             if self._db:
@@ -121,9 +122,10 @@ class Looker:
             self._from, self._edition = database, None
             self._db = sqlite3.connect(f"{Path(database).as_uri()}?mode=ro", uri=True, timeout=30)
         edition = self._db.execute("PRAGMA data_version").fetchone()[0]
+        edition = edition, model                # what two models say cannot be compared
         if edition == self._edition:
             return
-        rows = self._db.execute("SELECT id, v FROM seen JOIN files ON id = file WHERE length(v) > 0").fetchall()
+        rows = self._db.execute("SELECT id, v FROM seen JOIN files ON id = file WHERE length(v) > 0 AND COALESCE(seen.model, ?) = ?", (LOOK_USUAL, model)).fetchall()
         self._ids = [r[0] for r in rows]
         self._all = np.frombuffer(b"".join(r[1] for r in rows), np.float16).reshape(len(rows), -1).astype(np.float32) if rows else None
         self._edition = edition

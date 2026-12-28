@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
 
 from core import config, parts, settings
 from core.catalog import cut_off
-from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
+from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK_IDLE_S, LOOK_STRICT, LOOK_USUAL, LOOKS, SEEN_AGAIN_S
 from core.engine import Engine, Stopped
 from core.language import number, tr
 from core.library import Asset, Section, View, asset_from_dto, file_size
@@ -25,15 +25,12 @@ from ui.faces import CRASHES, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, bri
 from ui.glass import Dialog
 from ui.theme import icon, theme
 
-MARK = parts.stamp("siglip2-b16")
-
-
-def square(image: QImage) -> bytes:
+def square(image: QImage, side: int = LOOKS[LOOK_USUAL][0]) -> bytes:
     """As the model wants it: the whole picture, pressed into a square."""
-    image = image.scaled(LOOK_SIDE, LOOK_SIDE, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    image = image.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     image = image.convertToFormat(QImage.Format.Format_RGB888)
     data, line = bytes(image.constBits()), image.bytesPerLine()
-    return b"".join(data[y * line:y * line + LOOK_SIDE * 3] for y in range(LOOK_SIDE))
+    return b"".join(data[y * line:y * line + side * 3] for y in range(side))
 
 
 class Seeing(QObject):
@@ -60,12 +57,16 @@ class Seeing(QObject):
         return parts.ready(self.folder, self.mark)
 
     @property
+    def model(self) -> str:
+        return self.conf["content_model"] if self.conf["content_model"] in parts.LOOKERS else LOOK_USUAL
+
+    @property
     def wanted(self) -> tuple:
-        return parts.CONTENT
+        return parts.looker(self.model)
 
     @property
     def mark(self) -> str:
-        return MARK
+        return parts.stamp(self.model)
 
     @property
     def on(self) -> bool:
@@ -77,7 +78,15 @@ class Seeing(QObject):
         return self.conf[self.key + "_paused"]
 
     def _facts(self, catalog) -> dict[str, int]:
-        return catalog.seen_facts()
+        return catalog.seen_facts(self.model)
+
+    def another_model(self) -> None:
+        """Everything is gone through once more."""
+        self.stop()
+        with self._making:
+            engine, self.engine = self.engine, None
+        if engine:
+            engine.close()
 
     @property
     def running(self) -> bool:
@@ -245,7 +254,8 @@ class Seeing(QObject):
         return Engine(self.folder, self.folder / parts.LIBRARIES, "look", LOOK_IDLE_S)
 
     def _look_through(self, cancel, catalog, thumbs) -> None:
-        self._say(cancel, "facts", catalog.seen_facts())
+        model = self.model
+        self._say(cancel, "facts", catalog.seen_facts(model))
         at_hand, passed, away = AtHand(catalog), set(), set()       # pictures that could not be opened now, and folders that are not there
         crashed, told, engine = 0, time.monotonic(), self._running_engine()      # the same one all the way: when it is closed, so is this
 
@@ -258,7 +268,7 @@ class Seeing(QObject):
                 path = catalog.path(row[0])
                 image = thumbs.fetch(at_hand, Asset(row[0], "", thumbhash=row[3]).cache_key, "asset", row[0])
                 if not image.isNull():
-                    return square(image)
+                    return square(image, LOOKS[model][0])
                 with open(path, "rb") as fh:
                     return b"" if fh.read(1) else None
             except Exception:                   # not only OSError: it may have left the library
@@ -266,7 +276,7 @@ class Seeing(QObject):
                     away.add(folder)
                 return None
         with ThreadPoolExecutor(2, thread_name_prefix="content", initializer=_give_way) as pool:
-            while not cancel.is_set() and (rows := deque(catalog.without_sight(COLOUR_BATCH, passed, away))):
+            while not cancel.is_set() and (rows := deque(catalog.without_sight(COLOUR_BATCH, passed, away, model))):
                 engine.ask("ready")     # if that fails, no picture is to blame
                 waiting: deque = deque()
                 found = []
@@ -292,11 +302,11 @@ class Seeing(QObject):
                         passed.add(row[0])
                     if time.monotonic() - told > COLOUR_TELL_S:
                         told = time.monotonic()
-                        catalog.set_sight(found)
+                        catalog.set_sight(found, model)
                         found = []
-                        self._say(cancel, "facts", catalog.seen_facts())
-                catalog.set_sight(found)
-        self._say(cancel, "facts", catalog.seen_facts())
+                        self._say(cancel, "facts", catalog.seen_facts(model))
+                catalog.set_sight(found, model)
+        self._say(cancel, "facts", catalog.seen_facts(model))
 
     # ---- searching. Not on the GUI thread
     def warm(self) -> None:
@@ -307,18 +317,23 @@ class Seeing(QObject):
         """The pictures with something like it in them, the best first. Not while it is turned off or being fetched."""
         if not (self.conf["content"] and self.ready):
             return []
-        ids = self._running_engine().ask("like", str(catalog.database), asset_id, LIKE_MOST)
+        ids = self._running_engine().ask("like", str(catalog.database), asset_id, LIKE_MOST, self.model, self.conf["content_like"])
         there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
         return [there[i] for i in ids if i in there]
 
-    def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", besides: bool = False, **_order) -> View:
-        """The pictures that fit the words, the best first, as in Immich. besides: without those that are found by name."""
+    def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", besides: bool = False, by: str = "") -> View:
+        """The pictures that fit the words, the best first, as in Immich, or in the order the user has chosen. besides: without those that are found by name."""
         filters = {k: v for k, v in ({"kind": kind, "colour": colour} | local_fields(wanted)).items() if v}
         among = catalog.those(**filters) if filters else None       # the best of these, and not these of the best
         if besides:
             named = set(catalog.those(query=text, where=ANY, **filters))
             among = [i for i in (catalog.those() if among is None else among) if i not in named]
-        ids = self._running_engine().ask("search", str(catalog.database), text, SEARCH_LIMIT, among) if self.conf["content"] else []
+        best, near = self.conf["content_best"] or not by, self.conf["content_near"]
+        if not best:                            # those that hardly fit would be among the others, and not at the end
+            near += (1 - near) * LOOK_STRICT
+        ids = self._running_engine().ask("search", str(catalog.database), text, self.conf["content_most"] * 100, among, self.model, near) if self.conf["content"] and self.ready else []
+        if ids and not best:
+            ids = catalog.in_order(ids, by)
         there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
         assets = [there[i] for i in ids if i in there]
         title = tr("Søk: {query}", query=", ".join(filter(None, (text, told(wanted)))))
@@ -390,8 +405,8 @@ class AboutDialog(Dialog):
 
 
 class ContentDialog(AboutDialog):
-    def __init__(self, parent, fetched: bool):
+    def __init__(self, parent, fetched: bool, size: int):
         super().__init__(parent, tr("Smart søk"), tr("Søk etter det som er i bildene"), (
             ("search", tr("Skriv det du ser etter"), tr("For eksempel strand, fjell eller barn som bader. Du kan skrive på norsk og mange andre språk.")),
             ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ordene sendes ikke til noen. Hvert bilde ses på én gang, og det tar en stund første gang. Du kan søke underveis."))),
-            fetched, parts.size(parts.CONTENT), tr("Modellen SigLIP2 fra huggingface.co og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))
+            fetched, size, tr("Modellen SigLIP2 fra huggingface.co og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))

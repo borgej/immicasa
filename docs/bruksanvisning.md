@@ -6,7 +6,7 @@ En Windows-app for bildene på PC-en og i [Immich](https://immich.app), med arbe
 Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-server er bare **Lokale filer** der, og ingenting om Immich i menyene; legg til en i innstillingene når du vil. Appen er ikke laget av eller knyttet til Immich eller Google.
 
 - **Bibliotek:** alle bilder på én sammenhengende vegg. Tidslinjen til høyre viser hvor mange bilder hver måned har; klikk eller dra for å reise i tid. **Til nyeste** tar deg til toppen.
-- **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
+- **Rekkefølge og type:** nyeste eller eldste først. For bilder på PC-en også filnavn og størrelse. Søker du etter innhold på PC-en, står **Passer best** øverst i listen; velger du noe annet, tas de svakeste treffene bort. Bare bilder eller bare video virker også i Immich. Valgene gjelder også i søk, mapper og album.
 - **Personer:** en egen side med ansikter, sortert etter flest bilder eller navn. Pilen ved **Personer** i sidelisten åpner navnene der, i samme rekkefølge og med antall bilder og videoer. Velger du bare bilder eller bare video øverst, følger tallene med. Album og år ligger også i sidelisten. Velg flere med haken på ansiktet, Ctrl eller Shift og et klikk, eller mellomrom: **Vis bilder med alle** finner bildene der de er sammen. Høyreklikk et ansikt for å endre navnet, skjule noen eller slå sammen to som er samme person, både lokalt og i Immich. For Immich må hengelåsen være åpen, og sammenslåing kan ikke angres.
 - **Denne dagen:** minnene dine: alle bilder tatt på dagens dato, år for år, med hvor mange år siden det er. Øverst er det et kort for hvert år; klikk på et for lysbilder fra det året og videre. Høyreklikk et bilde og velg **Samme dag hvert år** for å se dagen det ble tatt.
 - **Alle videoer:** bare videoene, både på PC-en og i Immich.
@@ -261,6 +261,8 @@ bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne n
 
 Innstillingene (Ctrl+, eller menyen øverst til høyre) har åtte sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, hvor store bildene vises, hva musehjulet gjør,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+
+Under **Smart søk** velger du modell. Den vanlige passer for de fleste. Den største (3,6 GB) er mest treffsikker, men bruker rundt fire ganger så lang tid på bildene og mer minne. Den raskeste bruker under halvparten av tiden og er litt mindre treffsikker. Bytter du, lastes den nye ned, og alle bildene ses på nytt i bakgrunnen; så lenge finner søket bare i dem som er sett. Under **Treff** bestemmer du hvor godt et bilde må passe, hvor mange treff du høyst vil ha, og hvor like «Finn like bilder» skal være. Det virker med en gang.
 
 Ansiktsgjenkjenning, smart søk og tekst i bilder har hver sin bryter øverst på sin side. Under bryteren står det hvor langt arbeidet er kommet. Knappen på oppgavelinjen i Windows fylles etter hvert som arbeidet går framover, også når du kopierer filer eller laster opp.
 

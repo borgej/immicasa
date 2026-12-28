@@ -316,10 +316,16 @@ FACE_THREADS = 4                # at most, and never more than a third of the pr
 DRAG_SIDE, DRAG_BADGE = 112, 22 # the picture that follows the mouse, and the number on it
 DRAG_CHECKED = 200              # with more files than this, nobody looks whether each of them is still there
 DRAG_KEPT_S = 12 * 3600         # how long files from Immich that were dropped stay in the temporary folder: Windows may still be copying
-LOOK_SIDE = 224                 # smart search: a picture is looked at in this size
-LOOK_LEAST, LOOK_NEAR = 0.055, 0.62     # a hit fits the words this well, and at least this much of how well the best one does
+LOOK_USUAL = "siglip2-b16"      # smart search: the model that is used until the user chooses another
+LOOKS = {                       # what each model is given and answers: (the size of a picture, the least a hit fits the words, and what is to be added
+    "siglip2-b32": (256, 0.039, -0.055, 0.0),   # to LOOK_NEAR and LOOK_LIKE for as many hits as with the usual one). Measured on 600 pictures and 28 words
+    LOOK_USUAL: (224, 0.055, 0.0, 0.0),
+    "siglip2-l16": (256, 0.0425, -0.08, 0.0)}
+LOOK_NEAR, LOOK_NEAR_RANGE = 0.62, (40, 90)     # a hit fits at least this much of how well the best one does; and in hundredths what may be chosen
+LOOK_STRICT = 0.35              # so much nearer to the best one when the best are not to come first
+LOOK_MOST, LOOK_MOST_RANGE = 10, (1, 50)        # hits, in hundreds
 LIKE_SERVER = 24                # Immich does not say how alike they are, so only the nearest
-LOOK_LIKE, LIKE_MOST = 0.78, 100         # two pictures with much the same in them; measured on 42 000: 0.53 for any two, 0.88 within the same minute
+LOOK_LIKE, LOOK_LIKE_RANGE, LIKE_MOST = 0.78, (60, 95), 100         # two pictures with much the same in them; measured on 42 000: 0.53 for any two, 0.88 within the same minute
 LOOK_IDLE_S, LOOK_WORDS_S = 180, 180    # the other process is closed after so long, and forgets the words while it only looks at pictures
 SHOT_FOLDERS = 104                              # the height of the list of folders with screenshots in the settings
 SIGN_GAP = 8                                    # between the icon and the words on a button in a dialog

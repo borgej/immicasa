@@ -14,7 +14,8 @@ from pathlib import Path
 
 import httpx
 
-from core.config import CONNECT_TIMEOUT, READ_TIMEOUT
+from core.config import CONNECT_TIMEOUT, LOOK_USUAL, READ_TIMEOUT
+from core.pieces import LARGE, LARGE_EDITION, SMALL, SMALL_EDITION
 from version import __version__
 
 _MODELS = "https://huggingface.co/immich-app/"
@@ -54,6 +55,15 @@ CONTENT = (                                     # for searching by what is in th
     Part("textual.onnx", _EYE + "textual/model.onnx", 1129435819, "fc9991b415d7d0fac7ed540e875fd08a647c8a1abba99f12542531b004c4b68f"),
     Part("tokenizer.json", _EYE + "textual/tokenizer.json", 34362885, "220c63d496e0c14e63eb656c91e0215e926202e4c74b1f089e09f1920d779b04"),
     *LIBS)
+LOOKERS = {                                     # the same for every one: visual.onnx, textual.onnx, tokenizer.json and what belongs to them
+    "siglip2-b32": tuple(Part(name, f"{_MODELS}ViT-B-32-SigLIP2-256__webli/resolve/{SMALL_EDITION}/{path}", size, sha) for name, path, size, sha in SMALL),
+    LOOK_USUAL: CONTENT[:3],
+    "siglip2-l16": tuple(Part(name, f"{_MODELS}ViT-L-16-SigLIP2-256__webli/resolve/{LARGE_EDITION}/{path}", size, sha) for name, path, size, sha in LARGE)}
+
+
+def looker(model: str) -> tuple[Part, ...]:
+    return *LOOKERS[model], *LIBS
+
 
 _PADDLE = "https://huggingface.co/PaddlePaddle/PP-OCRv6_"
 READERS = {                                     # for reading what is written: see core/read.py. (finder, reader, letters) as (edition, size, sum)
@@ -138,6 +148,10 @@ def fetch(folder: Path, told: Callable[[int], None], cancelled: Callable[[], boo
             told(so_far)
     if any(p.name.endswith(".whl") for p in parts):
         _unpack(folder, parts)
+    if any(p.name == "visual.onnx" for p in parts):             # another model for smart search may have had a hundred files more
+        for path in folder.iterdir():
+            if path.is_file() and path.name != "ready" and path.name not in {p.name for p in parts}:
+                path.unlink(missing_ok=True)
     (folder / "ready").write_text(mark)
     return True
 
@@ -190,7 +204,7 @@ def _sum(path: Path) -> str:
 def remove(folder: Path) -> None:
     """Everything here was fetched, and can be fetched again."""
     (folder / "ready").unlink(missing_ok=True)
-    for name in {p.name for p in (*of(USUAL), *CONTENT, *reader("small"))}:
+    for name in {p.name for p in (*of(USUAL), *reader("small"), *(p for model in LOOKERS.values() for p in model))}:
         for path in (folder / name, *folder.glob(name + "*.part")):
             path.unlink(missing_ok=True)
     for name in (LIBRARIES, LIBRARIES + ".new"):

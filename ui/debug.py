@@ -70,7 +70,7 @@ class DebugPage(QWidget):
         c = self.catalog
 
         def look():
-            return {"faces": c.face_facts(), "content": c.seen_facts(), "text": self.window_.reading._facts(c), "library": {"size": file_size(os.stat(c.database).st_size)}}, c.repeated()
+            return {"faces": c.face_facts(), "content": c.seen_facts(self.window_.seeing.model), "text": self.window_.reading._facts(c), "library": {"size": file_size(os.stat(c.database).st_size)}}, c.repeated()
 
         def done(found) -> None:
             if isValid(self):

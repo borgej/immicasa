@@ -6,7 +6,7 @@ A Windows app for the pictures on your PC and in [Immich](https://immich.app), w
 Switch between **Locally** and **Immich** at the top left. Without an Immich server there is only **Locally**, and nothing about Immich in the menus; add one in the settings when you want to. The app is not made by or connected to Immich or Google.
 
 - **Library:** all your pictures on one continuous wall. The timeline on the right shows how many pictures each month has; click or drag to travel in time. **To newest** takes you to the top.
-- **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
+- **Order and type:** newest or oldest first. For pictures on the PC also by file name and size. When you search by content on the PC, **Best match** is at the top of the list; choose another order, and the weakest hits are left out. Only pictures or only video works in Immich too. The choices also hold in searches, folders and albums.
 - **People:** a page of its own with faces, sorted by most pictures or by name. The arrow beside **People** in the side list opens the names there, in the same order and with the number of pictures and videos. If you choose only pictures or only video at the top, the numbers follow. Albums and years are in the side list too. Choose several with the tick on the face, Ctrl or Shift and a click, or the space bar: **Show pictures with all of them** finds the pictures where they are together. Right-click a face to change the name, hide someone or join two that are the same person, both locally and in Immich. For Immich the lock must be open, and joining cannot be undone.
 - **On this day:** your memories: all pictures taken on today's date, year by year, with how many years ago it was. At the top there is a card for each year; click one for a slideshow from that year on. Right-click a picture and choose **Same day every year** to see the day it was taken.
 - **All videos:** only the videos, both on this PC and in Immich.
@@ -263,6 +263,8 @@ place and caption in the app. Fields about how the file is laid out, and the cam
 
 The settings (Ctrl+, or the menu at the top right) have eight pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer** and **Immich**. There you choose extra keys for the next and previous picture, how large pictures are shown, what the mouse
 wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
+
+Under **Smart search** you choose the model. The usual one suits most people. The largest (3.6 GB) is the most accurate, but takes about four times as long to go through the pictures, and more memory. The fastest takes less than half the time and is a little less accurate. When you change it, the new one is downloaded, and all the pictures are looked at again in the background; meanwhile the search only finds those that have been looked at. Under **Hits** you decide how well a picture must fit, how many hits you want at most, and how alike “Find similar pictures” should be. That takes effect at once.
 
 Face recognition, smart search and text in pictures each have a switch at the top of their page. Below it you see how far the work has come. The button on the Windows taskbar fills up as the work goes on, also when you copy files or upload.
 

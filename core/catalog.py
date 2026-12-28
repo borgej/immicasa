@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS moving (
   size INTEGER, mtime INTEGER, waits INTEGER);
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS seen (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, v BLOB);
+CREATE TABLE IF NOT EXISTS seen (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, v BLOB, model TEXT);
 CREATE TABLE IF NOT EXISTS written (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, model TEXT, lines TEXT, words TEXT);
 CREATE TABLE IF NOT EXISTS apart (a TEXT, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sums (file TEXT PRIMARY KEY, version TEXT, sum TEXT) WITHOUT ROWID;
@@ -158,6 +158,8 @@ class Catalog(Faces):
                 db.execute("ALTER TABLE faces ADD COLUMN at INTEGER")
             if "home" not in [c["name"] for c in db.execute("PRAGMA table_info(faces)")]:     # made before 0.24
                 db.execute("ALTER TABLE faces ADD COLUMN home TEXT")
+            if "model" not in [c["name"] for c in db.execute("PRAGMA table_info(seen)")]:     # made before 0.48, when there was only the usual one
+                db.execute("ALTER TABLE seen ADD COLUMN model TEXT")
             columns = [c["name"] for c in db.execute("PRAGMA table_info(files)")]
             if "colours" not in columns:        # made before 0.9
                 db.execute("ALTER TABLE files ADD COLUMN colours INTEGER")
@@ -656,27 +658,30 @@ class Catalog(Faces):
             db.executemany("UPDATE files SET colours = ? WHERE id = ?", [(bits, i) for bits, i, v in found if now.get(i) == v])
 
     # ---- what is in the pictures (core/look.py)
-    _UNSEEN = "FROM files LEFT JOIN seen ON file = id AND seen.size = files.size AND seen.mtime = files.mtime WHERE whole AND v IS NULL"
+    _UNSEEN = "FROM files LEFT JOIN seen ON file = id AND seen.size = files.size AND seen.mtime = files.mtime AND COALESCE(seen.model, '" + config.LOOK_USUAL + "') = ? WHERE whole AND v IS NULL"
 
-    def seen_facts(self) -> dict[str, int]:
-        left = self.db.execute(f"SELECT COUNT(*) {self._UNSEEN}").fetchone()[0]
+    def seen_facts(self, model: str = config.LOOK_USUAL) -> dict[str, int]:
+        left = self.db.execute(f"SELECT COUNT(*) {self._UNSEEN}", (model,)).fetchone()[0]
         return {"left": left, "seen": self.db.execute("SELECT COUNT(*) FROM files WHERE whole").fetchone()[0] - left}
 
-    def without_sight(self, most: int, but: set[str], away: set[str]) -> list[tuple[str, int, float, str]]:
+    def without_sight(self, most: int, but: set[str], away: set[str], model: str = config.LOOK_USUAL) -> list[tuple[str, int, float, str]]:
         """Some pictures nobody has looked at yet, as (id, size, time, version), the newest first."""
         rows = self.db.execute(f"SELECT id, files.size, files.mtime {self._UNSEEN} AND id NOT IN (SELECT value FROM json_each(?)) "
                                "AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE folder = value OR substr(folder, 1, length(value) + 1) = value || '\\') "
-                               "ORDER BY month DESC LIMIT ?", (json.dumps(list(but)), json.dumps([a.rstrip("\\") for a in away]), most)).fetchall()
+                               "ORDER BY month DESC LIMIT ?", (model, json.dumps(list(but)), json.dumps([a.rstrip("\\") for a in away]), most)).fetchall()
         return [(r["id"], r["size"], r["mtime"], _version(r)) for r in rows]
 
-    def has_sight(self, asset_id: str) -> bool:
-        return self.db.execute("SELECT 1 FROM seen WHERE file = ?", (asset_id,)).fetchone() is not None
+    def has_sight(self, asset_id: str, model: str = config.LOOK_USUAL) -> bool:
+        return self.db.execute("SELECT 1 FROM seen WHERE file = ? AND COALESCE(model, ?) = ?", (asset_id, config.LOOK_USUAL, model)).fetchone() is not None
 
-    def set_sight(self, found: list[tuple[str, int, float, bytes]]) -> None:
+    def in_order(self, ids: list[str], by: str) -> list[str]:
+        return [r[0] for r in self.db.execute(f"SELECT id FROM files WHERE id IN (SELECT value FROM json_each(?)) ORDER BY {ORDERS[by]}", (json.dumps(ids),))]
+
+    def set_sight(self, found: list[tuple[str, int, float, bytes]], model: str = config.LOOK_USUAL) -> None:
         """What each has become, as numbers; empty for one that cannot be drawn."""
         if found:
             with self.write() as db:
-                db.executemany("INSERT OR REPLACE INTO seen (file, size, mtime, v) VALUES (?, ?, ?, ?)", found)
+                db.executemany("INSERT OR REPLACE INTO seen (file, size, mtime, v, model) VALUES (?, ?, ?, ?, ?)", [(*f, model) for f in found])
                 db.execute("DELETE FROM seen WHERE file NOT IN (SELECT id FROM files)")
 
     # ---- what is written in them (core/read.py)

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QKeySequen
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from core import opener, parts
-from core.language import CHOICES, decimal, many, tr
+from core.language import CHOICES, decimal, many, number, tr
 from core import config as C
 from core.library import file_size
 from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
@@ -98,6 +98,10 @@ READ_TUNED = {
     "text_film_every": (tr("Se på videoen hvert"), tr("Oftere finner mer av teksten som bare vises et øyeblikk, men tar lengre tid."), C.READ_GAP_RANGE,
                         lambda n: many(n, "sekund", "{n}. sekund"), C.READ_FILM_GAP_S),
     "text_film_most": (tr("Høyst så mange steder"), tr("I lange videoer blir det lengre mellom stedene, så det ikke blir flere enn dette."), C.READ_PLACES_RANGE, str, C.READ_FILM_MOST)}
+SEARCH_TUNED = {
+    "content_near": (tr("Hvor godt det må passe"), tr("Høyere gir færre og sikrere treff. Lavere finner mer, men også bilder som ikke passer så godt."), C.LOOK_NEAR_RANGE, percent, C.LOOK_NEAR),
+    "content_most": (tr("Høyst så mange treff"), tr("De som passer best, blir med."), C.LOOK_MOST_RANGE, lambda n: number(n * 100), C.LOOK_MOST),
+    "content_like": (tr("Likhet for like bilder"), tr("Gjelder «Finn like bilder». Høyere finner færre, og de ligner mer."), C.LOOK_LIKE_RANGE, percent, C.LOOK_LIKE)}
 PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")), ("text", "text", tr("Tekst i bilder")),
          ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
@@ -203,6 +207,21 @@ class SettingsDialog(Dialog):
         self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
         self.faces_immich.setVisible(bool(server))
         self.content = Toggle(tr("Finn bilder ut fra innholdet"), checked=conf["content"])
+        self.eye = Choice()
+        for name, said in (("siglip2-l16", tr("Størst og tregest")), (C.LOOK_USUAL, tr("Vanlig")), ("siglip2-b32", tr("Raskest, litt mindre treffsikker"))):
+            self.eye.addItem(f"{said} (SigLIP2 {name[8:].upper().replace('L', 'L-').replace('B', 'B-')}, {file_size(parts.size(parts.LOOKERS[name]))})", name)
+        self.eye.setCurrentIndex(max(0, self.eye.findData(conf["content_model"] if conf["content_model"] in parts.LOOKERS else C.LOOK_USUAL)))
+        self.eye.setAccessibleName(tr("Modell"))
+        self._eye = self.eye.currentData()
+        self.search_tuned = {name: Tuner(*about, conf[name]) for name, about in SEARCH_TUNED.items()}
+        usual_search = Button("reset", tr("Vanlige verdier"), kind="plain")
+        usual_search.clicked.connect(lambda: [t.reset() for t in self.search_tuned.values()])
+        for w in (self.eye, *self.search_tuned.values(), usual_search):
+            w.setEnabled(self.content.isChecked())
+            self.content.toggled.connect(w.setEnabled)
+        search_last = QHBoxLayout()
+        search_last.addStretch()
+        search_last.addWidget(usual_search)
         self.text = Toggle(tr("Finn bilder ut fra det som står i dem"), checked=conf["text"])
         self.reader = Choice()
         for name, said in (("medium", tr("Størst og tregest")), ("small", tr("Vanlig")), ("tiny", tr("Raskest, flere feil"))):
@@ -345,6 +364,9 @@ class SettingsDialog(Dialog):
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),
+                ("content", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder ses på nytt. Så lenge det pågår, finner søket bare i dem som er sett. Den største bruker rundt fire ganger så lang tid som den vanlige, den raskeste under halvparten."), (("", self.eye),)),
+                ("content", tr("Treff"), tr("Virker med en gang. Ingen bilder må ses på nytt."),
+                 (*((SEARCH_TUNED[n][0], t) for n, t in self.search_tuned.items()), (None, search_last))),
                 ("text", tr("Tekst i bilder i lokale filer"), tr("Søk som vanlig, eller velg «Tekst i bildet» ved siden av søkefeltet: da finnes også ord der en bokstav er lest feil. Teksten står under «Om bildet». Alt skjer på denne PC-en."),
                  ((None, self.text), (None, self.text_state))),
                 ("text", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder leses på nytt. Trykt tekst leses best. Håndskrift leses også, men med flere feil."), (("", self.reader),)),
@@ -372,7 +394,7 @@ class SettingsDialog(Dialog):
                     form.addRow("", field) if len(rows) > 2 else form.addRow(field)
                     continue
                 name = QLabel(label)
-                name.setFixedWidth(FIELD_NAMES[column in ("people", "text")])         # the fields line up across the groups
+                name.setFixedWidth(FIELD_NAMES[column in ("people", "text", "content")])         # the fields line up across the groups
                 name.setBuddy(self.gamma if field is light else field)
                 form.addRow(name, field)
                 if isinstance(field, Tuner):
@@ -428,7 +450,7 @@ class SettingsDialog(Dialog):
 
     def follow(self, recognition, seeing, reading) -> None:
         """Say below the three switches how it goes."""
-        self._works = {"faces": (recognition, faces_words, recognition.wanted), "content": (seeing, content_words, parts.CONTENT), "text": (reading, text_words, reading.wanted)}
+        self._works = {"faces": (recognition, faces_words, recognition.wanted), "content": (seeing, content_words, seeing.wanted), "text": (reading, text_words, reading.wanted)}
         reading.changed.connect(self._tell_works)
         recognition.changed.connect(self._tell_works)
         seeing.changed.connect(self._tell_works)
@@ -507,4 +529,5 @@ class SettingsDialog(Dialog):
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
+                "content_model": self.eye.currentData() if self.content.isChecked() else self._eye, **{n: t.value for n, t in self.search_tuned.items()},
                 "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "text_film": self.text_film.isChecked(), **{n: t.value for n, t in self.read_tuned.items()}, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}
