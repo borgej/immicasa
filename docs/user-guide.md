@@ -70,7 +70,7 @@ ImmiCasa can find the faces in your local pictures and gather those that look al
 - Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
 - If two faces are the same person, choose both and press **Join them …**, or give them the same name.
 - Wrong person? Open the picture and choose **This is someone else …** beside the name.
-- When you drag a frame around a face or name one, those it looks like are at the top, also for pictures in Immich.
+- When you drag a frame around a face or name one, the list is sorted by who it looks most like, also for pictures in Immich. The most likely ones are marked **Looks like**. Face recognition must be turned on.
 - Those who have a name in Immich can be known in local files too. Their faces are shown in the list you choose from. Names in bold are in your local pictures, and the others are marked “Immich”. ImmiCasa then only reads names and faces from the server. Turn this off in the settings if you do not want it.
 - The names are kept in ImmiCasa on this PC, not in the picture files.
 - **Tuning:** in the settings, under **People**, you choose for pictures and videos separately how sure the app must be that something is a face, and how small it may be. For videos also how often to look, and at how many places at most. **Likeness for the same person** decides who are put together. Choose **Look through everything again when I save** to use the new choices on what has been looked through already. Names you have given stay. **Usual values** takes you back.

@@ -820,7 +820,7 @@ class Viewer(QWidget):
         self._new_people: dict[str, str] = {}   # made here: name -> id
         self.people: list[dict] = []            # everyone with a name
         self._print: list = []                  # of the face in the frame, once it is known
-        self.likeness = None                    # (picture, frame) -> the print of the face, and names it is like. Set by the window
+        self.likeness = None                    # (picture, frame, name it has) -> the print of the face, and everyone in order. Set by the window
         self._copying: tuple | None = None      # the state now being saved as a copy
         self._saves = 0                         # how many are on their way, also for pictures left behind
         self._saving: Edits | None = None       # the edits now being stored
@@ -1871,16 +1871,17 @@ class Viewer(QWidget):
             if went:
                 self.player.play()
 
-    def _ask_person(self, box: QRectF) -> tuple[str | None, str] | None:
+    def _ask_person(self, box: QRectF, but: str = "") -> tuple[str | None, str] | None:
+        """but: the name the face has now."""
         dialog, picture = PersonDialog(self, self.people, self.film.thumbs), self._held[0] if self._held else self._plain
         self._print = print_ = []               # of this frame, and no other
 
         def know(answer) -> None:
             print_[:], near = [answer[0]], answer[1]
             if near and isValid(dialog):
-                dialog.suggest([name for _id, name in near])
+                dialog.suggest(near)
         if self.likeness and picture is not None:
-            self.tasks.run(lambda: self.likeness(picture, box), know, lambda _exc: None, quiet=True)      # it is only a hint
+            self.tasks.run(lambda: self.likeness(picture, box, but), know, lambda _exc: None, quiet=True)      # it is only a hint
         dialog.exec()
         dialog.deleteLater()
         return dialog.choice
@@ -1910,7 +1911,7 @@ class Viewer(QWidget):
 
     def _name_face(self, face: dict) -> None:
         c, person, ticket = self.client, face.get("person") or {}, self._ticket
-        choice = self._ask_person(face_box(face))
+        choice = self._ask_person(face_box(face), person.get("name") or "")
         if not choice or ticket != self._ticket:
             return
         ident, name = choice

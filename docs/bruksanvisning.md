@@ -70,7 +70,7 @@ ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
 - Er to ansikter samme person, velger du begge og trykker **Slå sammen …**, eller gir dem samme navn.
 - Feil person? Åpne bildet og velg **Dette er en annen …** ved navnet.
-- Når du drar en ramme rundt et ansikt eller setter navn på et, står de det ligner på øverst, også for bilder i Immich.
+- Når du drar en ramme rundt et ansikt eller setter navn på et, sorteres listen etter hvem det ligner mest på, også for bilder i Immich. De mest sannsynlige er merket **Ligner**. Det krever at ansiktsgjenkjenningen er slått på.
 - De som har navn i Immich, kan også kjennes igjen i lokale filer. Ansiktene deres vises i listen du velger fra. Navn i halvfet er med i lokale bilder, og de andre er merket «Immich». Da leser ImmiCasa bare navn og ansikter fra serveren. Slå det av i innstillingene hvis du ikke vil ha det.
 - Navnene ligger i ImmiCasa på denne PC-en, ikke i bildefilene.
 - **Finjustering:** i innstillingene, under **Personer**, velger du for bilder og videoer hver for seg hvor sikker appen må være på at noe er et ansikt, og hvor lite det kan være. For videoer også hvor ofte den skal se etter, og på høyst hvor mange steder. **Likhet for samme person** avgjør hvem som settes sammen. Velg **Let gjennom alt på nytt når jeg lagrer** for å bruke de nye valgene på det som alt er sett på. Navn du har gitt, blir stående. **Vanlige verdier** tar deg tilbake.

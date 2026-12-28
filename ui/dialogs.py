@@ -275,23 +275,36 @@ class PersonDialog(Dialog):
         self.restyle()
         self._filter()
 
-    def suggest(self, near: list[str]) -> None:
-        """Those the face looks like come first, the most likely at the top. Nobody is chosen until the user does it."""
-        current = self.list.currentItem()
-        self.list.blockSignals(True)
-        for place, name in enumerate(near):
-            item = next((i for n in range(self.list.count()) if (i := self.list.item(n)) is not self.new and key(i.text()) == key(name)), None)
-            if item is None:                    # known from the pictures on the PC, and new here
+    def suggest(self, near: list[tuple[str, bool]]) -> None:
+        """Everyone, those the face looks most like first, as (name, whether it may well be them). Those whose face is not known come after,
+        as before. Nobody is chosen until the user does it."""
+        rows, found = {}, []
+        for n in range(self.list.count() - 1):
+            rows.setdefault(key(self.list.item(n).text()), self.list.item(n))     # of two with the same name: the one with most pictures
+        for name, likely in near:
+            item = rows.get(key(name))
+            if item in found:
+                continue
+            if item is None and likely:         # known from the pictures on the PC, and new here
                 item = QListWidgetItem(_beside_faces("people"), name)
                 item.setSizeHint(QSize(0, FACE + 12))
-            else:
-                self.list.takeItem(self.list.row(item))
-            item.setData(LIKE, tr("Ligner"))
+                rows[key(name)] = item
+            if item is not None:
+                item.setData(LIKE, tr("Ligner") if likely else None)
+                found.append(item)
+        chosen, typed = self.list.currentItem(), tidy(self.name.text())
+        if self.list.verticalScrollBar().value() or chosen and not typed:
+            return                              # the user was quicker: nothing moves away under the mouse
+        self.list.blockSignals(True)
+        for place, item in enumerate(found):
+            if (row := self.list.row(item)) >= 0:
+                self.list.takeItem(row)
             self.list.insertItem(place, item)
-        self.list.setCurrentItem(current)
         self.list.blockSignals(False)
         self._filter()
         self.list.scrollToTop()
+        if chosen and typed:                    # the one Enter would take is still the same
+            self.list.setCurrentItem(chosen)
 
     def restyle(self) -> None:
         """Also when the theme changes while this is open."""

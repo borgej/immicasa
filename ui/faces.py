@@ -17,12 +17,13 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_ASKED, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_HINTS, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Broken, Engine, Stopped
 from core.faces import likeness
 from core.language import many, number, tr
 from core.library import file_size, pictures
+from core.people import key
 from core.scanner import IN_CLOUD
 from ui import film, shell
 from ui.colour_bar import _give_way
@@ -479,8 +480,7 @@ class Recognition(QObject):
                         picture = shell.packed(image.scaled(FACE_KEPT_SIDE, FACE_KEPT_SIDE, Qt.AspectRatioMode.KeepAspectRatio,
                                                             Qt.TransformationMode.SmoothTransformation), "JPG", THUMB_QUALITY)
                         news = news or p["id"] not in pictured
-                        seen = p["id"] not in met and engine.ask("look", *pixels_of(with_air(image)), FACE_SURE, FACE_SMALL)
-                        face = max(seen, key=lambda f: f[0][2] - f[0][0])[2] if seen else None
+                        face = next(iter(self._in_portrait(engine, image)), None) if p["id"] not in met else None
                 catalog.meet([(p["id"], p["name"], face, picture)])
                 self._again = self._again or face is not None
             self._met = True
@@ -508,21 +508,42 @@ class Recognition(QObject):
         return catalog.join_strangers({s: who for s, (who, n) in best.items() if who and n * 2 > votes[s].total()})
 
     # ---- who can this be?
-    def hint(self, catalog, image: QImage, box: QRectF) -> tuple[bytes | None, list[tuple[str, str]]]:
-        """The print of the face in the frame, and those it is most like, as (id, name) in the library on the PC. Not on the GUI thread."""
-        if not self.conf["faces"] or not self.ready or catalog is None:
+    def hint(self, catalog, image: QImage, box: QRectF, but: str = "") -> tuple[bytes | None, list[tuple[str, bool]]]:
+        """The print of the face in the frame, and everyone with a name in the library on the PC, the most alike first, as
+        (name, whether it may well be them). but: the name it has now, when that is wrong. Not on the GUI thread."""
+        if not self._knows(catalog):
             return None, []
-        engine = self._running_engine()
-        print_ = engine.ask("read", *pixels_of(image), (box.left(), box.top(), box.right(), box.bottom()))
-        known = catalog.known_faces() if print_ else []
-        if not known:
-            return print_, []
+        print_ = self._running_engine().ask("read", *pixels_of(image), (box.left(), box.top(), box.right(), box.bottom()))
+        return print_, self._alike(catalog, [print_], but) if print_ else []
+
+    def hint_person(self, catalog, ident: str, client=None) -> list[tuple[str, bool]]:
+        """The same for someone who is gathered, but has no name. client: where they are, when it is in Immich. Only read from there."""
+        if not self._knows(catalog):
+            return []
+        if client is None:
+            return self._alike(catalog, [p for _i, p in catalog.known_faces(ident)][:FACE_ASKED])
+        image = unpacked(client.person_thumbnail(ident))
+        return self._alike(catalog, self._in_portrait(self._running_engine(), image))
+
+    def _knows(self, catalog) -> bool:
+        return bool(self.conf["faces"] and self.ready and catalog is not None)
+
+    @staticmethod
+    def _in_portrait(engine: Engine, image: QImage) -> list[bytes]:
+        """The print of the one a picture from Immich is of, if there is a face to be seen."""
+        seen = [] if image.isNull() else engine.ask("look", *pixels_of(with_air(image)), FACE_SURE, FACE_SMALL)
+        return [max(seen, key=lambda f: f[0][2] - f[0][0])[2]] if seen else []
+
+    def _alike(self, catalog, prints: list[bytes], but: str = "") -> list[tuple[str, bool]]:
+        names = {p["id"]: p["name"] for p in catalog.everyone() if not p["isHidden"] and (not but or key(p["name"]) != key(but))}
+        known = [k for k in catalog.known_faces() if k[0] in names]
+        if not known or not prints:
+            return []
         best: dict[str, float] = {}
-        for (person, _p), much in zip(known, engine.ask("nearest", b"".join(p for _i, p in known), print_)[1]):
-            best[person] = max(much, best.get(person, 0))
-        names = {p["id"]: p["name"] for p in catalog.everyone()}
-        near = sorted((p for p, much in best.items() if much >= FACE_HINT - parts.LOWER.get(self.model, 0) and p in names), key=lambda p: -best[p])
-        return print_, [(p, names[p]) for p in near[:3]]
+        for (person, _p), much in zip(known, self._running_engine().ask("nearest", b"".join(p for _i, p in known), b"".join(prints))[1]):
+            best[person] = max(much, best.get(person, -1.0))
+        least = FACE_HINT - parts.LOWER.get(self.model, 0)
+        return [(names[p], n < FACE_HINTS and best[p] >= least) for n, p in enumerate(sorted(best, key=lambda p: -best[p]))]
 
 
 def words(r: Recognition) -> tuple[str, str]:

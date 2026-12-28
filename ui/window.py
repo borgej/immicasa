@@ -712,7 +712,7 @@ class Window(QMainWindow):
         self.viewer.stored.connect(self.write_words)
         self.viewer.people_changed.connect(self._persons_named)
         self.viewer.cover_changed.connect(self._persons_changed)
-        self.viewer.likeness = lambda image, box: self.recognition.hint(self.catalog, image, box)
+        self.viewer.likeness = lambda image, box, but="": self.recognition.hint(self.catalog, image, box, but)
         self.viewer.carried.connect(self._carry)
         self.viewer.replaced.connect(lambda result: self._replaced(self.client, [result]))
         self.viewer.copied.connect(lambda: QTimer.singleShot(REDRAW_MS, self._copy_arrived))
@@ -1530,6 +1530,9 @@ class Window(QMainWindow):
         if name:
             dialog.name.setText(name)
             dialog.name.selectAll()
+        else:
+            self.tasks.run(lambda: self.recognition.hint_person(self.catalog, ident, None if c.is_local else c),
+                           lambda near: near and isValid(dialog) and dialog.suggest(near), lambda _exc: None, quiet=True)      # it is only a hint
         dialog.exec()
         choice = dialog.choice
         dialog.deleteLater()

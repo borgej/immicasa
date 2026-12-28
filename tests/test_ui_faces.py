@@ -191,20 +191,97 @@ def test_naming_in_the_viewer(lib, monkeypatch):
     answer(monkeypatch, viewer_module, None, "Ane")
     lib.viewer._name_face(lib.viewer.faces.faces[0])
     lib.until(lambda: [p["count"] for p in lib.people.people if p["name"] == "Ane"] == [4])
-    # Who is this? The dialog is told while it is open
+    # This is someone else: the dialog is told while it is open, and not that it is Ane
+    blue = next(p["id"] for p in lib.people.people if not p["name"])
+    lib.catalog.name_person(blue, "Bo")
+    lib._persons_changed()
+    lib.until(lambda: {p["name"] for p in lib.viewer.people} == {"Ane", "Bo"})
     said = []
 
     class Look(viewer_module.PersonDialog):
         def suggest(self, near):
             super().suggest(near)
-            said.append((near, self.list.item(0).text()))
+            said.append((near, [self.list.item(n).text() for n in range(2)]))
 
         def exec(self):
             lib.until(lambda: said)
             return 0
     monkeypatch.setattr(viewer_module, "PersonDialog", Look)
     lib.viewer._name_face(lib.viewer.faces.faces[0])
-    assert said == [(["Ane"], "Ane")]
+    assert said == [([("Bo", False)], ["Bo", "Ane"])]
+    said.clear()
+    lib.viewer._ask_person(QRectF(.2, .2, .3, .4))          # a frame around a face nobody has said anything about
+    assert said == [([("Ane", True), ("Bo", False)], ["Ane", "Bo"])]
+
+
+def test_someone_without_a_name_is_compared_with_everyone(lib, monkeypatch):
+    turn_on(lib)
+    a, b = (p["id"] for p in lib.people.people)
+    c, r = lib.catalog, lib.recognition
+    c.name_person(a, "Ane")
+    with c.write() as db:                                   # Bo is a little like the one without a name
+        near = array("f", [.6 * x + .8 * y for x, y in zip(array("f", who(2)), array("f", who(5)))])
+        db.execute("INSERT INTO persons (id, name, print) VALUES ('bo', 'Bo', ?)", (near.tobytes(),))
+    assert r.hint_person(c, b) == [("Bo", True), ("Ane", False)]
+    from ui.shell import packed
+    from PySide6.QtGui import QImage
+
+    class Server:
+        def person_thumbnail(self, _ident):
+            i = QImage(250, 250, QImage.Format.Format_RGB32)
+            i.fill(BLUE)
+            return packed(i, "JPG", 95)
+    real = Eyes.ask
+    monkeypatch.setattr(Eyes, "ask", lambda self, name, *g: real(self, name, *((g[0][(g[2] // 2 * g[1] + g[1] // 2) * 3:], *g[1:]) if name == "look" else g)))
+    assert r.hint_person(c, "there", Server()) == [("Bo", True), ("Ane", False)]
+    c.hide_persons(["bo"])
+    assert r.hint_person(c, b) == [("Ane", False)]
+    # And the window asks, but not when a name is only to be changed
+    asked = []
+    monkeypatch.setattr(r, "hint_person", lambda *g: asked.append(g[1]) or [])
+    monkeypatch.setattr(window_module.PersonDialog, "exec", lambda self: wait(150) or 0)
+    lib._name_person(a, "Ane")
+    lib._name_person(b, "")
+    lib.until(lambda: asked)
+    assert asked == [b]
+
+
+def test_the_list_of_names_is_sorted_by_likeness(lib):
+    from PySide6.QtCore import Qt
+    from ui.dialogs import LIKE, PersonDialog
+    make = lambda: PersonDialog(lib, [{"id": n, "name": n} for n in ("Ane", "Bo", "Kari", "Ola")], lib.thumbs)
+    texts = lambda d: [d.list.item(n).text() for n in range(d.list.count() - 1)]
+    d = make()
+    d.suggest([("Ola", True), ("Ny", True), ("Kari", False), ("Fremmed", False), ("Ane", False)])
+    assert texts(d) == ["Ola", "Ny", "Kari", "Ane", "Bo"]           # Bo has no known face, and Fremmed is not one to choose
+    assert [bool(d.list.item(n).data(LIKE)) for n in range(5)] == [True, True, False, False, False]
+    assert d.list.item(5) is d.new and d._picked() is None
+    d.name.setText("a")
+    assert d._picked() == ("Ane", "Ane")                            # what is typed still counts most
+    d.deleteLater()
+    d = make()
+    d.list.setCurrentRow(1)
+    d.suggest([("Ola", True), ("Kari", False)])
+    assert texts(d) == ["Ane", "Bo", "Kari", "Ola"] and d._picked() == ("Bo", "Bo") and d.list.item(3).data(LIKE)
+    d.deleteLater()
+    d = PersonDialog(lib, [{"id": i, "name": n} for i, n in (("1", "Kari Lie"), ("2", "Kari"), ("3", "kari"), ("4", "Kari Moe"))], lib.thumbs)
+    d.name.setText("kari")
+    d.list.setCurrentRow(3)                                         # with the arrow keys
+    d.suggest([("Kari", True), ("KARI", False), ("Kari Lie", False)])
+    assert d._picked() == ("4", "Kari Moe")
+    assert [d.list.item(n).data(Qt.ItemDataRole.UserRole) for n in range(4)] == ["2", "1", "3", "4"]
+    assert d.list.item(0).data(LIKE)
+    d.deleteLater()
+    many = [f"Navn {n:02}" for n in range(30)]
+    d = PersonDialog(lib, [{"id": n, "name": n} for n in many], lib.thumbs)
+    d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    d.show()
+    lib.until(lambda: d.list.verticalScrollBar().maximum() > 0)
+    d.list.verticalScrollBar().setValue(d.list.verticalScrollBar().maximum() // 2)
+    d.suggest([(many[-1], True)])
+    assert texts(d) == many and d.list.item(29).data(LIKE)          # looking through it: nothing moves
+    d.close()
+    d.deleteLater()
 
 
 def test_turned_off_the_names_stay(lib, monkeypatch):
