@@ -42,11 +42,12 @@ from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Re
 from ui.convert import Maker, Shape
 from ui.info import Portrait
 from ui.export import ExportDialog
-from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, pick
+from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, ask_save, pick, show_rights
 from ui.duplicates import DuplicatesPage, small_print
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
+from ui.debug import KEYS
 from ui.moment import MomentDialog, shifted
 from ui.about import AboutDialog
 from ui import batch, collage, dragging, facefilm, film, prefs, render, shell
@@ -133,6 +134,11 @@ class ConnectDialog(Dialog):
         note = QLabel(tr("Du finner nøkkelen i Immich under Kontoinnstillinger, API-nøkler. "
                       "Den lagres trygt i Windows, ikke i en fil."), wordWrap=True)
         note.setProperty("muted", True)
+        self.b_rights = signed(QPushButton(tr("Hvilke &rettigheter trenger nøkkelen?"), autoDefault=False), "info")
+        self.b_rights.clicked.connect(lambda: show_rights(self))
+        rights = QHBoxLayout()
+        rights.addWidget(self.b_rights)
+        rights.addStretch()
         self.problem = QLabel(wordWrap=True)
         self.problem.setProperty("problem", True)
         self.problem.hide()
@@ -153,10 +159,14 @@ class ConnectDialog(Dialog):
         where, secret = QLabel(tr("&Serveradresse")), QLabel(tr("API-&nøkkel"))
         where.setBuddy(self.server)
         secret.setBuddy(self.key)
-        for w in (logo, title, where, self.server, secret, self.key, note, self.problem):
+        for w in (logo, title, where, self.server, secret, self.key, note, rights, self.problem):
             if w in (where, secret):            # a label belongs to the field below it
                 lay.addSpacing(10)
-            lay.addWidget(w)
+            if w is rights:
+                lay.addSpacing(4)
+                lay.addLayout(w)
+            else:
+                lay.addWidget(w)
         lay.addSpacing(12)
         lay.addLayout(row)
 
@@ -313,7 +323,8 @@ class Window(QMainWindow):
         self.recognition.failed.connect(self._faces_stopped)
         self.seeing = Seeing(self.conf, self)
         self.seeing.changed.connect(lambda: self.content_strip.tell(self.local))
-        self.seeing.first.connect(lambda: self.recognition.pause())
+        self.seeing.first.connect(lambda: self.recognition.pause(after=True))
+        self.seeing.changed.connect(lambda: QTimer.singleShot(0, self._faces_after))       # not in the middle of what it is doing
         self.seeing.failed.connect(lambda exc: self.toast(tr("Smart søk stoppet: {why}", why=explain(exc))))
         self._writing_words = self._more_words = False
         self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
@@ -1034,7 +1045,11 @@ class Window(QMainWindow):
     def find_alike(self, opened: Asset | None = None) -> None:
         """The same picture elsewhere in what is open: the PC, or Immich."""
         (asset,), c, thumbs = [opened] if opened else self.box.selected.values(), self.client, self.thumbs
-        at_hand = AtHand(c) if c.is_local else c
+        at_hand, catalog = AtHand(c) if c.is_local else c, self.catalog
+        none = tr("Fant ingen andre som ligner.") + (
+            tr(" Slå på smart søk i innstillingene for å finne lignende innhold også.") if c is catalog and not self.conf["content"] else "")
+
+        blind: list[int] = []                   # smart search has not come to this picture
 
         def make(cancel: threading.Event) -> View:
             def see(a: Asset) -> bytes | None:
@@ -1043,12 +1058,17 @@ class Window(QMainWindow):
             def tell(n: int, whole: int) -> None:
                 with contextlib.suppress(RuntimeError):     # the window closed meanwhile
                     self._compared.emit(cancel, n, whole)
-            if c.is_local:
-                return alike.in_library(c, asset.id, title, see, tell, cancel)
-            return alike.on_server(c, asset, title, see, tell, cancel)
+            if not c.is_local:
+                return alike.and_content(alike.on_server(c, asset, title, see, tell, cancel), alike.content_on_server(c, asset.id), tr("Nærmest i innhold"))
+            view, found = alike.in_library(c, asset.id, title, see, tell, cancel), []
+            if c is catalog:
+                with contextlib.suppress(OSError, ValueError, RuntimeError):    # the ones that look the same are found all the same
+                    found = self.seeing.like(c, asset.id)
+                    blind[:] = [1] if self.conf["content"] and not (self.seeing.ready and c.has_sight(asset.id)) else []
+            return alike.and_content(view, found)
         title = tr("Like bilder")
         self._visit(title, Comparing(make, lambda n, whole: tr("Sammenligner bilder … {n} av {whole}", n=n, whole=whole)), opened or None,
-                    lambda view: None if len(view.sections) > 1 else self.toast(tr("Fant ingen andre som ligner.")))
+                    lambda view: None if len(view.sections) > 1 else self.toast(none + (tr(" Smart søk har ikke sett på dette bildet ennå.") if blind else "")))
 
     def _tell_compared(self, cancel: threading.Event, n: int, whole: int) -> None:
         if cancel is self._comparing and self._on_way and not self.box.view_data:       # it stays when it is only fetched again
@@ -1100,7 +1120,7 @@ class Window(QMainWindow):
         menu = Menu(self)
         if self.has_immich:
             mark(menu.addAction(tr("Finnes de&t i Immich?"), lambda: self.find_present(folder)), "server")
-        mark(menu.addAction(tr("&Vis i Utforsker"), lambda: self.tasks.run(lambda: os.startfile(folder), None, self._failed)), "folder")
+        mark(menu.addAction(tr("Vis i &Utforsker"), lambda: self.tasks.run(lambda: os.startfile(folder), None, self._failed)), "folder")
         menu.exec(at)
         menu.deleteLater()
 
@@ -1245,7 +1265,14 @@ class Window(QMainWindow):
     # ---- persons on the PC
     def _look_for_faces(self) -> None:
         if self.local:
+            if self.conf["faces_after"] and not self.conf["content"]:       # there is nothing to wait for any more
+                self.conf.update(faces_paused=False, faces_after=False)
             self.recognition.start(self.catalog, self._friends)
+
+    def _faces_after(self) -> None:
+        """They gave way to the smart search, which is done now, or was stopped."""
+        if self.conf["faces_after"] and self.catalog and self.seeing.state in (DONE, PAUSED, OFF):
+            self.recognition.go_on()
 
     def _look_for_content(self) -> None:
         """One at a time: while faces are being found, this waits."""
@@ -1315,7 +1342,8 @@ class Window(QMainWindow):
             WORKING: ("", "", ""),
             ASKING: (many(work.facts["left"], "Slik ble de første bildene. 1 bilde gjenstår.", "Slik ble de første bildene. {n} bilder gjenstår."),
                      tr("Ta resten"), tr("Fant ingen som er med på flere bilder")),
-            PAUSED: (tr("Ansiktsgjenkjenning er satt på pause."), tr("Fortsett"), tr("Satt på pause")),
+            PAUSED: (tr("Ansiktsgjenkjenningen fortsetter når smart søk er ferdig."), tr("Fortsett nå"), tr("Venter")) if self.conf["faces_after"] else
+                    (tr("Ansiktsgjenkjenning er satt på pause."), tr("Fortsett"), tr("Satt på pause")),
             DONE: ("", "", "")}[work.state])
         if not self.people.people and work.state in (WORKING, DONE):
             self.people.tell(tr("Ansiktene dukker opp her etter hvert. De som er med på minst tre bilder, blir samlet.") if work.state == WORKING else
@@ -1452,13 +1480,15 @@ class Window(QMainWindow):
         settings.save(self.conf)
         self._order_people()
 
-    def open_settings(self) -> None:
+    def open_settings(self, debug: bool = False) -> None:
         first = next((p for p, mode in self.catalog.modes().items() if mode != "never"), "") if self.catalog else ""
         dialog, before, hidden = SettingsDialog(self, self.conf, first), self.conf["gamma"], self._hides()
         before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         dialog.follow(self.recognition, self.seeing)
         self._try_server(dialog)
+        if debug:
+            dialog.show_debug(self)
         if self.catalog and self.conf["shots"]:
             dialog.tell_shots(self.catalog.labelled(self._shots()[1]))
         if dialog.exec():
@@ -1590,7 +1620,7 @@ class Window(QMainWindow):
         for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold), ("Ctrl+Shift+H", self.hide_shots),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
-                           ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings)):
+                           ("Ctrl+Shift+S", self.export), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings), (KEYS, lambda: self.open_settings(debug=True))):
             a = QAction(self, shortcut=QKeySequence(keys))
             a.triggered.connect(lambda _c=False, s=slot: s())
             self.addAction(a)
@@ -1599,7 +1629,7 @@ class Window(QMainWindow):
             a.triggered.connect(lambda _c=False, s=slot: s())
             self.search.addAction(a)
         for keys, slot in (("Ctrl+A", self.select_all), ("F11", self.full_screen), ("Space", self.star), ("T", self.label), ("Delete", self.trash),
-                           ("F2", self.rename_files), ("Ctrl+C", self.copy), ("Ctrl+E", self.edit_many), ("Ctrl+Z", self.regret),
+                           ("F2", self.rename_files), ("Ctrl+C", self.copy), ("Ctrl+E", self.edit_many), ("Ctrl+R", lambda: self.turn(90)), ("Ctrl+Shift+R", lambda: self.turn(270)), ("Ctrl+Z", self.regret),
                            ("Esc", self._leave_hits)):      # only while browsing
             a = QAction(self.box, shortcut=QKeySequence(keys),
                         shortcutContext=Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -3173,6 +3203,8 @@ class Window(QMainWindow):
                         (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
             menu.addAction(b.icon(), b.text(), slot).setEnabled(b.isEnabled())
         menu.addSeparator()
+        for glyph, text, degrees in (("turn_left", tr("Roter mot &venstre\tCtrl+Shift+R"), 270), ("turn", tr("Roter mot h&øyre\tCtrl+R"), 90)):
+            menu.addAction(icon(glyph), text, lambda d=degrees: self.turn(d)).setEnabled(self.b_many.isEnabled() and any(a.is_image for a in self.tray()))
         menu.addAction(icon("duplicates"), tr("Kop&ier\tCtrl+C"), self.copy).setEnabled(self.local or len(self.tray()) == 1)
         menu.addAction(icon("year"), tr("End&re dato …"), self.change_moment).setEnabled(bool(self.tray()) and not self.locked)
         menu.addAction(icon("today"), tr("Sa&mme dag hvert år"), self.same_day).setEnabled(len(self.box.selected) == 1)
@@ -3190,7 +3222,7 @@ class Window(QMainWindow):
                 menu.addAction(icon("server"), tr("Finnes de&t i Immich?"), self.find_present)
             menu.addAction(icon("folder"), tr("Fl&ytt til mappe …"), self.move_files)
             menu.addAction(icon("letters"), tr("Gi &nytt navn …\tF2"), self.rename_files)
-            menu.addAction(self.b_folders.icon(), tr("&Vis i Utforsker"), self.show_in_explorer)
+            menu.addAction(self.b_folders.icon(), tr("Vis i &Utforsker"), self.show_in_explorer)
         menu.exec(pos)
         menu.deleteLater()
 
@@ -3494,11 +3526,46 @@ class Window(QMainWindow):
         if not any(a.is_image for a in items):
             return self.toast(tr("Videoer kan ikke redigeres."))
         dialog = batch.BatchDialog(self, c, self.tasks, items, self._carried)
-        yes, recipe, wanted = dialog.exec(), dialog.recipe, dialog.pictures
+        yes, recipe, wanted, when = dialog.exec(), dialog.recipe, dialog.pictures, dialog.when
         dialog.deleteLater()
         self.box.setFocus()
-        if not yes or c is not self.client:
+        if when and c is self.client:
+            return self.change_moment(items)
+        if yes and c is self.client:
+            self._carry_out(c, wanted, recipe)
+
+    def turn(self, degrees: int) -> None:
+        """Those that are chosen, a quarter to one side, without opening them."""
+        items, c = self.tray(), self.client
+        if not items or not c or (self.box.view_data and self.box.view_data.trash):
             return
+        if self.locked:
+            return self._change(None, None)
+        wanted, only = [a for a in items if a.is_image], ""
+        if not wanted:
+            return self.toast(tr("Videoer kan ikke redigeres."))
+        some = ""
+        if c.is_local:                          # Immich keeps the turn beside the file, whatever kind it is
+            try:
+                stuck = [why for a in wanted if (why := render.why_not_over(c, c.asset(a.id)))]
+            except Exception as exc:
+                return self._failed(exc)
+            if len(stuck) == len(wanted):
+                only = stuck[0] if len(stuck) == 1 else tr("Disse bildene kan bare lagres som kopier.")
+            elif stuck:
+                some = many(len(stuck), "1 av dem kan bare lagres som kopi.", "{n} av dem kan bare lagres som kopier.")
+        n, videos = len(wanted), len(items) - len(wanted)
+        kept = (only or (many(n, " Lagrer du på bildet, tas originalen vare på.", " Lagrer du på bildene, tas originalene vare på.") if c.is_local else
+                         many(n, " Originalen beholdes i Immich.", " Originalene beholdes i Immich."))).strip()
+        text = " ".join(filter(None, ((many(n, "Rotere bildet mot høyre?", "Rotere {n} bilder mot høyre?") if degrees == 90 else
+                                       many(n, "Rotere bildet mot venstre?", "Rotere {n} bilder mot venstre?")), kept,
+                                      many(videos, "1 video hoppes over.", "{n} videoer hoppes over.") if videos else "", some)))
+        answer = ask_save(self, tr("Roter"), text, not only, discard=False)
+        self.box.setFocus()
+        if answer in (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.SaveAll) and c is self.client:
+            self._carry_out(c, wanted, batch.Recipe(angle=degrees, over=answer == QMessageBox.StandardButton.Save))
+
+    def _carry_out(self, c, wanted: list[Asset], recipe: batch.Recipe) -> None:
         turned = batch.on_the_picture(c, recipe)
 
         def done(result):
@@ -3529,7 +3596,8 @@ class Window(QMainWindow):
             elif not result.done:
                 self.toast(tr("Avbrutt. Ingenting er endret."))
             elif not turned and recipe.over:
-                self.toast(many(len(result.over), "Lagret 1 bilde.", "Lagret {n} bilder.") + (
+                self.toast((tr("Lagret. Originalen er tatt vare på.") if c.is_local else tr("Lagret. Det gamle bildet ligger i papirkurven i Immich.")) if len(result.over) == 1 else
+                           many(len(result.over), "Lagret 1 bilde.", "Lagret {n} bilder.") + (
                     tr(" Originalene er tatt vare på.") if c.is_local else tr(" De gamle ligger i papirkurven i Immich.")))
             elif not turned:
                 self.toast(self._copies(len(result.done) - result.known, result.known, result.stills))

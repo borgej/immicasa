@@ -17,7 +17,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - One wall with all your pictures by month, and a timeline to travel in. Switch between *Locally* (this PC) and *Immich* at the top.
 - Full screen, film strip, slide show, and zoom to an area, with a small overview of where in the picture you are.
-- Video, also from old cameras, and animated GIF and WebP. Turn, zoom, and change light, colour and effects while a video plays, without changing the file.
+- Video, also from old cameras: zoom in while it plays and drag to look around, turn it the right way up, and click to pause. Animated GIF and WebP play too.
 - A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
 - “On this day” shows today's date in every year.
 - Open pictures from Explorer in a window of their own that starts quickly, also from folders outside the library.
@@ -26,13 +26,13 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
-- The same picture elsewhere: exact copies, other versions of it, and those very much like it.
+- Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
 - A map from OpenStreetMap with your pictures where they were taken.
 
 **Edit**
 
 - Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping.
-- Light, colour and 41 effects, with before and after side by side, for one picture or many at once. The original is kept.
+- Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
 - Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save or use as wallpaper.
 - Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 
@@ -76,10 +76,6 @@ Click *Edit* while you look at a picture. The tools are on three tabs, and you s
 | Highlights, shadows, brightness, contrast, gamma and colour temperature. | 41 effects, shown on your own picture, with a slider for the strength: from sepia, film grain, vignette, Lomo and HDR to pencil, neon, comic, tint, focal colour, and frames such as Polaroid and museum. Some have a colour you choose, or a place you click on. |
 
 Undo and redo every step, or go back to the original. You can copy the light, colour and effect of one picture to many others.
-
-The same tools work on a video while it plays. There they only change what you see, never the file:
-
-![A video with the effects open](docs/video-effekter.jpg)
 
 Search in Immich by content, and narrow it by people, labels, place, camera, dates and stars:
 
@@ -131,7 +127,7 @@ venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python main.py
 ```
 
-At the first start you choose folders on the PC, and connect to Immich if you have a server, with the address of the server and an API key. You make the key in Immich, under your account settings.
+At the first start you choose folders on the PC, and connect to Immich if you have a server, with the address of the server and an API key. You make the key in Immich, under your account settings. The easiest is to select all permissions; the app and the [user guide](docs/user-guide.md#settings) list the ones it uses.
 
 Some formats, such as HEIC and RAW, need support in Windows itself.
 

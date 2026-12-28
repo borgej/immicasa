@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
 from core import parts, wanted as w
@@ -41,6 +42,16 @@ def test_norwegian_words_find_the_right_pictures(app, tmp_path):  # noqa: F811
             assert Path(c.path(ids[0])).stem == best, words
         assert len(e.ask("search", str(c.database), "foss", 100)) < 4
         forest = c.at(str(folder / "010.jpg"))
+        cut = folder / "cut.jpg"                 # a part of the forest, mirrored
+        image = QImage(str(folder / "010.jpg"))
+        image.copy(image.width() // 8, 0, image.width() * 3 // 4, image.height() * 7 // 8).flipped(Qt.Orientation.Horizontal).save(str(cut), "JPG", 80)
+        c.store([c.describe(str(cut), cut.stat().st_size, cut.stat().st_mtime)])
+        assert e.ask("like", str(c.database), c.at(str(cut)), 100) == []      # nobody has looked at it yet
+        c.set_sight([(i, size, at, e.ask("see", square(QImage(c.path(i))))) for i, size, at, _v in c.without_sight(9, set(), set())])
+        for one, other in ((forest, c.at(str(cut))), (c.at(str(cut)), forest)):
+            like = e.ask("like", str(c.database), one, 100)
+            assert like[0] == other and len(like) < 4 and one not in like
+        c.set_sight([(c.at(str(cut)), 1, 1.0, b"")])
         assert e.ask("search", str(c.database), "skog", 100, [forest]) == [forest] and e.ask("search", str(c.database), "skog", 100, []) == []
         other = Catalog(tmp_path / "other.db", None, None)      # another library asks the same process
         other.close()
@@ -54,6 +65,7 @@ def test_norwegian_words_find_the_right_pictures(app, tmp_path):  # noqa: F811
 
 class Fake:
     """Sees nothing, and finds the pictures with the word in the name."""
+    broken = False
 
     def __init__(self, *_a):
         self.asked, self.gate = [], threading.Event()
@@ -65,6 +77,12 @@ class Fake:
             self.gate.wait(5)
             assert len(given[0]) == 224 * 224 * 3
             return b"\0" * 1536
+        if name == "like":
+            if self.broken:
+                raise ValueError("no")
+            import sqlite3
+            with sqlite3.connect(given[0]) as db:
+                return [r[0] for r in db.execute("SELECT id FROM files WHERE id != ? ORDER BY name DESC LIMIT 2", (given[1],))]
         if name == "search":
             import sqlite3
             fine = given[3]
@@ -115,6 +133,31 @@ def test_it_asks_first_and_then_searches_with_enter(smart, monkeypatch):
     win.until(lambda: len(win.box.loaded_assets()) == 4)
 
 
+def test_pictures_with_something_like_it_in_them(smart, monkeypatch):
+    win = smart
+    from test_alike import scene
+    for n, p in enumerate(win.paths):           # nothing that looks the same
+        scene(n).save(p)
+    win.refresh()
+    said = []
+    win.toast = lambda text, *_a, **_k: said.append(text)
+    one = win.box.loaded_assets()[0]
+    win.find_alike(one)
+    win.until(lambda: said)
+    assert "Slå på smart søk" in said[0] and not any(a[0] == "like" for a in win.engine.asked)
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    assert win.start_content()
+    win.until(lambda: win.seeing.state == module.DONE)
+    win.find_alike(one)
+    win.until(lambda: win.box.view_data and len(win.box.view_data.sections) == 2)
+    here, more = win.box.view_data.sections
+    assert here.assets[0].id == one.id and more.title == "Lignende innhold" and len(more.assets) == 2 and len(said) == 1
+    win.engine.broken = True                    # the rest is found all the same
+    win.find_alike(one)
+    win.until(lambda: len(said) == 2)
+    assert said[1] == "Fant ingen andre som ligner."
+
+
 def test_turning_it_off_leaves_the_search_and_starts_nothing(smart, monkeypatch):
     win, s = smart, smart.seeing  # noqa: F811
     monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
@@ -147,7 +190,7 @@ def test_new_pictures_are_seen_and_a_pause_holds(smart):
     assert win.catalog.seen_facts()["left"] == 0 and not win.content_strip.isVisible()
 
 
-def test_it_waits_while_faces_are_found(smart):
+def test_it_waits_while_faces_are_found(smart, monkeypatch):
     win, s = smart, smart.seeing  # noqa: F811
     win.conf["content"] = True
     win.engine.gate.clear()
@@ -165,10 +208,12 @@ def test_it_waits_while_faces_are_found(smart):
     paused = []
     s.first.connect(lambda: paused.append(1))
     strip.go.click()                            # this one first
-    assert paused and win.recognition.state == module.PAUSED
-    win.recognition.state = module.OFF
-    win._look_for_content()
-    win.until(lambda: s.state == module.DONE and win.catalog.seen_facts()["left"] == 0)
+    assert paused and win.recognition.state == module.PAUSED and win.conf["faces_after"]
+    assert win.face_strip.text.text() == "Ansiktsgjenkjenning venter"
+    went = []
+    monkeypatch.setattr(win.recognition, "go_on", lambda: went.append(s.state) or win.conf.update(faces_after=False))
+    win.until(lambda: went)                     # the faces go on by themselves, when this is done
+    assert went == [module.DONE] and win.catalog.seen_facts()["left"] == 0
 
 
 def test_it_starts_even_if_the_faces_stop_at_once(smart):

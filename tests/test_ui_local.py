@@ -1083,7 +1083,7 @@ def test_a_picture_without_copies_says_so(win):
     win.toast = lambda text, *_a, **_k: said.append(text)
     win.find_alike(win.box.loaded_assets()[0])
     win.until(lambda: said)
-    assert said == ["Fant ingen andre som ligner."] and len(win.box.view_data.sections) == 1
+    assert said[0].startswith("Fant ingen andre som ligner.") and len(said) == 1 and len(win.box.view_data.sections) == 1
 
 
 def test_where_the_file_is(win, monkeypatch):

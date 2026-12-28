@@ -34,7 +34,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
-- **Video og animasjoner:** klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
+- **Video og animasjoner:** klikk på videoen for å sette den på pause, og en gang til for å fortsette. Dobbeltklikk gir fullskjerm. Klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
 - **Lys, effekter og zoom i en video:** trykk **Rediger** (E) mens den spiller for å rotere, speile og endre lys, farge og effekt. Zoom med Ctrl og musehjulet eller knappene nederst, og dra for å flytte deg rundt. Hold inne knappen med to piler for å se den som den var, og trykk **Original** for å begynne på nytt. Bare visningen endres, aldri filen, og neste gang du åpner videoen, er den som før.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
 - **Oversikt:** når du er zoomet inn, viser et lite bilde nederst til venstre hvor i bildet du er. Klikk eller dra i det for å flytte deg. Med **Skarpe piksler ved høy zoom** i innstillingene vises hvert punkt som en firkant i stedet for å glattes ut.
@@ -63,7 +63,7 @@ undermapper følger mappen de ligger i til du velger noe annet. Mappene vises so
 ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer på PC-en din, og ingen bilder forlater den. Det er av til du slår det på.
 
 1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
-2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet.
+2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet. Kjører smart søk også, tas de to etter hverandre: når den ene er ferdig, starter den andre av seg selv. Nye bilder i mappene oppdages når du åpner **Denne PC-en**, og mens appen er åpen, og blir sett på uten at du gjør noe. I en video på PC-en står hver person én gang. Mangler noen, velg **Legg til person** mens videoen vises: den stopper, og du drar en ramme rundt ansiktet.
 3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Se nedenfor hvordan du endrer dette. Vil du ha et annet bilde av en person, klikker du personen, høyreklikker et bilde der ansiktet er bra og velger **Bruk som hovedbilde for** personen. Det virker også i Immich.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
@@ -136,15 +136,16 @@ beholdes, fortsatt ligger der uendret. Grupper der du beholder flere, dukker ikk
 
 Velg et bilde på PC-en, så står mappen nederst i vinduet. Åpne bildet, så står hele filbanen under **Om bildet**. Klikk på den for å åpne mappen i Utforsker med filen valgt. Filnavnet der kan markeres med musen og kopieres med Ctrl+C eller høyreklikk.
 
-## Samme bilde andre steder
+## Like bilder
 
 Høyreklikk et bilde og velg **Finn like bilder**. Appen viser da, med hver sin overskrift:
 
 - **Samme fil:** nøyaktige kopier i andre mapper. Immich har aldri to av disse, så dette gjelder bare PC-en.
 - **Samme bilde i en annen utgave:** en annen størrelse, kvalitet eller filtype.
 - **Ligner mye:** for eksempel det neste bildet i en serie.
+- **Lignende innhold:** bilder med omtrent det samme i seg, de likeste først. På PC-en krever dette smart søk, som du slår på i innstillingene. I Immich er det serveren som finner dem.
 
-Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en tar litt tid når det er mange bilder, og de neste går fort. Beskårne og roterte kopier blir ikke funnet. Ingenting slettes.
+Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en tar litt tid når det er mange bilder, og de neste går fort. Beskårne og roterte kopier blir ikke kjent igjen som samme bilde, men dukker ofte opp under lignende innhold. Ingenting slettes.
 
 ## Redigering
 
@@ -188,8 +189,8 @@ i Immich lagres det på serveren. Immich kan flytte et bilde, men ikke fjerne et
 
 ### Endre dato
 
-Klikk blyanten ved datoen i «Om bildet», eller høyreklikk ett eller flere valgte bilder og velg **Endre dato …**. Skriv dato og
-klokkeslett og trykk **Endre**. Med flere bilder kan du velge:
+Klikk blyanten ved datoen i «Om bildet», eller høyreklikk ett eller flere valgte bilder og velg **Endre dato …**. Når flere bilder er valgt, finner du det også under **Rediger** (Ctrl+E). Skriv dato og
+klokkeslett og trykk **Endre**. Ikonet i datofeltet åpner en kalender (Alt+pil ned). Med flere bilder kan du velge:
 
 - **Flytt alle like mye:** det eldste får tidspunktet du skriver, og de andre beholder avstanden til det. Bruk det når kameraklokken gikk feil.
 - **Gi alle det samme tidspunktet:** passer for skannede bilder fra samme dag.
@@ -264,6 +265,11 @@ Ansiktsgjenkjenning og smart søk har hver sin bryter øverst på sin side. Unde
 
 Under **Immich** ser du om appen er koblet til serveren, og hva som er galt hvis den ikke er det. Der legger du også til, bytter eller fjerner serveren. Fjerner du den, slettes API-nøkkelen fra denne PC-en, og ingenting endres på serveren.
 
+**Rettigheter for API-nøkkelen:** når du lager nøkkelen i Immich, er det enkleste å velge alle. Vil du gi så få som mulig, er det disse appen bruker. Du finner dem også i appen, der du legger til serveren.
+
+- For å se bildene: `album.read`, `asset.download`, `asset.edit.get`, `asset.read`, `asset.statistics`, `asset.view`, `duplicate.read`, `face.read`, `folder.read`, `map.read`, `person.read`, `person.statistics`, `server.storage`, `tag.read`, `user.read`
+- For å endre noe i Immich: `album.create`, `albumAsset.create`, `albumAsset.delete`, `asset.copy`, `asset.delete`, `asset.edit.create`, `asset.edit.delete`, `asset.update`, `asset.upload`, `duplicate.delete`, `face.create`, `face.delete`, `face.update`, `person.create`, `person.merge`, `person.update`, `tag.asset`, `tag.create`
+
 **Språk** står på *Som Windows* til å begynne med: norsk når Windows er på norsk, og ellers engelsk. Du kan også velge ett av dem. Det gjelder fra neste gang du åpner appen.
 
 ## Oppdateringer
@@ -300,7 +306,7 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | Ctrl+A | Velg alle bildene i visningen, eller ingen |
 | Ctrl+H / Ctrl+D | Hold utvalget / opphev utvalget |
 | Ctrl+Shift+H | Skjul eller vis skjermbilder |
-| Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre |
+| Ctrl+R / Ctrl+Shift+R | Roter mot høyre / venstre, også de valgte bildene i biblioteket |
 | Ctrl+Z / Ctrl+Y | Angre / gjør om |
 | I | Vis eller skjul panelet om bildet |
 | Home | Til de nyeste bildene |

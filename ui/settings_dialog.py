@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFileDialog, QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -14,6 +14,8 @@ from core.language import CHOICES, decimal, many, tr
 from core import config as C
 from core.library import file_size
 from core.config import FIELD_NAMES, GAMMA_SHOWN, SETTINGS_INDEX, SETTINGS_ROW, SETTINGS_WIDTH, TUNER_WORDS
+from ui.debug import KEYS, DebugPage
+from ui.dialogs import show_rights
 from ui.glass import Dialog
 from ui.faces import DONE, OFF, words as faces_words
 from ui.folders import ContactLine
@@ -27,7 +29,7 @@ FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke fo
         ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
 TAKEN = {"Left", "Right", "PgUp", "PgDown", "Esc", "Space", "Del", "Return", "Enter", "Tab", "Shift+Tab", "Home", "End",
          "Up", "Down", "I", "E", "T", "M", "F11", "Ctrl+A", "Ctrl+R", "Ctrl+Shift+R", "Ctrl+Z", "Ctrl+Y", "F5", "Ctrl+F", "Ctrl+H", "Ctrl+Shift+H", "Ctrl+D",
-         "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+4", "Ctrl+,"}
+         "Ctrl+M", "Ctrl+Shift+M", "Ctrl+V", "F2", "Ctrl+E", "Ctrl+Shift+C", "Ctrl+Shift+F", "Ctrl+Shift+S", "Ctrl+4", "Ctrl+,", "Ctrl+Shift+D"}
 
 
 class KeyField(QKeySequenceEdit):
@@ -116,6 +118,10 @@ class SettingsDialog(Dialog):
         servers.setSpacing(8)
         servers.addWidget(self.b_server)
         servers.addWidget(self.b_forget)
+        self.b_rights = signed(QPushButton(tr("Re&ttigheter …")), "info")
+        self.b_rights.setToolTip(tr("Hva API-nøkkelen må ha lov til i Immich"))
+        self.b_rights.clicked.connect(lambda: show_rights(self))
+        servers.addWidget(self.b_rights)
         servers.addStretch()
         self.setMinimumWidth(SETTINGS_WIDTH)
         self.previous_key, self.next_key = self._key(conf["key_previous"]), self._key(conf["key_next"])
@@ -337,6 +343,8 @@ class SettingsDialog(Dialog):
             lay_in.addSpacing(4)
         for side in sides.values():
             side.addStretch()
+        self.debug: DebugPage | None = None
+        QShortcut(QKeySequence(KEYS), self, lambda: self.show_debug(parent))
         lay.addWidget(self.problem)
         lay.addLayout(buttons)
         self.gamma.setValue(round(conf["gamma"] * 100))
@@ -441,6 +449,15 @@ class SettingsDialog(Dialog):
     @property
     def other_model(self) -> bool:
         return self.model.currentData() != self._model
+
+    def show_debug(self, window) -> None:
+        """A page that is not there until it is asked for."""
+        if self.debug is None:
+            self.debug = DebugPage(window)
+            self.pages.addWidget(self.debug)
+            self.index.addItem(QListWidgetItem(icon("tools"), tr("Verktøy")))
+            self.index.item(self.index.count() - 1).setSizeHint(QSize(0, SETTINGS_ROW))
+        self.index.setCurrentRow(self.index.count() - 1)
 
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)

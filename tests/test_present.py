@@ -174,7 +174,7 @@ def test_the_menu_of_a_folder(both, monkeypatch):
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _at: seen.extend(a.text() for a in self.actions()))
     both._source_menu(("timeline", "Ferie", {"folder": str(both.pictures)}), QPoint())
-    assert seen == ["Finnes de&t i Immich?", "&Vis i Utforsker"]
+    assert seen == ["Finnes de&t i Immich?", "Vis i &Utforsker"]
     both._source_menu(("timeline", "Alle bilder", {}), QPoint())
     both._source_menu(("people",), QPoint())
     assert len(seen) == 2

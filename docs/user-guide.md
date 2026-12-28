@@ -34,7 +34,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them on the left, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
-- **Video and animations:** click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
+- **Video and animations:** click the video to pause it, and once more to go on. Double-click for full screen. Click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
 - **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn, mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
 - **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
 - **Overview:** when you are zoomed in, a small picture at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
@@ -63,7 +63,7 @@ subfolders follow the folder they are in until you choose otherwise. The folders
 ImmiCasa can find the faces in your local pictures and gather those that look alike. Everything happens on your PC, and no picture leaves it. It is off until you turn it on.
 
 1. Click **People** in the side list and then **Turn on …**. About 220 MB is downloaded the first time: the model InsightFace buffalo_l from huggingface.co, which is for **non-commercial use only**, and two libraries from pypi.org.
-2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped.
+2. The first 200 pictures are tried. Then you choose whether to do the rest. You can pause below the side list, and it goes on where it stopped. If smart search is running too, they take turns: when one is done, the other starts by itself. New pictures in the folders are found when you open **This PC**, and while the app is open, and are looked at without you doing anything. In a video on the PC each person is listed once. If somebody is missing, choose **Add person** while the video is shown: it stops, and you draw a frame around the face.
 3. Whoever is in at least three pictures turns up on the page. Click **Add a name** below a face. All the faces that look alike get the name, and new pictures of the same person are found by themselves. Videos are looked through last, in up to 40 places each. See below for how to change this. If you want another picture of a person, click the person, right-click a picture where the face is good and choose **Use as main picture for** the person. It works in Immich too.
 
 - Right-click a face to change the name (F2) or hide someone you do not want to see. **Show hidden** brings them back. Choose several to hide them all at once.
@@ -137,15 +137,16 @@ while the one to keep is still there, unchanged. Groups where you keep several d
 
 Choose a picture on the PC, and its folder is shown at the bottom of the window. Open the picture, and the whole path is under **About the picture**. Click it to open the folder in Explorer with the file chosen. The file name there can be marked with the mouse and copied with Ctrl+C or a right-click.
 
-## The same picture elsewhere
+## Similar pictures
 
-Right-click a picture and choose **Find the same picture**. The app then shows, under a heading each:
+Right-click a picture and choose **Find similar pictures**. The app then shows, under a heading each:
 
 - **The same file:** exact copies in other folders. Immich never keeps two of these, so this is only for the PC.
 - **The same picture in another version:** another size, quality or file type.
 - **Very much alike:** for example the next picture of a series.
+- **Similar content:** pictures with much the same in them, the most similar first. On the PC this needs smart search, which you turn on in the settings. In Immich the server finds them.
 
-It searches what is open: the PC, or Immich. The first search on the PC takes a while when there are many pictures, and later ones are quick. Cropped and turned copies are not found. Nothing is deleted.
+It searches what is open: the PC, or Immich. The first search on the PC takes a while when there are many pictures, and later ones are quick. Cropped and turned copies are not recognised as the same picture, but they often turn up under similar content. Nothing is deleted.
 
 ## Editing
 
@@ -191,7 +192,7 @@ Immich. For pictures in Immich it is stored on the server. Immich can move a pic
 ### Changing the date
 
 Click the pencil beside the date in “About the picture”, or right-click one or more chosen pictures and choose **Change the date
-taken …**. Write the date and time and press **Change**. With several pictures you can choose:
+taken …**. When several pictures are selected, you also find it under **Edit** (Ctrl+E). Write the date and time and press **Change**. The icon in the date field opens a calendar (Alt+Down). With several pictures you can choose:
 
 - **Move all by the same amount:** the oldest gets the time you write, and the others keep their distance to it. Use it when the clock in the camera was wrong.
 - **Give all the same date and time:** for scanned pictures from the same day.
@@ -266,6 +267,11 @@ Face recognition and smart search each have a switch at the top of their page. B
 
 Under **Immich** you see whether the app is connected to the server, and what is wrong if it is not. There you also add, change or remove the server. Removing it deletes the API key from this PC, and changes nothing on the server.
 
+**Permissions for the API key:** when you make the key in Immich, the easiest is to select all. If you want to give as few as possible, these are the ones the app uses. You also find them in the app, where you add the server.
+
+- To see the pictures: `album.read`, `asset.download`, `asset.edit.get`, `asset.read`, `asset.statistics`, `asset.view`, `duplicate.read`, `face.read`, `folder.read`, `map.read`, `person.read`, `person.statistics`, `server.storage`, `tag.read`, `user.read`
+- To change something in Immich: `album.create`, `albumAsset.create`, `albumAsset.delete`, `asset.copy`, `asset.delete`, `asset.edit.create`, `asset.edit.delete`, `asset.update`, `asset.upload`, `duplicate.delete`, `face.create`, `face.delete`, `face.update`, `person.create`, `person.merge`, `person.update`, `tag.asset`, `tag.create`
+
 **Language** is *Same as Windows* to begin with: Norwegian when Windows is in Norwegian, and English otherwise. You can also choose one of them. It applies from the next time you open the app.
 
 ## Updates
@@ -302,7 +308,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | Ctrl+A | Select all the pictures in the view, or none |
 | Ctrl+H / Ctrl+D | Hold the selection / clear the selection |
 | Ctrl+Shift+H | Hide or show screenshots |
-| Ctrl+R / Ctrl+Shift+R | Rotate right / left |
+| Ctrl+R / Ctrl+Shift+R | Rotate right / left, also the chosen pictures in the library |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | I | Show or hide the panel about the picture |
 | Home | To the newest pictures |

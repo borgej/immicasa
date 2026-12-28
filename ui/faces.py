@@ -149,12 +149,12 @@ class Recognition(QObject):
 
     # ---- what the user does
     def turn_on(self) -> None:
-        self._keep(faces="try" if self.conf["faces"] != "on" else "on", faces_paused=False)
+        self._keep(faces="try" if self.conf["faces"] != "on" else "on", faces_paused=False, faces_after=False)
         self.start(self._catalog, self._friends)
 
     def turn_off(self, remove: bool) -> None:
         """The names, and who is in which picture, stay."""
-        self._keep(faces="", faces_paused=False)
+        self._keep(faces="", faces_paused=False, faces_after=False)
         self._end(remove)
         self._now(OFF)
 
@@ -174,11 +174,12 @@ class Recognition(QObject):
 
     def go_on(self) -> None:
         """All of the pictures, or on with it after a pause."""
-        self._keep(faces="on" if self.state == ASKING else self.conf["faces"], faces_paused=False)
+        self._keep(faces="on" if self.state == ASKING else self.conf["faces"], faces_paused=False, faces_after=False)
         self.start(self._catalog, self._friends)
 
-    def pause(self) -> None:
-        self._keep(faces_paused=True)
+    def pause(self, after: bool = False) -> None:
+        """after: only until the other work is done, and then it goes on by itself."""
+        self._keep(faces_paused=True, faces_after=after)
         self.stop()
         self._now(PAUSED)
 
@@ -264,7 +265,7 @@ class Recognition(QObject):
                 self.start(self._catalog, self._friends)
         else:
             cancel.set()
-            self._keep(faces_paused=True)       # not again and again: the user presses when it can be tried
+            self._keep(faces_paused=True, faces_after=False)        # not again and again: the user presses when it can be tried
             self._now(PAUSED)
             self.failed.emit(value)
 
@@ -357,6 +358,8 @@ class Recognition(QObject):
         if cancel.is_set():
             return PAUSED
         self._sort(cancel, engine, catalog)
+        if not cancel.is_set() and catalog.once_in_videos():
+            self._say(cancel, "found", None)
         facts = catalog.face_facts()
         self._say(cancel, "facts", facts)
         return ASKING if trying and facts["left"] > len(passed) else DONE
@@ -528,7 +531,7 @@ def words(r: Recognition) -> tuple[str, str]:
     if r.state == ASKING:
         return tr("Prøvd på {seen}", seen=pictures(seen)), many(r.facts["faces"], "Fant 1 ansikt", "Fant {n} ansikter")
     if r.state == PAUSED:
-        return tr("Ansiktsgjenkjenning er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+        return tr("Ansiktsgjenkjenning venter") if r.conf["faces_after"] else tr("Ansiktsgjenkjenning er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
     return "", ""
 
 
@@ -581,7 +584,7 @@ class FaceStrip(QWidget):
         self.line.setVisible(busy or state in (PAUSED, WAITING) and self.line.part is not None)
         self.pause.setVisible(busy)
         self.go.setVisible(state in (ASKING, PAUSED, WAITING))
-        self.go.setToolTip(tr("Ta dette først, og sett ansiktsgjenkjenningen på pause") if state == WAITING else tr("Fortsett"))
+        self.go.setToolTip(tr("Ta dette først. Ansiktsgjenkjenningen fortsetter etterpå") if state == WAITING else tr("Fortsett"))
         self.go.setAccessibleName(self.go.toolTip())
         # A quick look at some new pictures is not worth mentioning
         self.setVisible(local and (state in (FETCHING, ASKING, PAUSED) or state in (WORKING, WAITING) and self.work.facts["left"] > 0))

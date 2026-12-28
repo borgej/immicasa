@@ -459,6 +459,17 @@ def stylesheet() -> str:
     QLineEdit {{ placeholder-text-color: {t['muted']}; }}
     QLineEdit:read-only {{ background: transparent; border-color: transparent; }}
     QComboBox:disabled, QLineEdit:disabled, QSpinBox:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
+    QDateTimeEdit::drop-down {{ border: none; width: 34px; }}
+    QDateTimeEdit::down-arrow {{ image: none; }}
+    QDateTimeEdit:disabled {{ color: {t['faint']}; border-color: {t['line']}; }}
+    QCalendarWidget, QCalendarWidget QWidget {{ background: transparent; alternate-background-color: transparent; }}
+    QCalendarWidget QToolButton {{ border: none; border-radius: 6px; padding: 6px 8px; font-weight: 600; color: {t['text']}; }}
+    QCalendarWidget QToolButton:hover {{ background: {t['hover']}; }}
+    QCalendarWidget QToolButton:focus {{ border: 2px solid {t['accent']}; padding: 4px 6px; }}
+    QCalendarWidget QToolButton::menu-indicator {{ image: none; width: 0; }}
+    QCalendarWidget QMenu {{ background: {t['raised']}; }}
+    QCalendarWidget QSpinBox {{ background: {t['raised']}; min-width: 64px; }}
+    QCalendarWidget QAbstractItemView {{ border: none; outline: none; padding: 4px; selection-background-color: transparent; }}
     QComboBox {{ combobox-popup: 0; }}
     QComboBox::drop-down {{ border: none; width: 24px; }}
     QComboBox QAbstractItemView {{ background: transparent; border: none; padding: 4px; outline: none; }}

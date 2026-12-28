@@ -33,7 +33,7 @@ from ui.exif_dialog import ExifDialog
 from ui.glass import EDGE, Menu, Message, Under
 from ui.topbar import TopBar
 from ui.volume import Volume
-from ui.dialogs import PersonDialog, SetupDialog, ShapeDialog, ask
+from ui.dialogs import PersonDialog, SetupDialog, ShapeDialog, ask, ask_save
 from ui.drawing import corners, drawn
 from ui.effects import EFFECTS, FRAMED, SPOTTED, TINTED, with_effect
 from ui.glide import Glide
@@ -1116,6 +1116,10 @@ class Viewer(QWidget):
         self.video.began.connect(self._film_began)
         self.video.broken.connect(self._plain_video, Qt.ConnectionType.QueuedConnection)
         self.player: QMediaPlayer | None = None
+        self._pressed: QPointF | None = None    # where the button went down on the video, until it turns into a drag
+        self._before = None                     # how the video was before the first click
+        self._held: tuple | None = None         # what a video showed when a face was to be marked: (picture, where, was it playing)
+        self._clicked: int | None = None        # when it was last clicked
         self.stack = QStackedWidget()
         self.stack.addWidget(self.canvas)
         self.stack.addWidget(self.video)
@@ -1128,8 +1132,7 @@ class Viewer(QWidget):
         self.clock.setProperty("muted", True)
         self.seek.setSingleStep(SEEK_STEP_MS)
         self.seek.setPageStep(4 * SEEK_STEP_MS)
-        self.seek.actionTriggered.connect(      # dragged, clicked, or moved with the keys; not when the video moves it
-            lambda _how: self.player and self.player.setPosition(self.seek.sliderPosition()))
+        self.seek.actionTriggered.connect(self._go_there)       # dragged, clicked, or moved with the keys; not when the video moves it
         self.volume = Volume()
         self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), tr("Stjerne (mellomrom)"))
         self.b_trash = button("trash", tr("&Papirkurv"), lambda: self.trash_wanted.emit(self.asset),
@@ -1317,14 +1320,36 @@ class Viewer(QWidget):
             self._draw_tone()
 
     def eventFilter(self, w, e) -> bool:
-        if w is self.video and e.type() == e.Type.MouseButtonDblClick and e.button() == Qt.MouseButton.LeftButton:
-            self.toggle_full()
+        if w is self.video and self._on_video(e):
             return True
         if w is self.bottom_bar and e.type() == e.Type.Resize and e.size().width() != e.oldSize().width():
             self._make_room()
         if w is self.room and e.type() in (e.Type.Resize, e.Type.Move):
             self._lay_picture()
         return super().eventFilter(w, e)
+
+    def _on_video(self, e) -> bool:
+        """A click pauses the video or lets it go on, a double-click is for the full screen, and a drag moves what is zoomed in.
+        The first click does not wait to see if there is another one: that one takes it back."""
+        kind = e.type()
+        if kind == e.Type.MouseMove:
+            if self._pressed is not None and (e.position() - self._pressed).manhattanLength() >= QApplication.startDragDistance():
+                self._pressed = None
+        elif kind in (e.Type.MouseButtonPress, e.Type.MouseButtonRelease, e.Type.MouseButtonDblClick) and e.button() == Qt.MouseButton.LeftButton:
+            pressed, self._pressed = self._pressed, e.position() if kind == e.Type.MouseButtonPress else None
+            if kind == e.Type.MouseButtonRelease and pressed is not None:
+                self._before = (self.player.playbackState(), self.player.position()) if self.player else None
+                self._toggle_play()
+                self._clicked = e.timestamp()
+            elif kind == e.Type.MouseButtonDblClick:
+                if self._clicked is not None and e.timestamp() - self._clicked <= QApplication.doubleClickInterval():
+                    self._toggle_play()
+                    if self._before and self._before[0] == QMediaPlayer.PlaybackState.StoppedState:     # it was over
+                        self.player.setPosition(self._before[1])
+                self._clicked = None
+                self.toggle_full()
+                return True
+        return False
 
     def _lay_picture(self) -> None:
         """A picture has the whole window and may pass under the glass. A video covers what is below it, so it keeps to its room."""
@@ -1609,7 +1634,7 @@ class Viewer(QWidget):
     def _show(self) -> None:
         self.stop()
         ticket = self._ticket
-        self.canvas.crop, self.canvas.edged = None, False
+        self.canvas.crop, self.canvas.edged, self._held = None, False, None
         self.canvas.set_marking(False)
         self._set_tone(Tone())
         self.asset = a = self.box.asset_at(self.pos)
@@ -1787,7 +1812,20 @@ class Viewer(QWidget):
         playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         self.b_play.set_glyph("pause" if playing else "play")
 
+    def _go_there(self, _how: int) -> None:
+        where = self.seek.sliderPosition()
+        self._let_move()
+        if self.player:
+            self.player.setPosition(where)
+
+    def _let_move(self) -> None:
+        """The video is wanted again, and not the picture a face was to be marked in."""
+        if self._held:
+            self._held = (*self._held[:2], False)
+            self._mark_end()
+
     def _toggle_play(self) -> None:
+        self._let_move()
         if self.player:
             playing = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
             self.player.pause() if playing else self.player.play()
@@ -1802,11 +1840,39 @@ class Viewer(QWidget):
 
     # ---- people
     def _mark_start(self) -> None:
-        self.canvas.set_marking(not self.canvas.marking)
+        if self.canvas.marking:
+            self._mark_end()
+        elif self.asset and not self.asset.is_image:
+            self._hold_still()
+        else:
+            self.canvas.set_marking(True)
         self.setFocus()
 
+    def _hold_still(self) -> None:
+        """What the video shows now, as a picture to mark a face in."""
+        frame = (self.video.sink if isinstance(self.video, Screen) else self.player.videoSink()).videoFrame() if self.player else None
+        image = frame.toImage() if frame and frame.isValid() else QImage()
+        if image.isNull():
+            return self.notice.emit(tr("Vent til videoen vises, og prøv igjen."))
+        went = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.player.pause()
+        self._held = image, max(0, self.player.position()), went
+        self.canvas.message = ""
+        self.canvas.set_image(prefs.shown(image))
+        self.canvas.set_marking(True)
+        self.stack.setCurrentWidget(self.canvas)
+
+    def _mark_end(self) -> None:
+        self.canvas.set_marking(False)
+        if self._held:
+            went, self._held = self._held[2], None
+            self.canvas.set_image(None)
+            self.stack.setCurrentWidget(self.video)
+            if went:
+                self.player.play()
+
     def _ask_person(self, box: QRectF) -> tuple[str | None, str] | None:
-        dialog, picture = PersonDialog(self, self.people, self.film.thumbs), self._plain
+        dialog, picture = PersonDialog(self, self.people, self.film.thumbs), self._held[0] if self._held else self._plain
         self._print = print_ = []               # of this frame, and no other
 
         def know(answer) -> None:
@@ -1820,11 +1886,12 @@ class Viewer(QWidget):
         return dialog.choice
 
     def _marked(self, mark: QRectF) -> None:
-        a, c, picture, ticket = self.asset, self.client, self._plain, self._ticket
+        a, c, ticket = self.asset, self.client, self._ticket
+        picture, where = (self._held[0], {"at": self._held[1]}) if self._held else (self._plain, {})
         choice = self._ask_person(mark)
         if ticket != self._ticket:
             return
-        self.canvas.set_marking(False)
+        self._mark_end()
         if not choice:
             return
         w, h = picture.width(), picture.height()
@@ -1837,9 +1904,9 @@ class Viewer(QWidget):
             if c.is_local:
                 with suppress(Exception):       # the user was quicker than the hint. Without it they are only known in this picture
                     more = print_ or [self.likeness(picture, mark)[0]]
-            c.add_face(a.id, person, box, (w, h), *more)
+            c.add_face(a.id, person, box, (w, h), *more, **where)
         self._change_people(add,
-                            tr("La til {name} i bildet.", name=name))
+                            tr("La til {name} i videoen.", name=name) if where else tr("La til {name} i bildet.", name=name))
 
     def _name_face(self, face: dict) -> None:
         c, person, ticket = self.client, face.get("person") or {}, self._ticket
@@ -1866,7 +1933,11 @@ class Viewer(QWidget):
 
     def _remove_face(self, face: dict) -> None:
         c, name = self.client, (face.get("person") or {}).get("name") or "ansiktet"
-        if ask(self, tr("Fjerne {name} fra bildet?", name=name), tr("Bare koblingen mellom ansiktet og dette bildet fjernes. "
+        if self.asset and not self.asset.is_image:
+            if ask(self, tr("Fjerne {name} fra videoen?", name=name), tr("Bare koblingen mellom personen og videoen fjernes. Videoen blir ikke endret."),
+                   tr("Fjern fra videoen")):
+                self._change_people(lambda: c.remove_face(face["id"]), tr("Fjernet {name} fra videoen.", name=name))
+        elif ask(self, tr("Fjerne {name} fra bildet?", name=name), tr("Bare koblingen mellom ansiktet og dette bildet fjernes. "
                "Bildet blir ikke endret."), tr("Fjern fra bildet")):
             self._change_people(lambda: c.remove_face(face["id"]), tr("Fjernet {name} fra bildet.", name=name))
 
@@ -2725,14 +2796,15 @@ class Viewer(QWidget):
         self.b_before.setEnabled((ready or live) and not cropping and (lit or dirty))
         for w in (self.b_setups, *self.autos.values(), *self.looks.values(), *self.sliders.values(), *self.menders.values()):
             w.setEnabled((ready or live) and not cropping)
-        can_mark = ready and self.writable and known and not (bent or cropping or self.in_trash)
+        can_mark = (ready and known and not (bent or cropping) or video and self.local and self.info is not None) and self.writable and not self.in_trash
         self.b_person.setEnabled(can_mark)
-        self.b_person.setToolTip(LOCKED if not self.writable else tr("Lagre eller angre endringene først") if bent else
-                                 tr("Dra en ramme rundt et ansikt og si hvem det er"))
+        self.b_person.setToolTip(LOCKED if not self.writable else tr("Videoer i Immich får personene sine fra Immich") if video and not self.local else
+                                 tr("Stopper videoen, så du kan dra en ramme rundt et ansikt og si hvem det er") if video else
+                                 tr("Lagre eller angre endringene først") if bent else tr("Dra en ramme rundt et ansikt og si hvem det er"))
         self.b_label.setEnabled(self.writable and known and not self.in_trash)
         self.b_label.setToolTip(tr("Legg til eller fjern etiketter (T)") if self.writable else LOCKED)
         if self.canvas.marking and not can_mark:
-            self.canvas.set_marking(False)
+            self._mark_end()
         self.refresh_star()
         self.b_trash.set_glyph("reset" if self.in_trash else "trash")
         self.b_trash.setToolTip(trash_tip(self.in_trash, self.local))
@@ -2925,26 +2997,12 @@ class Viewer(QWidget):
 
     def _ask_save(self):
         """Save is on the picture itself, and SaveAll a copy."""
-        B, only = QMessageBox.StandardButton, self._only_copy()
-        box = Message(QMessageBox.Icon.Question, tr("Lagre endringene?"), tr("Bildet har endringer som ikke er lagret.") +
-                          (" " + only if only else
-                           tr(" Lagrer du på bildet, tas originalen vare på.") if self.local else
-                           tr(" Lagrer du på bildet, legges det gamle i papirkurven i Immich.") if self._lit else
-                           tr(" Originalen beholdes i Immich.")),
-                          B.SaveAll | B.Discard | B.Cancel | (B.NoButton if only else B.Save), parent=self)
-        if not only:
-            box.button(B.Save).setText(tr("&Lagre"))
-            box.button(B.Save).setProperty("kind", "primary")
-            signed(box.button(B.Save), "save")
-            box.setDefaultButton(B.Save)
-        box.button(B.SaveAll).setText(tr("Lagre &som kopi"))
-        box.button(B.Discard).setText(tr("&Forkast"))
-        box.button(B.Cancel).setText(tr("&Avbryt"))
-        for which, glyph in ((B.SaveAll, "save_copy"), (B.Discard, "trash"), (B.Cancel, "close")):
-            signed(box.button(which), glyph)
-        answer = box.exec()
-        box.deleteLater()
-        return answer
+        only = self._only_copy()
+        return ask_save(self, tr("Lagre endringene?"), tr("Bildet har endringer som ikke er lagret.") +
+                        (" " + only if only else
+                         tr(" Lagrer du på bildet, tas originalen vare på.") if self.local else
+                         tr(" Lagrer du på bildet, legges det gamle i papirkurven i Immich.") if self._lit else
+                         tr(" Originalen beholdes i Immich.")), not only)
 
     def focusNextPrevChild(self, forward: bool) -> bool:
         if self.full.on:
@@ -2956,7 +3014,7 @@ class Viewer(QWidget):
         if self.mending:
             return self._mend("")
         if self.canvas.marking:
-            self.canvas.set_marking(False)
+            self._mark_end()
         elif self.full.on:
             self.leave_full()
         elif self.canvas.crop is not None:

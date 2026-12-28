@@ -14,6 +14,7 @@ from operator import sub
 from threading import Event
 
 from core import colours, config
+from core.api import ImmichError
 from core.catalog import IN_CLOUD
 from core.language import tr
 from core.library import Asset, Section, View, asset_from_dto, assets_from_bucket
@@ -73,6 +74,20 @@ def _view(title: str, me: Asset, same_file: list[Asset], others: list[tuple[floa
              (tr("Samme bilde i en annen utgave"), [a for d, a in others if d <= config.ALIKE_SAME]),
              (tr("Ligner mye"), [a for d, a in others if d > config.ALIKE_SAME][:config.ALIKE_MOST]))
     return View(title, [Section(name, len(found), assets=found) for name, found in parts if found], ranked=True)
+
+
+def and_content(view: View, found: list[Asset], name: str = "") -> View:
+    """With those that have something like it in them, the best first, below the ones that look the same."""
+    there = {a.id for s in view.sections for a in s.assets}
+    more = [a for a in found if a.id not in there]
+    return View(view.title, [*view.sections, Section(name or tr("Lignende innhold"), len(more), assets=more)], ranked=True) if more else view
+
+
+def content_on_server(client, asset_id: str) -> list[Asset]:
+    try:
+        return [asset_from_dto(d) for d in client.search("", queryAssetId=asset_id, size=config.LIKE_SERVER)["items"]]
+    except ImmichError:                         # smart search may be turned off there, or it has not looked at this one yet
+        return []
 
 
 def in_library(catalog, asset_id: str, title: str, see: Callable[[Asset], bytes | None], tell, cancel: Event) -> View:

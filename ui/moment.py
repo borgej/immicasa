@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import QDate, QTime
-from PySide6.QtWidgets import (QAbstractSpinBox, QDateEdit, QHBoxLayout, QLabel, QPushButton, QRadioButton, QTimeEdit, QVBoxLayout)
+from PySide6.QtWidgets import (QAbstractSpinBox, QHBoxLayout, QLabel, QPushButton, QRadioButton, QTimeEdit, QVBoxLayout)
 
-from core.config import DIALOG_TEXT, FIRST_YEAR
+from core.config import DIALOG_TEXT
 from core.language import many, tr
+from ui.day import DayField
 from ui.glass import Dialog
 from ui.theme import signed
 
@@ -33,13 +34,12 @@ class MomentDialog(Dialog):
         self._now = datetime.fromisoformat(now).replace(tzinfo=None, microsecond=0)
         title = QLabel(tr("Når er bildet tatt?") if n == 1 else tr("Når er bildene tatt?"))
         title.setProperty("title", True)
-        self.day = QDateEdit(QDate(self._now.year, self._now.month, self._now.day), minimumDate=QDate(FIRST_YEAR, 1, 1),
-                             displayFormat=tr("dd.MM.yyyy"))
+        self.day = DayField(QDate(self._now.year, self._now.month, self._now.day))
         self.time = QTimeEdit(QTime(self._now.hour, self._now.minute, self._now.second), displayFormat="HH:mm:ss")
+        self.time.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)    # the arrow keys and the wheel do it
         row = QHBoxLayout()
         row.setSpacing(12)
         for box, name in ((self.day, tr("&Dato")), (self.time, tr("&Klokkeslett"))):
-            box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)      # the arrow keys and the wheel do it
             box.setAccessibleName(name.replace("&", ""))
             label = QLabel(name)
             label.setBuddy(box)

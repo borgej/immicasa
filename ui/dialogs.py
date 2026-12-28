@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayou
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
+from core.api import TO_CHANGE, TO_SEE
 from core.config import FACE, LABELS_SHOWN, SETUP_NAME, SETUPS_KEPT
 from core.labels import rank, settle
 from core.library import pictures
@@ -48,6 +49,79 @@ def ask(parent, title: str, text: str, action: str, other: str = "", glyph: str 
     box.exec()
     box.deleteLater()
     return box.clickedButton() is yes
+
+
+def ask_save(parent, title: str, text: str, over: bool = True, discard: bool = True):
+    """Save is on the picture itself, and SaveAll a copy. over: it can be saved on the picture. discard: there is something to discard."""
+    B = QMessageBox.StandardButton
+    box = Message(QMessageBox.Icon.Question, title, text, B.SaveAll | B.Cancel | (B.Discard if discard else B.NoButton) | (B.Save if over else B.NoButton), parent=parent)
+    if over:
+        box.setDefaultButton(B.Save)
+        box.button(B.Save).setProperty("kind", "primary")
+    for which, words, glyph in ((B.Save, tr("&Lagre"), "save"), (B.SaveAll, tr("Lagre &som kopi"), "save_copy"), (B.Discard, tr("&Forkast"), "trash"),
+                                (B.Cancel, tr("&Avbryt"), "close")):
+        if b := box.button(which):
+            b.setText(words)
+            signed(b, glyph)
+    answer = box.exec()
+    box.deleteLater()
+    return answer
+
+
+class RightsDialog(Dialog):
+    """What the API key must be allowed to, with the names Immich shows."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Rettigheter for API-nøkkelen"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(28, 24, 28, 22)
+        lay.setSpacing(12)
+        title = QLabel(tr("Rettigheter for API-nøkkelen"))
+        title.setProperty("title", True)
+        note = QLabel(tr("Du velger dem når du lager nøkkelen i Immich, under Kontoinnstillinger, API-nøkler. Det enkleste er å velge alle. "
+                         "Vil du gi så få som mulig, er det disse appen bruker."), wordWrap=True)
+        note.setProperty("muted", True)
+        lay.addWidget(title)
+        lay.addWidget(note)
+        groups = QHBoxLayout()
+        groups.setSpacing(36)
+        for head, text, names in ((tr("For å se bildene"), tr("Trengs alltid."), TO_SEE),
+                                  (tr("For å endre noe i Immich"), tr("Trengs for å laste opp, redigere og ordne.\nasset.upload trengs også for «Finnes det i Immich?»."), TO_CHANGE)):
+            name, more, half = QLabel(head), QLabel(text), (len(names) + 1) // 2
+            name.setProperty("heading", True)
+            more.setProperty("muted", True)
+            both, lists = QVBoxLayout(), QHBoxLayout()
+            both.setSpacing(4)
+            lists.setSpacing(20)
+            for some in (names[:half], names[half:]):
+                shown = QLabel("\n".join(some))
+                shown.setAccessibleName(head)
+                shown.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+                lists.addWidget(shown, 0, Qt.AlignmentFlag.AlignTop)
+            both.addWidget(name)
+            both.addWidget(more)
+            both.addSpacing(6)
+            both.addLayout(lists)
+            both.addStretch()
+            groups.addLayout(both)
+        groups.addStretch()
+        lay.addSpacing(4)
+        lay.addLayout(groups)
+        lay.addSpacing(6)
+        close = signed(QPushButton(tr("&Lukk"), default=True), "close")
+        close.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close)
+        lay.addLayout(row)
+        close.setFocus()
+
+
+def show_rights(parent) -> None:
+    dialog = RightsDialog(parent)
+    dialog.exec()
+    dialog.deleteLater()
 
 
 def buttons(dialog: Dialog, ok: str, glyph: str = "save") -> tuple[QPushButton, QHBoxLayout]:

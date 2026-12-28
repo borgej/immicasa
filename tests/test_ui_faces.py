@@ -7,10 +7,12 @@ from array import array
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QRectF
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 import ui.faces as faces_module
+import ui.viewer as viewer_module
 import ui.window as window_module
 from core.catalog import ALWAYS
 from core.engine import Stopped
@@ -321,6 +323,72 @@ def test_faces_in_a_video(lib):
     t.start()
     lib.until(lambda: got)
     assert got[0][:2] == b"\xff\xd8"                                    # a face from the video
+
+
+def test_a_person_is_in_a_video_once_and_can_be_added_by_hand(lib, monkeypatch):
+    from test_film import avi
+    from test_local import write
+    write(lib.pictures / "Folk" / "fest.avi", avi(frames=150))
+    lib.find_pictures()
+    c = lib.catalog
+    ident = lambda: next((r["id"] for r in c.db.execute("SELECT id, path FROM files") if r["path"].endswith("fest.avi")), None)
+    lib.until(lambda: not lib.finder.running and ident())
+    film, kari = ident(), c.create_person("Kari")
+    with c.write() as db:
+        for at, side in ((1000, .1), (2000, .4), (3000, .2)):
+            db.execute("INSERT INTO faces (file, x0, y0, x1, y1, sure, person, at, sorted) VALUES (?, 0, 0, ?, ?, .9, ?, ?, 1)", (film, side, side, kari, at))
+    anne = c.create_person("Anne")
+    c.move_face(c.faces(film)[0]["id"], anne)   # somebody else: all of them
+    assert [f["person"]["name"] for f in c.faces(film)] == ["Anne"]
+    c.move_face(c.faces(film)[0]["id"], kari)
+    (shown,) = c.faces(film)                    # the largest of the three
+    assert shown["boundingBoxX2"] > shown["imageWidth"] * .39
+
+    from ui.settings_dialog import SettingsDialog
+    dialog = SettingsDialog(lib, lib.conf)      # the page nobody sees until it is asked for
+    pages = dialog.index.count()
+    dialog.show_debug(lib)
+    dialog.show_debug(lib)
+    page = dialog.debug
+    assert dialog.index.count() == pages + 1 and dialog.pages.currentWidget() is page
+    lib.until(lambda: page.b_tidy.isEnabled())
+    assert page.repeated.text() == "1 video har samme person flere ganger." and lib.conf["server"] not in page.state.text().split()
+    page.b_tidy.click()
+    lib.until(lambda: page.repeated.text().startswith("Ingen"))
+    assert c.repeated() == (0, 0) and c.faces(film) == [shown] and not page.b_tidy.isEnabled()
+    dialog.done(0)
+    dialog.deleteLater()
+    c.remove_face(shown["id"])
+    assert c.faces(film) == []
+
+    lib.reload()
+    lib.until(lambda: lib.box.find(film))
+    lib.box.go_to(lib.box.find(film))
+    lib._open_viewer()
+    v = lib.viewer
+    lib.until(lambda: v.info and v.player and v.player.position() > 0 and v.b_person.isEnabled())
+    v.b_person.click()
+    assert v.canvas.marking and v.stack.currentWidget() is v.canvas and v._held[0].width() > 0
+    v.go_back()                                 # no, after all
+    assert not v.canvas.marking and v.stack.currentWidget() is v.video and v._held is None
+    v.b_person.click()
+    v.b_play.click()                            # the video is wanted after all
+    assert not v.canvas.marking and v.stack.currentWidget() is v.video
+    v.b_person.click()
+    where = v._held[1]
+    answer(monkeypatch, viewer_module, None, "Ola")
+    v.canvas.marked.emit(QRectF(.2, .2, .3, .3))
+    lib.until(lambda: c.faces(film))
+    assert [f["person"]["name"] for f in c.faces(film)] == ["Ola"] and v.stack.currentWidget() is v.video
+    assert c.db.execute("SELECT at FROM faces WHERE file = ? AND NOT gone", (film,)).fetchone()[0] == where
+    v.stop()
+
+
+def test_nothing_is_waited_for_when_the_smart_search_is_off(lib):
+    lib.conf.update(faces="on", faces_paused=True, faces_after=True, content=False)
+    lib._look_for_faces()
+    assert not lib.conf["faces_paused"] and not lib.conf["faces_after"]
+    lib.until(lambda: lib.recognition.state == DONE)
 
 
 def test_where_to_look_in_a_video():

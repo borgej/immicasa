@@ -22,6 +22,13 @@ from core.language import tr
 from core import config
 
 # Immich uses POST for searches because the query is a JSON body. They change nothing.
+# What an API key must be allowed to in Immich for everything here to work: to see the pictures, and to change something there.
+# tests/test_api.py knows which request needs which.
+TO_SEE = ("album.read", "asset.download", "asset.edit.get", "asset.read", "asset.statistics", "asset.view", "duplicate.read", "face.read", "folder.read",
+          "map.read", "person.read", "person.statistics", "server.storage", "tag.read", "user.read")
+TO_CHANGE = ("album.create", "albumAsset.create", "albumAsset.delete", "asset.copy", "asset.delete", "asset.edit.create", "asset.edit.delete", "asset.update",
+             "asset.upload", "duplicate.delete", "face.create", "face.delete", "face.update", "person.create", "person.merge", "person.update",
+             "tag.asset", "tag.create")
 READ_ONLY_POSTS = frozenset({"/search/metadata", "/search/smart", "/search/statistics",
                              "/assets/bulk-upload-check"})     # only tells which files it has
 
@@ -218,7 +225,7 @@ class ImmichClient:
     def search(self, query: str, smart: bool = True, page: int = 1, size: int = config.SEARCH_PAGE, **filters: Any) -> dict:
         body = {"page": page, "size": size, **filters}
         if smart:
-            body["query"] = query
+            body |= {"query": query} if query else {}           # not when it is like another picture: queryAssetId
         elif query:
             body["originalFileName"] = query
         found = self.request("POST", "/search/smart" if smart else "/search/metadata", json=body)

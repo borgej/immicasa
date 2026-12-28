@@ -178,6 +178,51 @@ def test_a_click_on_the_time_line_moves_the_video(win):  # noqa: F811
         v.player = real
 
 
+def test_a_click_on_the_video_pauses_it(win, monkeypatch):  # noqa: F811
+    from PySide6.QtMultimedia import QMediaPlayer
+    v, left = viewing(win), Qt.MouseButton.LeftButton
+    states = QMediaPlayer.PlaybackState
+
+    class Player:
+        state, done = states.PlayingState, []
+        position = lambda self: 500
+        playbackState = lambda self: self.state
+
+        def play(self):
+            self.state = states.PlayingState
+            self.done.append("play")
+
+        def pause(self):
+            self.state = states.PausedState
+            self.done.append("pause")
+    full = []
+    monkeypatch.setattr(v, "toggle_full", lambda: full.append(1))
+    real, v.player = v.player, Player()
+    done = Player.done
+    try:
+        v.stack.setCurrentWidget(v.video)
+        wait(20)
+        QTest.mouseClick(v.video, left, pos=QPoint(60, 60))
+        assert done == ["pause"]
+        QTest.mouseClick(v.video, left, pos=QPoint(200, 90))
+        assert done == ["pause", "play"]
+        QTest.mouseClick(v.video, Qt.MouseButton.RightButton, pos=QPoint(60, 60))       # the menu
+        assert len(done) == 2
+        QTest.mousePress(v.video, left, pos=QPoint(60, 60))                             # there and back again is a drag all the same
+        QTest.mouseMove(v.video, QPoint(120, 60))
+        QTest.mouseMove(v.video, QPoint(60, 60))
+        QTest.mouseRelease(v.video, left, pos=QPoint(60, 60))
+        assert len(done) == 2 and not full
+        QTest.mouseRelease(v.video, left, pos=QPoint(60, 60))                           # it was pressed somewhere else
+        assert len(done) == 2
+        v._clicked = None
+        QTest.mouseDClick(v.video, left, pos=QPoint(300, 120))
+        assert full == [1] and v.player.state == states.PlayingState and len(done) in (2, 4)      # as it was before
+    finally:
+        v.player = real
+        v.stack.setCurrentWidget(v.canvas)
+
+
 def test_a_click_sets_the_volume(win):  # noqa: F811
     v = viewing(win)
     v.volume.setVisible(True)

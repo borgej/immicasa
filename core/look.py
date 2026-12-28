@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime
 
-from core.config import LOOK_LEAST, LOOK_NEAR, LOOK_SIDE, LOOK_WORDS_S
+from core.config import LOOK_LEAST, LOOK_LIKE, LOOK_NEAR, LOOK_SIDE, LOOK_WORDS_S
 
 WORDS = 64                                      # the model reads so many pieces of words
 END, NOTHING = 1, 0
@@ -101,6 +101,16 @@ class Looker:
         least = max(LOOK_LEAST, float(fit[order[0]]) * LOOK_NEAR)
         return [self._ids[i] for i in order if fit[i] >= least]
 
+    def like(self, database: str, picture: str, most: int) -> list[str]:
+        """The pictures with something like it in them, the best first. Nothing for one nobody has looked at yet."""
+        self._gather(database)
+        if picture not in self._ids:
+            return []
+        me = self._ids.index(picture)
+        fit = self._all @ self._all[me]
+        fit[me] = -1
+        return [self._ids[i] for i in np.argsort(-fit)[:most] if fit[i] >= LOOK_LIKE]
+
     def _gather(self, database: str) -> None:
         """What the pictures have become, straight from the library. It is only read again when something is new there."""
         if database != self._from:
@@ -125,4 +135,4 @@ def _whole(numbers: np.ndarray) -> np.ndarray:
 def serve(pipe, folder: str, _libraries: str, threads: int) -> None:
     from core.engine import answer
     looker = Looker(Path(folder), threads)
-    answer(pipe, {"ready": looker.ready, "see": looker.see, "warm": looker.warm, "search": looker.search})
+    answer(pipe, {"ready": looker.ready, "see": looker.see, "warm": looker.warm, "search": looker.search, "like": looker.like})

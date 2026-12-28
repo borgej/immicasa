@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QFontMetrics, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from core.language import many, tr, number
@@ -25,7 +25,7 @@ from ui.glass import Dialog
 from ui import render
 from ui.dialogs import buttons
 from ui.effects import EFFECTS
-from ui.theme import Button, Check, Choice, Slider, font, theme
+from ui.theme import Button, Check, Choice, Slider, font, signed, theme
 
 AUTOS = ((tr("Ingen endring"), "", "close"), (tr("Forbedre"), "lucky", "enhance"), (tr("Autokontrast"), "contrast", "contrast"),
          (tr("Autofarge"), "colour", "colour"))
@@ -265,12 +265,16 @@ class BatchDialog(Dialog):
         self.where.addItem(many(n, "På bildet", "På bildene"), True)
         self.where.addItem(many(n, "Som ny kopi", "Som nye kopier"), False)
         self.where.set_glyphs("photos", "save_copy")
+        self.when = False                       # the date was wanted instead: that has a dialog of its own
+        self.b_when = signed(QPushButton(tr("En&dre dato …"), autoDefault=False), "year")
+        self.b_when.clicked.connect(self._ask_when)
         self.note = QLabel("", wordWrap=True)
         self.note.setProperty("muted", True)
         self.note.setMinimumHeight(high(2))                    # so that nothing jumps
         self.note.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._skipped = many(videos, "1 video hoppes over.", "{n} videoer hoppes over.") if videos else ""
         self.ok, row = buttons(self, tr("&Lagre"))
+        row.insertWidget(0, self.b_when)
 
         form = QGridLayout()
         form.setHorizontalSpacing(0)
@@ -356,6 +360,10 @@ class BatchDialog(Dialog):
             pm.setDevicePixelRatio(2)
             self.look.setItemIcon(i, QIcon(pm))
 
+    def _ask_when(self) -> None:
+        self.when = True
+        self.reject()
+
     def _turn(self, degrees: int) -> None:
         self.recipe = replace(self.recipe, angle=(self.recipe.angle + degrees) % 360)
         self._changed()
@@ -403,6 +411,8 @@ class BatchDialog(Dialog):
         self.note.setText(" ".join(x for x in (text, self._skipped) if x))
         self.ok.setText(action)
         self.ok.setEnabled(something and n > 0)
+        self.b_when.setEnabled(not something)   # or what has been chosen would be lost
+        self.b_when.setToolTip(tr("Lagre de andre endringene først") if something else "")
         self._due.start()
 
     def _draw(self) -> None:

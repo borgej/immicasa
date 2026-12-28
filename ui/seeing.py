@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
+from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK_IDLE_S, LOOK_SIDE, SEARCH_LIMIT, SEEN_AGAIN_S
 from core.engine import Engine, Stopped
 from core.language import many, number, tr
 from core.library import Asset, Section, View, asset_from_dto, file_size, pictures
@@ -277,6 +277,14 @@ class Seeing(QObject):
     def warm(self) -> None:
         if self.ready:
             self._running_engine().ask("warm")
+
+    def like(self, catalog, asset_id: str) -> list[Asset]:
+        """The pictures with something like it in them, the best first. Not while it is turned off or being fetched."""
+        if not (self.conf["content"] and self.ready):
+            return []
+        ids = self._running_engine().ask("like", str(catalog.database), asset_id, LIKE_MOST)
+        there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
+        return [there[i] for i in ids if i in there]
 
     def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", **_order) -> View:
         """The pictures that fit the words, the best first, as in Immich."""

@@ -83,7 +83,14 @@ class Faces:
     def faces(self, asset_id: str) -> list[dict]:
         """In a video only those who belong to somebody: a stranger who passes by has no picture to be shown with."""
         rows = self.db.execute("SELECT f.*, p.name, p.hidden FROM faces f LEFT JOIN persons p ON p.id = f.person "
-                               "WHERE f.file = ? AND NOT f.gone AND (f.at IS NULL OR f.person IS NOT NULL) ORDER BY f.x0", (asset_id,))
+                               "WHERE f.file = ? AND NOT f.gone AND (f.at IS NULL OR f.person IS NOT NULL) ORDER BY f.x0", (asset_id,)).fetchall()
+        best: dict[str, tuple] = {}               # in a video each person is there once, however many times they were found
+        for r in rows:
+            if r["at"] is not None:
+                worth = r["cover"] or 0, r["said"] or 0, (r["x1"] - r["x0"]) * (r["y1"] - r["y0"]) * (r["sure"] or .5)
+                if r["person"] not in best or worth > best[r["person"]][0]:
+                    best[r["person"]] = worth, r["id"]
+        rows = [r for r in rows if r["at"] is None or best[r["person"]][1] == r["id"]]
         return [{"id": r["id"], "imageWidth": SCALE, "imageHeight": SCALE,
                  **{side: round(r[c] * SCALE) for side, c in zip(("boundingBoxX1", "boundingBoxY1", "boundingBoxX2", "boundingBoxY2"), FIELDS)},
                  "person": {"id": r["person"], "name": r["name"], "isHidden": bool(r["hidden"])} if r["person"] else None} for r in rows]
@@ -161,27 +168,31 @@ class Faces:
         with self.write() as db:
             db.executemany("UPDATE persons SET hidden = ? WHERE id = ?", [(int(hidden), i) for i in person_ids])
 
-    def add_face(self, asset_id: str, person_id: str, box: tuple[int, int, int, int], size: tuple[int, int], print_: bytes | None = None) -> None:
-        """box: x, y, width, height on a picture of this size."""
+    def add_face(self, asset_id: str, person_id: str, box: tuple[int, int, int, int], size: tuple[int, int], print_: bytes | None = None,
+                 at: int | None = None) -> None:
+        """box: x, y, width, height on a picture of this size. at: where in a video, in ms."""
         (x, y, w, h), (wide, high) = box, size
         place = [min(1.0, max(0.0, v)) for v in (x / wide, y / high, (x + w) / wide, (y + h) / high)]
         with self.write() as db:
             self._row(asset_id)                 # it may have left the library
             for r in db.execute("SELECT * FROM faces WHERE file = ?", (asset_id,)).fetchall():
-                if _shared(place, r) > FACE_OVERLAP and (r["gone"] or not r["person"]):     # the app had seen it too
+                if (_shared(place, r) > FACE_OVERLAP if at is None else _match(place, print_, r, at) > 0) and (r["gone"] or not r["person"]):     # the app had seen it too
                     db.execute("UPDATE faces SET person = ?, said = 1, gone = 0 WHERE id = ?", (person_id, r["id"]))
                     return
-            db.execute("INSERT INTO faces (file, x0, y0, x1, y1, print, person, said, sorted) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)",
-                       (asset_id, *place, print_, person_id))
+            db.execute("INSERT INTO faces (file, x0, y0, x1, y1, print, person, at, said, sorted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1)",
+                       (asset_id, *place, print_, person_id, at))
 
     def move_face(self, face_id: int, person_id: str) -> None:
         with self.write() as db:
-            db.execute("UPDATE faces SET cover = cover AND person IS ?1, person = ?1, said = 1, gone = 0 WHERE id = ?2", (person_id, face_id))
+            db.execute("UPDATE faces SET cover = cover AND person IS ?1, person = ?1, said = 1, gone = 0 WHERE id = ?2 OR at IS NOT NULL AND "
+                       "(file, person) = (SELECT file, person FROM faces WHERE id = ?2)", (person_id, face_id))
             self._no_empty(db)
 
     def remove_face(self, face_id: int) -> None:
+        """In a video, where each person is shown once, all of that person."""
         with self.write() as db:
-            db.execute("UPDATE faces SET person = NULL, said = 0, gone = 1, cover = 0 WHERE id = ?", (face_id,))
+            db.execute("UPDATE faces SET person = NULL, said = 0, gone = 1, cover = 0 WHERE id = ?1 OR at IS NOT NULL AND "
+                       "(file, person) = (SELECT file, person FROM faces WHERE id = ?1)", (face_id,))
             self._no_empty(db)
 
     @staticmethod
@@ -189,6 +200,19 @@ class Faces:
         """Nobody has said anything about these, and nobody can see them."""
         db.execute("DELETE FROM persons WHERE name = '' AND NOT hidden "
                    "AND NOT EXISTS (SELECT 1 FROM faces WHERE person = persons.id)")
+
+    # ---- once in each video
+    _AGAIN = ("SELECT id, file FROM (SELECT id, file, ROW_NUMBER() OVER (PARTITION BY file, person ORDER BY COALESCE(cover, 0) DESC, COALESCE(said, 0) DESC, "
+              "(x1 - x0) * (y1 - y0) * COALESCE(sure, .5) DESC, id) AS n FROM faces WHERE at IS NOT NULL AND person IS NOT NULL AND NOT gone) WHERE n > 1")
+
+    def repeated(self) -> tuple[int, int]:
+        """Faces of somebody who is in the same video already, and how many videos that is."""
+        return tuple(self.db.execute(f"SELECT COUNT(*), COUNT(DISTINCT file) FROM ({self._AGAIN})").fetchone())
+
+    def once_in_videos(self) -> int:
+        """Keep one face of each person in each video: the one the user chose, or the clearest. How many went."""
+        with self.write() as db:
+            return db.execute(f"DELETE FROM faces WHERE id IN (SELECT id FROM ({self._AGAIN}))").rowcount
 
     # ---- the search for faces
     _TO_LOOK = ("FROM files LEFT JOIN looked ON looked.file = files.id WHERE whole "

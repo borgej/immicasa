@@ -44,6 +44,37 @@ def test_read_only_is_default_and_search_allowed():
     assert sent == [("POST", "/api/search/smart")]
 
 
+NEEDS = {                                       # from Immich's own description of its API, version 4.0.1. None: every key may
+    "get /users/me": "user.read", "get /server/version": None, "get /server/features": None, "get /server/media-types": None, "get /server/storage": "server.storage",
+    "get /albums": "album.read", "post /albums": "album.create", "put /albums/{}/assets": "albumAsset.create", "delete /albums/{}/assets": "albumAsset.delete",
+    "get /duplicates": "duplicate.read", "post /duplicates/resolve": "duplicate.delete", "get /map/markers": "map.read",
+    "get /view/folder": "folder.read", "get /view/folder/unique-paths": "folder.read", "get /timeline/buckets": "asset.read", "get /timeline/bucket": "asset.read",
+    "get /assets/{}": "asset.read", "get /assets/{}/thumbnail": "asset.view", "get /assets/{}/video/playback": "asset.view", "get /assets/{}/original": "asset.download",
+    "get /assets/statistics": "asset.statistics", "get /assets/{}/edits": "asset.edit.get", "put /assets/{}/edits": "asset.edit.create", "delete /assets/{}/edits": "asset.edit.delete",
+    "patch /assets": "asset.update", "delete /assets": "asset.delete", "post /assets": "asset.upload", "post /assets/bulk-upload-check": "asset.upload", "put /assets/copy": "asset.copy",
+    "post /trash/restore/assets": "asset.delete", "get /search/suggestions": "asset.read", "post /search/metadata": "asset.read", "post /search/smart": "asset.read",
+    "post /search/statistics": "asset.statistics", "get /faces": "face.read", "post /faces": "face.create", "put /faces/{}": "face.update", "delete /faces/{}": "face.delete",
+    "get /people": "person.read", "get /people/{}/thumbnail": "person.read", "get /people/{}/statistics": "person.statistics", "post /people": "person.create",
+    "put /people": "person.update", "patch /people/{}": "person.update", "post /people/{}/merge": "person.merge",
+    "get /tags": "tag.read", "put /tags": "tag.create", "put /tags/assets": "tag.asset", "delete /tags/{}/assets": "tag.asset"}
+
+
+def test_the_permissions_that_are_told_about_are_those_that_are_used():
+    import re
+    from pathlib import Path
+    from core import api
+    source, asked = Path(api.__file__).read_text(encoding="utf-8"), set()
+    for verb, path, other in [("GET", m[1], "") for m in re.finditer(r'_get\(f?"([^"]+)"', source)] + re.findall(
+            r'(?:request|stream)\("(\w+)", f?"([^"]+)"(?: if smart else "([^"]+)")?', source):
+        asked |= {f"{verb.lower()} {re.sub(r'{[^}]*}', '{}', p)}" for p in (path, other) if p}
+    assert asked == set(NEEDS)                  # a new one? Look up what it needs, and tell about it
+    told = (*api.TO_SEE, *api.TO_CHANGE)
+    assert len(told) == len(set(told)) and set(told) == {n for n in NEEDS.values() if n}
+    for guide in ("user-guide.md", "bruksanvisning.md"):
+        text = (Path(api.__file__).parents[1] / "docs" / guide).read_text(encoding="utf-8")
+        assert all(f"`{name}`" in text for name in told)
+
+
 def test_unknown_posts_are_not_reads():
     assert not is_read("POST", "/assets")
     assert not is_read("POST", "/trash/empty")

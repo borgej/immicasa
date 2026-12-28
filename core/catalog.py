@@ -664,6 +664,9 @@ class Catalog(Faces):
                                "ORDER BY month DESC LIMIT ?", (json.dumps(list(but)), json.dumps([a.rstrip("\\") for a in away]), most)).fetchall()
         return [(r["id"], r["size"], r["mtime"], _version(r)) for r in rows]
 
+    def has_sight(self, asset_id: str) -> bool:
+        return self.db.execute("SELECT 1 FROM seen WHERE file = ?", (asset_id,)).fetchone() is not None
+
     def set_sight(self, found: list[tuple[str, int, float, bytes]]) -> None:
         """What each has become, as numbers; empty for one that cannot be drawn."""
         if found:

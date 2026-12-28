@@ -271,6 +271,88 @@ def test_light_on_the_files_themselves(win, monkeypatch):  # noqa: F811
     assert {p: Path(p).read_bytes() for p in win.paths} == before
 
 
+def asked(monkeypatch, answer):
+    """The question about saving, answered. What it said."""
+    from PySide6.QtWidgets import QMessageBox
+    from ui.glass import Message
+    said = []
+
+    def run(self):
+        said.append((self.text(), {b.text() for b in self.buttons()}))
+        return getattr(QMessageBox.StandardButton, answer)
+    monkeypatch.setattr(Message, "exec", run)
+    return said
+
+
+def test_turned_from_the_wall_and_saved_on_the_picture(win, monkeypatch):  # noqa: F811
+    open_local(win)
+    pick(win, 1)
+    said, (one,) = asked(monkeypatch, "Cancel"), win.tray()
+    path = Path(win.client.path(one.id))
+    before, was = path.read_bytes(), {p: Path(p).read_bytes() for p in win.paths}
+    size = win.client.asset(one.id)["exifInfo"]["exifImageWidth"], win.client.asset(one.id)["exifInfo"]["exifImageHeight"]
+    win.turn(90)
+    assert said[0][1] == {"&Lagre", "Lagre &som kopi", "&Avbryt"} and "originalen" in said[0][0]
+    wait(50)
+    assert path.read_bytes() == before
+    asked(monkeypatch, "Save")
+    win.turn(90)
+    win.until(lambda: win._toast.text() == "Lagret. Originalen er tatt vare på.")
+    now = win.client.asset(one.id)["exifInfo"]
+    assert path.read_bytes() != before and (now["exifImageHeight"], now["exifImageWidth"]) == size
+    win.client.bring_back(one.id)
+    assert {p: Path(p).read_bytes() for p in win.paths} == was
+
+
+def test_turned_from_the_wall_as_a_copy(win, monkeypatch):  # noqa: F811
+    open_local(win)
+    pick(win, 1)
+    asked(monkeypatch, "SaveAll")
+    was = {p: Path(p).read_bytes() for p in win.paths}
+    win.turn(270)
+    win.until(lambda: win._toast.text() == "Lagret 1 ny kopi. Originalen er urørt.")
+    assert {p: Path(p).read_bytes() for p in win.paths} == was
+    win.until(lambda: win.box.view_data.total == len(win.paths) + 1)
+
+
+def test_turned_from_the_wall_in_immich(win, monkeypatch):  # noqa: F811
+    immich(win, monkeypatch)
+    pick(win, 2)
+    said = asked(monkeypatch, "Save")
+    win.turn(270)
+    win.until(lambda: win._regret)
+    edits = [w for w in win.fake.writes if w[1].endswith("/edits")]
+    assert len(edits) == 2 and all(w[2]["edits"][0]["parameters"]["angle"] == 270 for w in edits) and "Originalene beholdes i Immich." in said[0][0]
+    win.conf["read_only"] = True
+    win.turn(90)
+    assert len(said) == 1
+
+
+def test_the_date_of_many_from_the_same_place(win, monkeypatch):  # noqa: F811
+    from datetime import datetime
+    from ui.moment import MomentDialog
+    open_local(win)
+    pick(win)
+    ids = [a.id for a in win.tray()]
+
+    def do(d):
+        d.b_right.click()
+        assert not d.b_when.isEnabled()         # there is something to save
+        d.b_left.click()
+        d.b_when.click()
+    answer(monkeypatch, BatchDialog, do, yes=0)
+
+    def when(d):
+        d.alike.setChecked(True)
+        d.day.setDate(d.day.date().addYears(-30))
+        to.append(d.moment)
+    to = []
+    answer(monkeypatch, MomentDialog, when)
+    win.edit_many()
+    win.until(lambda: "Datoen er endret" in win._toast.text())
+    assert len(ids) == 4 and {datetime.fromisoformat(m).replace(tzinfo=None) for m in win.client.moments_of(ids).values()} == set(to)
+
+
 def test_nothing_happens_when_locked(win, monkeypatch):  # noqa: F811
     immich(win, monkeypatch)
     win.conf["read_only"] = True
@@ -599,7 +681,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     seen = []
     monkeypatch.setattr(window_module.Menu, "exec", lambda self, _pos: seen.extend(Q.mnemonic(a.text()).toString() for a in self.actions() if not a.isSeparator()))
     win._context_menu(QPoint())
-    assert len(seen) == 18 and all(seen) and len(set(seen)) == 18, seen
+    assert len(seen) == 20 and all(seen) and len(set(seen)) == 20, seen
     seen.clear()
     win.box.go_to((0, 0))
     win._open_viewer()

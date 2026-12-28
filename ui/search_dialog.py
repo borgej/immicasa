@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QDateEdit, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
 from core.config import LOCAL_SEARCH_WIDTH, PICK_HEIGHT, SEARCH_WIDTH
 from core.labels import rank
 from core.language import tr
 from core.wanted import CAMERA, NO_STARS, PLACES
 from ui.dialogs import GAP, buttons, tick
+from ui.day import DayField
 from ui.glass import Dialog
 from ui.glide import Glide
 from ui.theme import Check, Choice, signed
@@ -99,13 +100,13 @@ class Pick(QWidget):
         self._fill()
 
 
-def span(first: str, last: str, about: str) -> list[tuple[Check, QDateEdit]]:
+def span(first: str, last: str, about: str) -> list[tuple[Check, DayField]]:
     """From and to, each only when it is ticked."""
     days = []
     for day, said in ((first, tr("Fra")), (last, tr("Til"))):
         on = Check(said, checked=bool(day))
         on.setAccessibleName(f"{about}: {said}")
-        date = QDateEdit(QDate.fromString(day, "yyyy-MM-dd") if day else QDate.currentDate(), calendarPopup=True, displayFormat=tr("dd.MM.yyyy"))
+        date = DayField(QDate.fromString(day, "yyyy-MM-dd") if day else QDate.currentDate())
         date.setAccessibleName(f"{about}: {said}")
         date.setEnabled(on.isChecked())
         on.toggled.connect(date.setEnabled)
@@ -113,7 +114,7 @@ def span(first: str, last: str, about: str) -> list[tuple[Check, QDateEdit]]:
     return days
 
 
-def chosen_span(days: list[tuple[Check, QDateEdit]]) -> list[str]:
+def chosen_span(days: list[tuple[Check, DayField]]) -> list[str]:
     said = [d.date().toString("yyyy-MM-dd") if on.isChecked() else "" for on, d in days]
     return sorted(said) if all(said) else said  # the other way round is only a slip
 

@@ -27,6 +27,7 @@ SETTLE_MS = 60                  # scrolling must rest this long before anything 
 # Viewer
 SIDE, FACT_WIDTH = 272, 208     # the panels on each side, and the text in them
 FACE = 40                       # a face in the panel
+DAY_CELL = 36                   # pixels for each day in the calendar
 FACE_LEAST = 0.01               # a smaller frame than this is a slip of the mouse
 GAMMA_SHOWN = 0.5, 2.0          # limits of the display gamma
 SAME_SHAPE = 0.02               # how much two sizes of one picture may differ in shape
@@ -301,6 +302,8 @@ DRAG_CHECKED = 200              # with more files than this, nobody looks whethe
 DRAG_KEPT_S = 12 * 3600         # how long files from Immich that were dropped stay in the temporary folder: Windows may still be copying
 LOOK_SIDE = 224                 # smart search: a picture is looked at in this size
 LOOK_LEAST, LOOK_NEAR = 0.055, 0.62     # a hit fits the words this well, and at least this much of how well the best one does
+LIKE_SERVER = 24                # Immich does not say how alike they are, so only the nearest
+LOOK_LIKE, LIKE_MOST = 0.78, 100         # two pictures with much the same in them; measured on 42 000: 0.53 for any two, 0.88 within the same minute
 LOOK_IDLE_S, LOOK_WORDS_S = 180, 180    # the other process is closed after so long, and forgets the words while it only looks at pictures
 SHOT_FOLDERS = 104                              # the height of the list of folders with screenshots in the settings
 SIGN_GAP = 8                                    # between the icon and the words on a button in a dialog
