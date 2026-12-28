@@ -7,11 +7,11 @@ import os
 import time
 from pathlib import Path
 
-from core.config import CELL_DEFAULT, SAVE_TRIES, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_GROUP, FACE_SAME, FACE_SMALL, FACE_SURE
+from core.config import CELL_DEFAULT, SAVE_TRIES, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_GROUP, FACE_SAME, FACE_SMALL, FACE_SURE, READ_SHOW
 
 DEFAULTS = {"source": "", "server": "", "read_only": True, "cell": CELL_DEFAULT, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
-            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_after": False, "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
+            "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_after": "", "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "content_after": False, "text": False, "text_paused": False, "text_model": "small", "text_sure": READ_SHOW, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
             "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
             "shapes": [], "searches": [], "searches_immich": [], "setups": [], "export": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_immich": False, "shots": False, "shots_label": "", "shots_folders": [], "hide_names": "Skjermbilde*; Screenshot*"}
 
@@ -57,6 +57,8 @@ def load() -> dict:
         values |= {"faces_film_every": 1, "faces_film_most": 600}
     if stored.get("hide") and "hide_immich" not in stored:                     # by their names, everywhere, until 0.41
         values |= {"hide_immich": True, "shots": True}
+    if stored.get("faces_after") is True:       # there was only one thing to wait for in 0.45
+        values["faces_after"] = "content"
     _known[str(data_dir())] = dict(values)
     return values
 

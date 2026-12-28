@@ -27,6 +27,13 @@ SETTLE_MS = 60                  # scrolling must rest this long before anything 
 # Viewer
 SIDE, FACT_WIDTH = 272, 208     # the panels on each side, and the text in them
 FACE = 40                       # a face in the panel
+READ_HIGH, READ_WIDEST = 48, 3200       # pixels: a line of text as the reader wants it, and the longest one
+READ_SURE, READ_BOX = 0.2, 0.45         # how sure it must be of each point, and of the whole line, that something is written there
+READ_GROW = 1.4                         # the finder marks the middle of the letters, so the frame is made this much larger
+READ_LINES, READ_BATCH = 400, 6         # at most in a picture, and how many are read together
+READ_LEAST = 0.3                        # less sure than this is not even kept
+READ_SHOW, READ_SHOW_RANGE = 0.6, (30, 95)      # from here on it is used, and what the user may choose, in hundredths
+READ_TOLD = 400                         # letters shown beside the picture
 DAY_CELL = 36                   # pixels for each day in the calendar
 FACE_LEAST = 0.01               # a smaller frame than this is a slip of the mouse
 GAMMA_SHOWN = 0.5, 2.0          # limits of the display gamma

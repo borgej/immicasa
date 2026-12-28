@@ -39,12 +39,14 @@ def square(image: QImage) -> bytes:
 class Seeing(QObject):
     changed = Signal()                          # `state` or `facts`
     failed = Signal(object)                     # why it stopped
-    first = Signal()                            # the user wants this before the faces
+    first = Signal()                            # the user wants this before the others
+    key = "content"                             # its settings, and its folder
+    go_first = tr("Ta dette først. Ansiktsgjenkjenningen fortsetter etterpå")
     _said = Signal(object, str, object)
 
     def __init__(self, conf: dict, parent=None):
         super().__init__(parent)
-        self.conf, self.folder = conf, settings.data_dir() / "content"
+        self.conf, self.folder = conf, settings.data_dir() / self.key
         self.state, self.facts, self.fetched, self.size = OFF, {"left": 0, "seen": 0}, 0, 0
         self.engine: Engine | None = None
         self._catalog = self._thumbs = None
@@ -55,14 +57,35 @@ class Seeing(QObject):
 
     @property
     def ready(self) -> bool:
-        return parts.ready(self.folder, MARK)
+        return parts.ready(self.folder, self.mark)
+
+    @property
+    def wanted(self) -> tuple:
+        return parts.CONTENT
+
+    @property
+    def mark(self) -> str:
+        return MARK
+
+    @property
+    def on(self) -> bool:
+        return self.conf[self.key]
+
+    @property
+    def held(self) -> bool:
+        """The user has paused it, or something else was to go first."""
+        return self.conf[self.key + "_paused"]
+
+    def _facts(self, catalog) -> dict[str, int]:
+        return catalog.seen_facts()
 
     @property
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive() and not self._cancel.is_set() and self.state not in (WAITING, PAUSED))
 
     def _keep(self, **values) -> None:
-        self.conf.update(values)
+        """on, paused, after"""
+        self.conf.update({self.key if k == "on" else f"{self.key}_{k}": v for k, v in values.items() if k != "after" or self.key == "content"})
         settings.save(self.conf)
 
     def _now(self, state: str) -> None:
@@ -71,12 +94,12 @@ class Seeing(QObject):
 
     # ---- what the user does
     def turn_on(self) -> None:
-        self._keep(content=True, content_paused=False)
+        self._keep(on=True, paused=False, after=False)
         self.start(self._catalog, self._thumbs)
 
     def turn_off(self, remove: bool) -> None:
         """What has been seen stays in the library, in case it is turned on again."""
-        self._keep(content=False, content_paused=False)
+        self._keep(on=False, paused=False, after=False)
         self.stop()
         with self._making:
             before, engine, self.engine = self._thread, self.engine, None
@@ -93,21 +116,20 @@ class Seeing(QObject):
         self._now(OFF)
 
     def go_on(self) -> None:
-        if self.state == WAITING:
-            return self.first.emit()
-        self._keep(content_paused=False)
-        self.start(self._catalog, self._thumbs)
+        self._keep(paused=False, after=False)
+        self.first.emit()
 
-    def pause(self) -> None:
-        self._keep(content_paused=True)
+    def pause(self, after: bool = False) -> None:
+        """after: only until the other work is done, and then it goes on by itself."""
+        self._keep(paused=True, after=after)
         self._hold(PAUSED)
 
     # ---- the work
     def wait(self, catalog, thumbs) -> None:
         """Something else goes first. How much is left is told meanwhile."""
         self._catalog, self._thumbs = catalog, thumbs
-        if self.conf["content"]:
-            self._hold(PAUSED if self.conf["content_paused"] else WAITING)
+        if self.on:
+            self._hold(PAUSED if self.held else WAITING)
 
     def rest(self) -> None:
         """The pictures on the PC are not shown any more, so nothing is waited for."""
@@ -132,7 +154,7 @@ class Seeing(QObject):
             try:
                 if before:
                     before.join()
-                self._say(cancel, "left", catalog.seen_facts())
+                self._say(cancel, "left", self._facts(catalog))
             except Exception:                   # it is only what is told: the work says what is wrong
                 pass
             finally:
@@ -146,9 +168,9 @@ class Seeing(QObject):
             self._late = self.running
             return
         self._late = False
-        if not self.conf["content"]:
+        if not self.on:
             return self._now(OFF)
-        if self.conf["content_paused"]:
+        if self.held:
             return self._hold(PAUSED)
         before, cancel = self._thread, threading.Event()
         self._cancel = cancel
@@ -159,9 +181,9 @@ class Seeing(QObject):
                 if before:
                     before.join()
                 if not self.ready:
-                    wanted = parts.CONTENT
+                    wanted = self.wanted
                     self.size = parts.size(parts.missing(self.folder, wanted))
-                    if not bring(self.folder, wanted, MARK, cancel, lambda n: self._say(cancel, "fetched", n)):
+                    if not bring(self.folder, wanted, self.mark, cancel, lambda n: self._say(cancel, "fetched", n)):
                         return
                 self._look_through(cancel, catalog, thumbs)
                 self._say(cancel, "over", None)
@@ -207,17 +229,20 @@ class Seeing(QObject):
                 self.start(self._catalog, self._thumbs)
         else:
             cancel.set()
-            self._keep(content_paused=True)     # not again and again: the user presses when it can be tried
+            self._keep(paused=True, after=False)     # not again and again: the user presses when it can be tried
             self._now(PAUSED)
             self.failed.emit(value)
 
     def _running_engine(self) -> Engine:
         with self._making:                      # the work and a search may both be the first to need it
-            if not self.conf["content"]:
+            if not self.on:
                 raise Stopped("turned off")
             if self.engine is None:
-                self.engine = Engine(self.folder, self.folder / parts.LIBRARIES, "look", LOOK_IDLE_S)
+                self.engine = self._make()
             return self.engine
+
+    def _make(self) -> Engine:
+        return Engine(self.folder, self.folder / parts.LIBRARIES, "look", LOOK_IDLE_S)
 
     def _look_through(self, cancel, catalog, thumbs) -> None:
         self._say(cancel, "facts", catalog.seen_facts())
@@ -307,29 +332,25 @@ def words(s: Seeing) -> tuple[str, str]:
     if s.state == WAITING:
         return tr("Innholdssøk venter"), tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if left else ""
     if s.state == PAUSED:
-        return tr("Smart søk er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+        return tr("Innholdssøk venter") if s.conf["content_after"] else tr("Smart søk er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
     return "", ""
 
 
-class ContentDialog(Dialog):
+class AboutDialog(Dialog):
     """What it is, what is fetched and from where, before anything is done."""
 
-    def __init__(self, parent, fetched: bool):
+    def __init__(self, parent, name: str, head_: str, lines: tuple, fetched: bool, size: int, source: str):
         super().__init__(parent)
-        self.setWindowTitle(tr("Smart søk"))
+        self.setWindowTitle(name)
         self.setFixedWidth(520)
         self._marks: list[tuple[QLabel, str]] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(28, 24, 28, 22)
         lay.setSpacing(14)
-        title = QLabel(tr("Søk etter det som er i bildene"))
+        title = QLabel(head_)
         title.setProperty("title", True)
         lay.addWidget(title)
-        for glyph, head, text in (
-                ("search", tr("Skriv det du ser etter"), tr("For eksempel strand, fjell eller barn som bader. Du kan skrive på norsk og mange andre språk.")),
-                ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ordene sendes ikke til noen. Hvert bilde ses på én gang, og det tar en stund første gang. Du kan søke underveis.")),
-                *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(parts.size(parts.CONTENT))), tr("Modellen SigLIP2 fra huggingface.co "
-                   "og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))])):
+        for glyph, head, text in (*lines, *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(size)), source)])):
             row = QHBoxLayout()
             row.setSpacing(16)
             mark = QLabel()
@@ -353,3 +374,11 @@ class ContentDialog(Dialog):
     def restyle(self) -> None:
         for mark, glyph in self._marks:
             mark.setPixmap(icon(glyph, theme().accent, 24).pixmap(QSize(24, 24)))
+
+
+class ContentDialog(AboutDialog):
+    def __init__(self, parent, fetched: bool):
+        super().__init__(parent, tr("Smart søk"), tr("Søk etter det som er i bildene"), (
+            ("search", tr("Skriv det du ser etter"), tr("For eksempel strand, fjell eller barn som bader. Du kan skrive på norsk og mange andre språk.")),
+            ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ordene sendes ikke til noen. Hvert bilde ses på én gang, og det tar en stund første gang. Du kan søke underveis."))),
+            fetched, parts.size(parts.CONTENT), tr("Modellen SigLIP2 fra huggingface.co og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))

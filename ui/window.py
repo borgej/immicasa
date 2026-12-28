@@ -38,7 +38,7 @@ from core.scanner import covers
 from core.video import VideoRelay
 from ui.activity import ActivityLine
 from ui.colour_bar import AtHand, ColourChoice, Counting
-from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WORKING, FaceStrip, Recognition, StartDialog
+from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, FaceStrip, Recognition, StartDialog
 from ui.convert import Maker, Shape
 from ui.info import Portrait
 from ui.export import ExportDialog
@@ -61,7 +61,8 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (signed, MODES, Button, Choice, ShortLabel, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
-from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, count, patterns, told
+from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, patterns, told
+from ui.reading import Reading, TextDialog, words as text_words
 from ui.seeing import ContentDialog, Seeing, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
 from ui.storage import Storage
@@ -323,9 +324,14 @@ class Window(QMainWindow):
         self.recognition.failed.connect(self._faces_stopped)
         self.seeing = Seeing(self.conf, self)
         self.seeing.changed.connect(lambda: self.content_strip.tell(self.local))
-        self.seeing.first.connect(lambda: self.recognition.pause(after=True))
-        self.seeing.changed.connect(lambda: QTimer.singleShot(0, self._faces_after))       # not in the middle of what it is doing
+        self.seeing.first.connect(self._content_first)
+        self.seeing.changed.connect(lambda: QTimer.singleShot(0, lambda: self._others_on(self.seeing)))        # not in the middle of what it is doing
         self.seeing.failed.connect(lambda exc: self.toast(tr("Smart søk stoppet: {why}", why=explain(exc))))
+        self.reading = Reading(self.conf, self)
+        self.reading.changed.connect(lambda: self.text_strip.tell(self.local))
+        self.reading.changed.connect(lambda: QTimer.singleShot(0, lambda: self._others_on(self.reading)))
+        self.reading.first.connect(self._text_first)
+        self.reading.failed.connect(lambda exc: self.toast(tr("Tekstlesingen stoppet: {why}", why=explain(exc))))
         self._writing_words = self._more_words = False
         self._words_told: set[str] = set()      # pictures the user knows about, so that it is not said again and again
         self._closing = threading.Event()
@@ -388,9 +394,9 @@ class Window(QMainWindow):
         self.mode.setMinimumWidth(136)
         self.mode.setAccessibleName(tr("Søk etter"))
         self.where = Choice()                   # the same for the pictures on the PC
-        for said, place in ((tr("Alt"), ANY), (tr("Innhold"), CONTENT), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
+        for said, place in ((tr("Alt"), ANY), (tr("Innhold"), CONTENT), (tr("Tekst i bildet"), IN_IT), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
             self.where.addItem(said, place)
-        self.where.set_glyphs("search", "photos", "file", "folder", "tag", "letters", "people")
+        self.where.set_glyphs("search", "photos", "text", "file", "folder", "tag", "letters", "people")
         self.where.setMinimumWidth(136)
         self.where.setAccessibleName(tr("Søk i"))
         self.where.activated.connect(lambda _i: self._look_where())
@@ -467,6 +473,8 @@ class Window(QMainWindow):
         column.addWidget(self.face_strip)
         self.content_strip = FaceStrip(self.seeing, content_words)
         column.addWidget(self.content_strip)
+        self.text_strip = FaceStrip(self.reading, text_words)
+        column.addWidget(self.text_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
         self.tree.menu_wanted.connect(self._source_menu)
         self.tree.itemClicked.connect(self._clicked_again)
@@ -1265,14 +1273,49 @@ class Window(QMainWindow):
     # ---- persons on the PC
     def _look_for_faces(self) -> None:
         if self.local:
-            if self.conf["faces_after"] and not self.conf["content"]:       # there is nothing to wait for any more
-                self.conf.update(faces_paused=False, faces_after=False)
+            if self.conf["faces_after"] and not self.conf["text" if self.conf["faces_after"] == "text" else "content"]:
+                self.conf.update(faces_paused=False, faces_after="")        # there is nothing to wait for any more
             self.recognition.start(self.catalog, self._friends)
 
-    def _faces_after(self) -> None:
-        """They gave way to the smart search, which is done now, or was stopped."""
-        if self.conf["faces_after"] and self.catalog and self.seeing.state in (DONE, PAUSED, OFF):
-            self.recognition.go_on()
+    def _content_first(self) -> None:
+        if self.recognition.state in (FETCHING, WORKING) or self.conf["faces_after"]:
+            self.recognition.pause(after="content")
+        self._look_for_content()                # the text waits by itself
+
+    def _text_first(self) -> None:
+        """What is going on, or waits for the same, gives way until the text has been read."""
+        if self.recognition.state in (FETCHING, WORKING) or self.conf["faces_after"]:
+            self.recognition.pause(after="text")
+        if self.conf["content"] and self.seeing.state in (FETCHING, WORKING, WAITING):
+            self.seeing.pause(after=True)
+        self._look_for_text()
+
+    def _others_on(self, work: Seeing) -> None:
+        """If it is done now, or was stopped: those that gave way to it go on, and then the next in line."""
+        if not self.catalog or work.state not in (DONE, PAUSED, OFF):
+            return
+        read, after = work is self.reading, self.conf["faces_after"]
+        again = read and self.conf["content_after"]
+        if again:
+            self.conf.update(content_paused=False, content_after=False)
+        if after and (after == "text") == read:
+            self.recognition.go_on()            # and the rest waits for them
+        elif again:
+            self._look_for_content()
+        elif not read:
+            self._look_for_text()
+
+    def _look_for_text(self) -> None:
+        """The last in the line."""
+        after = self.conf["faces_after"]
+        busy = self.recognition.state in (FETCHING, WORKING) or self.seeing.state in (FETCHING, WORKING) or after and after != "text" and self.conf["content"]
+        if busy and self.local and self.catalog:
+            self.reading.wait(self.catalog, self.thumbs)
+        elif not busy and not self.local:
+            self.reading.rest()
+        if self.local and self.catalog and self.conf["text"] and not busy and not self.reading.running:
+            self.reading.start(self.catalog, self.thumbs)
+        self.text_strip.tell(self.local)
 
     def _look_for_content(self) -> None:
         """One at a time: while faces are being found, this waits."""
@@ -1282,8 +1325,39 @@ class Window(QMainWindow):
         elif not busy and not self.local:
             self.seeing.rest()
         if self.local and self.catalog and self.conf["content"] and not busy and not self.seeing.running:
+            if self.conf["content_after"] and not self.conf["text"]:
+                self.conf.update(content_paused=False, content_after=False)
             self.seeing.start(self.catalog, self.thumbs)
         self.content_strip.tell(self.local)
+        self._look_for_text()
+
+    def start_text(self) -> bool:
+        if not parts.usable():
+            self.toast(tr("Tekstlesing virker bare i den ferdige appen, eller med Python 3.13."))
+            return False
+        dialog = TextDialog(self, self.reading)
+        if yes := bool(dialog.exec()):
+            self.conf.update(text=True, text_paused=False)
+            settings.save(self.conf)
+            self._look_for_text()
+            if not self.catalog:
+                self.toast(tr("Tekstlesingen starter når du åpner lokale filer."))
+        dialog.deleteLater()
+        return yes
+
+    def _use_text(self, on: bool, other_model: bool, sure: bool) -> None:
+        """The page in the settings."""
+        if sure and (catalog := self.catalog or self._library()):
+            self.tasks.run(lambda: catalog.sure_of_written(self.conf["text_sure"]), lambda _r: None, self._failed, quiet=True)
+        if on and not self.conf["text"]:
+            self.start_text()
+        elif not on and self.conf["text"]:
+            self.reading.turn_off(self.reading.ready and ask(
+                self, tr("Fjerne det som ble lastet ned?"), tr("Modellen og bibliotekene tar {size} på disken, og kan lastes ned igjen. "
+                "Teksten som er lest, blir liggende, og kan søkes i.", size=file_size(parts.room(self.reading.wanted))), tr("Fjern"), tr("&Behold"), "trash"))
+        elif on and other_model:
+            self.reading.another_model()
+            self._look_for_text()
 
     def start_content(self) -> bool:
         if not parts.usable():
@@ -1319,6 +1393,8 @@ class Window(QMainWindow):
                 self.where.setCurrentIndex(0)
             elif self.seeing.ready:
                 self.tasks.run(self.seeing.warm, lambda _r: None, lambda _e: None, quiet=True)
+        elif self.where.currentData() == IN_IT and not self.conf["text"] and not self.start_text() and not (self.catalog and self.catalog.has_written()):
+            self.where.setCurrentIndex(0)
         self.search.setPlaceholderText(self._hint())
         self._look_up()
 
@@ -1334,6 +1410,8 @@ class Window(QMainWindow):
     def _faces_changed(self) -> None:
         work = self.recognition
         self.face_strip.tell(self.local)
+        if work.state in (FETCHING, WORKING) and self.conf["content_after"]:
+            self.conf.update(content_paused=False, content_after=False)     # in the usual order again
         self._look_for_content()
         text = tr("ImmiCasa kan finne ansiktene i bildene dine og samle dem person for person. Alt skjer på denne PC-en.")
         self.people.tell(*{
@@ -1342,7 +1420,7 @@ class Window(QMainWindow):
             WORKING: ("", "", ""),
             ASKING: (many(work.facts["left"], "Slik ble de første bildene. 1 bilde gjenstår.", "Slik ble de første bildene. {n} bilder gjenstår."),
                      tr("Ta resten"), tr("Fant ingen som er med på flere bilder")),
-            PAUSED: (tr("Ansiktsgjenkjenningen fortsetter når smart søk er ferdig."), tr("Fortsett nå"), tr("Venter")) if self.conf["faces_after"] else
+            PAUSED: (tr("Ansiktsgjenkjenningen fortsetter når det andre arbeidet er ferdig."), tr("Fortsett nå"), tr("Venter")) if self.conf["faces_after"] else
                     (tr("Ansiktsgjenkjenning er satt på pause."), tr("Fortsett"), tr("Satt på pause")),
             DONE: ("", "", "")}[work.state])
         if not self.people.people and work.state in (WORKING, DONE):
@@ -1485,7 +1563,7 @@ class Window(QMainWindow):
         dialog, before, hidden = SettingsDialog(self, self.conf, first), self.conf["gamma"], self._hides()
         before_glass = self.conf["glass"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
-        dialog.follow(self.recognition, self.seeing)
+        dialog.follow(self.recognition, self.seeing, self.reading)
         self._try_server(dialog)
         if debug:
             dialog.show_debug(self)
@@ -1505,6 +1583,7 @@ class Window(QMainWindow):
             self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
             self._use_content(dialog.content.isChecked())
+            self._use_text(dialog.text.isChecked(), dialog.other_reader, dialog.text_sure.value != dialog.was_sure)
             if self.conf["faces"] and dialog.other_model:
                 self.recognition.another_model()
             if self.catalog and self.conf["faces"] and dialog.faces.isChecked() and (dialog.again.isChecked() or dialog.retuned & {"faces_same", "faces_group"}):
@@ -2142,7 +2221,7 @@ class Window(QMainWindow):
     def _library(self) -> Catalog:
         if self.catalog is None:
             self.catalog = Catalog(settings.data_dir() / "library.db", shell.draw, shell.recycle)
-            self.catalog.in_files = self.conf["in_files"]
+            self.catalog.in_files, self.catalog.sure = self.conf["in_files"], self.conf["text_sure"]
             self.catalog.label_shots(*self._shots())
             self.catalog.hidden = self._hidden(True)
         return self.catalog
@@ -2946,7 +3025,7 @@ class Window(QMainWindow):
 
     def _seen_so_far(self) -> str:
         """For a search by what is in the pictures, while there are some nobody has looked at."""
-        facts = self.seeing.facts
+        facts = (self.reading if getattr(self._make, "where", "") == IN_IT else self.seeing).facts
         if not facts["left"]:
             return ""
         return tr("{seen} av {all} er sett gjennom så langt.", seen=number(facts["seen"]), all=pictures(facts["seen"] + facts["left"]))
@@ -2955,7 +3034,7 @@ class Window(QMainWindow):
         if self._seeking and self.local and self._by_colour():
             return tr("Ser etter farger i bildene …")
         if self._on_hits():
-            if self._make.where == CONTENT and self._make.words:
+            if self._make.where in (CONTENT, IN_IT) and self._make.words:
                 return NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")
             return NO_HITS + ("\n" + tr("Velg «Innhold» ved siden av søkefeltet for å søke etter det som er i bildene.") if self.conf["content"] and self.catalog is self.client else "")
         if self.colours.colour:
@@ -4304,6 +4383,7 @@ class Window(QMainWindow):
         self._faces_soon.stop()
         self.recognition.stop()
         self.seeing.stop()
+        self.reading.stop()
         if any([page.busy(self._close_again) for page in self.twins.values()]):
             return self.toast(tr("Rydder duplikater. Appen lukkes når det er gjort."))
         self.conf["cell"] = self.zoom.value()
@@ -4323,6 +4403,7 @@ class Window(QMainWindow):
             self._leave_locked()
             self.recognition.close()
             self.seeing.close()
+            self.reading.close()
             self.sizes.set_client(None)
             self.uploads.abandon()
             self.uploads.tasks.pool.waitForDone(CLOSE_WAIT_MS)

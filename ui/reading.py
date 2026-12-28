@@ -1,0 +1,129 @@
+"""Finding pictures on the PC by what is written in them. Another process reads each one once (core/read.py). It is the last in the line:
+faces and what is in the pictures go first."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtWidgets import QWidget
+
+from core import parts
+from core.catalog import cut_off
+from core.config import COLOUR_TELL_S, FACE_AHEAD, LOOK_IDLE_S
+from core.engine import Engine, Stopped
+from core.language import many, number, tr
+from core.library import file_size, pictures
+from core.scanner import IN_CLOUD
+from ui.colour_bar import _give_way
+from ui.faces import CRASHES, FETCHING, PAUSED, WAITING, WORKING, pixels
+from ui.seeing import AboutDialog, Seeing
+
+
+class Reading(Seeing):
+    key = "text"
+    go_first = tr("Ta dette først. Resten fortsetter etterpå")
+
+    @property
+    def model(self) -> str:
+        return self.conf["text_model"] if self.conf["text_model"] in parts.READERS else "small"
+
+    @property
+    def wanted(self) -> tuple:
+        return parts.reader(self.model)
+
+    @property
+    def mark(self) -> str:
+        return parts.stamp("ppocr6-" + self.model)
+
+    def _facts(self, catalog) -> dict[str, int]:
+        return catalog.written_facts(self.model)
+
+    def another_model(self) -> None:
+        """Everything is read once more. What the other one read can be searched for until then."""
+        self.stop()
+        with self._making:
+            engine, self.engine = self.engine, None
+        if engine:
+            engine.close()
+
+    def _make(self) -> Engine:
+        return Engine(self.folder, self.folder / parts.LIBRARIES, "read", LOOK_IDLE_S)
+
+    def _look_through(self, cancel, catalog, _thumbs) -> None:
+        model = self.model
+        self._say(cancel, "facts", catalog.written_facts(model))
+        passed, away = set(), set()             # pictures that could not be opened now, and folders that are not there
+        crashed, told, engine = 0, time.monotonic(), self._running_engine()
+
+        def draw(row):
+            """The pixels, None for one nobody can draw, or False when it could not be opened now."""
+            path = ""
+            try:
+                if cancel.is_set():
+                    return False
+                path = catalog.path(row[0])
+                if any(path.startswith(f.rstrip("\\") + "\\") for f in list(away)) or os.stat(path).st_file_attributes & IN_CLOUD:
+                    return False
+                return pixels(path)
+            except Exception:                   # not only OSError: it may have left the library
+                if path and (folder := cut_off(path)):
+                    away.add(folder)
+                return False
+        with ThreadPoolExecutor(2, thread_name_prefix="text", initializer=_give_way) as pool:
+            while not cancel.is_set() and (rows := deque(r for r in catalog.unread(model) if r[0] not in passed)):
+                engine.ask("ready")             # if that fails, no picture is to blame
+                waiting: deque = deque()
+                found = []
+                while (rows or waiting) and not cancel.is_set():
+                    while rows and len(waiting) < FACE_AHEAD:
+                        row = rows.popleft()
+                        waiting.append((row, pool.submit(draw, row)))
+                    row, drawn = waiting.popleft()
+                    data = drawn.result()
+                    if data is False:
+                        passed.add(row[0])
+                        continue
+                    try:
+                        found.append((*row, [line[:2] for line in engine.ask("read", *data)] if data else []))
+                    except Stopped:
+                        if cancel.is_set():
+                            break
+                        crashed += 1
+                        if crashed >= CRASHES:
+                            raise
+                        passed.add(row[0])
+                    except ValueError:
+                        passed.add(row[0])
+                    if time.monotonic() - told > COLOUR_TELL_S:
+                        told = time.monotonic()
+                        catalog.set_written(model, found, self.conf["text_sure"])
+                        found = []
+                        self._say(cancel, "facts", catalog.written_facts(model))
+                catalog.set_written(model, found, self.conf["text_sure"])
+        self._say(cancel, "facts", catalog.written_facts(model))
+
+
+def words(r: Reading) -> tuple[str, str]:
+    """What is going on, and how far it has come."""
+    left, seen = r.facts["left"], r.facts["seen"]
+    so_far = tr("{seen} av {all}", seen=number(seen), all=pictures(seen + left)) if left else ""
+    if r.state == FETCHING:
+        return tr("Laster ned tekstlesing"), tr("{part} av {all}", part=file_size(r.fetched), all=file_size(r.size))
+    if r.state == WORKING:
+        return tr("Leser tekst i bildene"), so_far
+    if r.state == WAITING:
+        return tr("Tekstlesing venter"), so_far
+    if r.state == PAUSED:
+        return tr("Tekstlesing er satt på pause"), many(left, "1 bilde gjenstår", "{n} bilder gjenstår") if left else ""
+    return "", ""
+
+
+class TextDialog(AboutDialog):
+    def __init__(self, parent: QWidget, reading: Reading):
+        super().__init__(parent, tr("Tekst i bilder"), tr("Søk etter det som står i bildene"), (
+            ("letters", tr("Skilt, kvitteringer, brev og håndskrift"), tr("Trykt tekst leses best. Håndskrift leses også, men med flere feil. Søket tåler at en bokstav er lest feil.")),
+            ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og teksten sendes ikke til noen. Hvert bilde leses én gang, og det tar en stund første gang. Du kan søke underveis."))),
+            reading.ready, parts.size(reading.wanted), tr("Modellen PP-OCRv6 fra huggingface.co og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))

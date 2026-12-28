@@ -55,6 +55,25 @@ CONTENT = (                                     # for searching by what is in th
     Part("tokenizer.json", _EYE + "textual/tokenizer.json", 34362885, "220c63d496e0c14e63eb656c91e0215e926202e4c74b1f089e09f1920d779b04"),
     *LIBS)
 
+_PADDLE = "https://huggingface.co/PaddlePaddle/PP-OCRv6_"
+READERS = {                                     # for reading what is written: see core/read.py. (finder, reader, letters) as (edition, size, sum)
+    "tiny": (("2ba1506c0380b8f0b03dd142459aac66d4421f6c", 1780590, "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"),
+             ("2612ab37152ae0a677521bae4e1e3d4fb4cf7c30", 4462639, "9ef676d6ed3c88256a2d92c640c44f25b0c40947e111b14b8be8f594091563e6"),
+             (55571, "66170210bad538e83fff3c4a3867e547d6bf20b50d64b20347c4b913f3034ea1")),
+    "small": (("28fe5895c24fd108c19eb3e8479f4ab385fbfc62", 9880512, "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
+              ("b8f84f0b80c529de40b4fbb3544b84fa7233a513", 21159378, "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"),
+              (150579, "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1")),
+    "medium": (("61323801669c338b7891481ec7bac61ce31b576a", 62032837, "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1"),
+               ("50c7eacafc52fa7bcf4194e8cd08e46f8558504b", 76554979, "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba"),
+               (150580, "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129"))}
+
+
+def reader(model: str) -> tuple[Part, ...]:
+    finds, reads, known = READERS[model]
+    where = lambda kind, edition, name: f"{_PADDLE}{model}_{kind}_onnx/resolve/{edition}/{name}"
+    return (Part("detection.onnx", where("det", finds[0], "inference.onnx"), *finds[1:]), Part("recognition.onnx", where("rec", reads[0], "inference.onnx"), *reads[1:]),
+            Part("letters.yml", where("rec", reads[0], "inference.yml"), *known), *LIBS)
+
 
 def of(model: str) -> tuple[Part, ...]:
     edition, files = MODELS[model]
@@ -171,7 +190,7 @@ def _sum(path: Path) -> str:
 def remove(folder: Path) -> None:
     """Everything here was fetched, and can be fetched again."""
     (folder / "ready").unlink(missing_ok=True)
-    for name in {p.name for p in (*of(USUAL), *CONTENT)}:
+    for name in {p.name for p in (*of(USUAL), *CONTENT, *reader("small"))}:
         for path in (folder / name, *folder.glob(name + "*.part")):
             path.unlink(missing_ok=True)
     for name in (LIBRARIES, LIBRARIES + ".new"):

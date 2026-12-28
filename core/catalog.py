@@ -30,7 +30,7 @@ from core.faces import KEPT, SCHEMA as FACES, Faces
 from core.library import NAME, NAME_DOWN, NEWEST, OLDEST, SIZE, SIZES, cache_key
 from core.shared import Shared
 from core.transfer import free_path, safe_name
-from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, fits, below, foldered, named, wild
+from core.wanted import ANY, CAPTION, FOLDER, LABEL, NAME as BY_NAME, PERSON, WRITTEN, fits, below, foldered, named, nearly, plain, wild
 
 ALWAYS, ONCE, NEVER = "always", "once", "never"
 IN_CLOUD = 0x400000 | 0x1000                    # a file attribute in Windows: reading the file would download it
@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS moving (
 CREATE TABLE IF NOT EXISTS originals (path TEXT, size INTEGER, mtime REAL, was_size INTEGER, was_mtime REAL, PRIMARY KEY (size, mtime));
 CREATE TABLE IF NOT EXISTS prints (file TEXT PRIMARY KEY, version TEXT, print BLOB) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS seen (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, v BLOB);
+CREATE TABLE IF NOT EXISTS written (file TEXT PRIMARY KEY, size INTEGER, mtime REAL, model TEXT, lines TEXT, words TEXT);
 CREATE TABLE IF NOT EXISTS apart (a TEXT, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sums (file TEXT PRIMARY KEY, version TEXT, sum TEXT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS unwritten (file TEXT, what TEXT, PRIMARY KEY (file, what)) WITHOUT ROWID;
@@ -187,7 +188,7 @@ class Catalog(Faces):
             db.row_factory = sqlite3.Row
             db.create_function("natural", 1, _natural_kept, deterministic=True)
             db.create_function("initial", 1, initial, deterministic=True)
-            for how in (named, foldered, below, fits):
+            for how in (named, foldered, below, fits, nearly):
                 db.create_function(how.__name__, 2, how, deterministic=True)
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
@@ -532,8 +533,9 @@ class Catalog(Faces):
                     labels = [t for t in known if word in t.casefold()]
                     marks = ", ".join("?" * len(labels))
                     faces, who = self._faces_named(word)
-                    sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})) OR {faces})")
-                    values += [word, *labels, *who]
+                    sql.append(f"(instr(words, ?) OR id IN (SELECT file FROM tags WHERE tag IN ({marks})) OR {faces} "
+                               "OR id IN (SELECT file FROM written WHERE instr(written.words, ?)))")
+                    values += [word, *labels, *who, plain(word) or word]
         for label in f.get("hidden") or ():
             sql.append("id NOT IN (SELECT file FROM tags WHERE tag = ?)")
             values.append(label)
@@ -598,6 +600,9 @@ class Catalog(Faces):
             faces, who = self._faces_named(word)
             sql.append(faces)
             values += who
+        if (where == WRITTEN or where == ANY and not wild(word)) and (read := plain(word)):
+            sql.append("id IN (SELECT file FROM written WHERE words != '' AND nearly(?, words))")
+            values.append(read)
         return f"({' OR '.join(sql)})", values
 
     def buckets(self, by: str = NEWEST, **filters) -> list[dict]:
@@ -673,6 +678,42 @@ class Catalog(Faces):
             with self.write() as db:
                 db.executemany("INSERT OR REPLACE INTO seen (file, size, mtime, v) VALUES (?, ?, ?, ?)", found)
                 db.execute("DELETE FROM seen WHERE file NOT IN (SELECT id FROM files)")
+
+    # ---- what is written in them (core/read.py)
+    _UNREAD = ("FROM files LEFT JOIN written ON file = id AND written.size = files.size AND written.mtime = files.mtime AND written.model = ? "
+               "WHERE whole AND image AND lines IS NULL")
+
+    sure = config.READ_SHOW                     # what the user has chosen is sure enough
+
+    def written_facts(self, model: str) -> dict[str, int]:
+        left = self.db.execute(f"SELECT COUNT(*) {self._UNREAD}", (model,)).fetchone()[0]
+        return {"left": left, "seen": self.db.execute("SELECT COUNT(*) FROM files WHERE whole AND image").fetchone()[0] - left}
+
+    def has_written(self) -> bool:
+        return self.db.execute("SELECT 1 FROM written LIMIT 1").fetchone() is not None
+
+    def unread(self, model: str) -> list[tuple[str, int, float]]:
+        """The pictures this model has not read, as (id, size, time), the newest first."""
+        return [tuple(r) for r in self.db.execute(f"SELECT id, files.size, files.mtime {self._UNREAD} ORDER BY month DESC", (model,))]
+
+    def set_written(self, model: str, found: list[tuple[str, int, float, list[tuple[str, float]]]], sure: float) -> None:
+        """Each line as (words, how sure). All are kept, and those that are sure enough can be searched for."""
+        if found:
+            with self.write() as db:
+                db.executemany("INSERT OR REPLACE INTO written VALUES (?, ?, ?, ?, ?, ?)",
+                               [(i, size, mtime, model, json.dumps(lines, ensure_ascii=False), plain(" ".join(_sure(lines, sure)))) for i, size, mtime, lines in found])
+                db.execute("DELETE FROM written WHERE file NOT IN (SELECT id FROM files)")
+
+    def sure_of_written(self, sure: float) -> None:
+        """Another choice of what is sure enough. Nothing has to be read again."""
+        self.sure = sure
+        with self.write() as db:
+            rows = db.execute("SELECT file, lines FROM written WHERE lines != '[]'").fetchall()
+            db.executemany("UPDATE written SET words = ? WHERE file = ?", [(plain(" ".join(_sure(json.loads(r[1]), sure))), r[0]) for r in rows])
+
+    def written_in(self, asset_id: str, sure: float) -> list[str]:
+        r = self.db.execute("SELECT lines FROM written WHERE file = ?", (asset_id,)).fetchone()
+        return _sure(json.loads(r[0]), sure) if r else []
 
     def those(self, **filters) -> list[str]:
         """The ones that the filters let through."""
@@ -891,7 +932,7 @@ class Catalog(Faces):
         r = self._row(asset_id)
         tags = [t[0] for t in self.db.execute("SELECT tag FROM tags WHERE file = ? ORDER BY tag", (asset_id,))]
         return self._dto(r) | {
-            "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags],
+            "folder": r["folder"], "kept": self._kept(r["path"]) is not None, "tags": [{"id": t, "value": t} for t in tags], "written": self.written_in(asset_id, self.sure),
             "exifInfo": {"make": r["make"], "model": r["model"], "fNumber": r["aperture"], "exposureTime": r["exposure"],
                          "iso": r["iso"], "focalLength": r["focal"], "latitude": r["lat"] if r["at_lat"] is None else r["at_lat"],
                          "longitude": r["lon"] if r["at_lat"] is None else r["at_lon"],
@@ -1696,3 +1737,8 @@ def _ratio(r) -> float:
 def _version(r) -> str:
     """Changes when the file does, so that an old thumbnail is not shown."""
     return f"{r['size']}-{r['mtime']}"
+
+
+def _sure(lines: list, sure: float) -> list[str]:
+    """A single sign is seldom writing."""
+    return [words for words, much in lines if much >= sure and sum(c.isalnum() for c in words) > 1]

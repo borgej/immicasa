@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplicatio
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.language import decimal, tr
-from core.config import FACE, FACT_WIDTH, PORTRAIT
+from core.config import FACE, FACT_WIDTH, PORTRAIT, READ_TOLD
 from core.library import day_title, file_size, clock
 from ui import prefs
 from ui.glass import Menu
@@ -402,6 +402,9 @@ def describe(d: dict) -> list[tuple]:
     if d.get("folder"):
         name = d["folder"].rstrip("\\").rsplit("\\", 1)[-1]
         facts.append(("folder", name, "", ("folder", d["folder"], name)))
+    if lines := d.get("written"):
+        text = "\n".join(lines)
+        facts.append(("text", tr("Tekst i bildet"), text if len(text) <= READ_TOLD else text[:READ_TOLD] + " …", None))
     make, model = x.get("make") or "", x.get("model") or ""
     camera = (model if model.startswith(make) else f"{make} {model}").strip()
     shot = [decimal(f"f/{x['fNumber']:g}") if x.get("fNumber") else "", f"{x['exposureTime']} s" if x.get("exposureTime") else "",

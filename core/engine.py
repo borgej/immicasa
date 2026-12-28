@@ -1,4 +1,4 @@
-"""The other process, where faces are found, or what is in the pictures. It has numpy and onnxruntime; the app itself does not. Qt-free."""
+"""The other process, where faces are found, or what is in the pictures or written in them. It has numpy and onnxruntime; the app itself does not. Qt-free."""
 
 from __future__ import annotations
 
@@ -32,6 +32,8 @@ def _begin(pipe, folder: str, libraries: str, threads: int, what: str) -> None:
     try:
         if what == "look":
             from core import look as work
+        elif what == "read":
+            from core import read as work
         else:
             from core import recognise as work
     except Exception as exc:

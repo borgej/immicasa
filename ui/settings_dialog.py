@@ -19,6 +19,7 @@ from ui.dialogs import show_rights
 from ui.glass import Dialog
 from ui.faces import DONE, OFF, words as faces_words
 from ui.folders import ContactLine
+from ui.reading import words as text_words
 from ui.seeing import words as content_words
 from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
@@ -92,7 +93,7 @@ TUNED = {
     "faces_same": (tr("Likhet for samme person"), tr("Høyere blander sjeldnere to personer, men lar flere ansikter stå uten navn."), C.FACE_SAME_RANGE,
                    percent, C.FACE_SAME),
     "faces_group": (tr("Bilder før en ny person"), tr("Så mange like ansikter må til før noen uten navn vises blant personene."), C.FACE_GROUP_RANGE, str, C.FACE_GROUP)}
-PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")),
+PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")), ("text", "text", tr("Tekst i bilder")),
          ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
 
@@ -197,9 +198,21 @@ class SettingsDialog(Dialog):
         self.faces_immich = Check(tr("Kjenn igjen dem so&m har navn i Immich"), checked=conf["faces_immich"])
         self.faces_immich.setVisible(bool(server))
         self.content = Toggle(tr("Finn bilder ut fra innholdet"), checked=conf["content"])
-        self._works = {}                        # what is known about the work behind the two
-        self.faces_state, self.content_state = QLabel(wordWrap=True), QLabel(wordWrap=True)
-        for state, switch in ((self.faces_state, self.faces), (self.content_state, self.content)):
+        self.text = Toggle(tr("Finn bilder ut fra det som står i dem"), checked=conf["text"])
+        self.reader = Choice()
+        for name, said in (("medium", tr("Størst og tregest")), ("small", tr("Vanlig")), ("tiny", tr("Raskest, flere feil"))):
+            self.reader.addItem(f"{said} (PP-OCRv6 {name}, {file_size(parts.size(parts.reader(name)) - parts.size(parts.LIBS))})", name)
+        self.reader.setCurrentIndex(max(0, self.reader.findData(conf["text_model"] if conf["text_model"] in parts.READERS else "small")))
+        self.reader.setAccessibleName(tr("Modell"))
+        self._reader, self.was_sure = self.reader.currentData(), conf["text_sure"]
+        self.text_sure = Tuner(tr("Hvor sikkert det må være"), tr("Lavere finner mer, også utydelig håndskrift, men gir flere treff på ting som ikke er tekst. Ingenting må leses på nytt."),
+                               C.READ_SHOW_RANGE, percent, C.READ_SHOW, conf["text_sure"])
+        for w in (self.reader, self.text_sure):
+            w.setEnabled(self.text.isChecked())
+            self.text.toggled.connect(w.setEnabled)
+        self._works = {}                        # what is known about the work behind the three
+        self.faces_state, self.content_state, self.text_state = (QLabel(wordWrap=True) for _ in range(3))
+        for state, switch in ((self.faces_state, self.faces), (self.content_state, self.content), (self.text_state, self.text)):
             state.setProperty("muted", True)
             state.hide()
             switch.toggled.connect(self._tell_works)
@@ -310,6 +323,10 @@ class SettingsDialog(Dialog):
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
                 ("content", tr("Smart søk i lokale filer"), tr("Velg «Innhold» ved siden av søkefeltet, og skriv for eksempel strand eller fjell. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),
+                ("text", tr("Tekst i bilder i lokale filer"), tr("Søk som vanlig, eller velg «Tekst i bildet» ved siden av søkefeltet: da finnes også ord der en bokstav er lest feil. Teksten står under «Om bildet». Alt skjer på denne PC-en."),
+                 ((None, self.text), (None, self.text_state))),
+                ("text", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder leses på nytt. Trykt tekst leses best. Håndskrift leses også, men med flere feil."), (("", self.reader),)),
+                ("text", tr("Treff"), "", ((tr("Hvor sikkert det må være"), self.text_sure),)),
                 ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
@@ -331,7 +348,7 @@ class SettingsDialog(Dialog):
                     form.addRow("", field) if len(rows) > 2 else form.addRow(field)
                     continue
                 name = QLabel(label)
-                name.setFixedWidth(FIELD_NAMES[column == "people"])         # the fields line up across the groups
+                name.setFixedWidth(FIELD_NAMES[column in ("people", "text")])         # the fields line up across the groups
                 name.setBuddy(self.gamma if field is light else field)
                 form.addRow(name, field)
                 if isinstance(field, Tuner):
@@ -385,9 +402,10 @@ class SettingsDialog(Dialog):
         for b in (self.ok, self.b_server, self.b_forget):       # they save the rest as well
             b.setEnabled(not self.problem.text())
 
-    def follow(self, recognition, seeing) -> None:
-        """Say below the two switches how it goes."""
-        self._works = {"faces": (recognition, faces_words, recognition.wanted), "content": (seeing, content_words, parts.CONTENT)}
+    def follow(self, recognition, seeing, reading) -> None:
+        """Say below the three switches how it goes."""
+        self._works = {"faces": (recognition, faces_words, recognition.wanted), "content": (seeing, content_words, parts.CONTENT), "text": (reading, text_words, reading.wanted)}
+        reading.changed.connect(self._tell_works)
         recognition.changed.connect(self._tell_works)
         seeing.changed.connect(self._tell_works)
         self._tell_works()
@@ -450,6 +468,10 @@ class SettingsDialog(Dialog):
     def other_model(self) -> bool:
         return self.model.currentData() != self._model
 
+    @property
+    def other_reader(self) -> bool:
+        return self.reader.currentData() != self._reader
+
     def show_debug(self, window) -> None:
         """A page that is not there until it is asked for."""
         if self.debug is None:
@@ -465,4 +487,4 @@ class SettingsDialog(Dialog):
                 "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
-                "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}
+                "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

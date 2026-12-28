@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from datetime import datetime, time, timedelta
 from functools import lru_cache
 from typing import Any
@@ -43,6 +44,7 @@ def fields(wanted: dict[str, Any]) -> dict[str, Any]:
 
 # ---- the pictures on the PC
 ANY, NAME, FOLDER, LABEL, CAPTION, PERSON = "", "name", "folder", "label", "caption", "person"
+WRITTEN = "written"                             # what is written in the picture: see ui/reading.py
 CONTENT = "content"                             # what is in the picture: see ui/seeing.py
 
 
@@ -53,6 +55,34 @@ def _pattern(word: str) -> re.Pattern:
 
 def wild(word: str) -> bool:
     return "*" in word or "?" in word
+
+
+_LOOK_ALIKE = str.maketrans({"ø": "o", "φ": "o", "0": "o", "æ": "ae", "œ": "oe", "1": "l", "|": "l", "i": "l", "ß": "ss"})
+
+
+def plain(text: str) -> str:
+    """Letters that are read for each other become the same, and what is not a letter or a number is a space."""
+    text = unicodedata.normalize("NFKD", text.casefold().translate(_LOOK_ALIKE))
+    return " ".join(re.sub(r"[^\w]+", " ", "".join(c for c in text if not unicodedata.combining(c)).translate(_LOOK_ALIKE)).split())
+
+
+@lru_cache(1 << 17)
+def nearly(word: str, words: str) -> bool:
+    """Whether the word is there, both as from `plain`. In a longer one a letter may be wrong, too many or missing, and in a long one two beside each other."""
+    if word in words:
+        return True
+    may = 0 if len(word) < 5 else 1 if len(word) < 8 else 2
+    return may > 0 and any(abs(len(w) - len(word)) <= may and _apart(word, w) <= may for w in words.split())
+
+
+def _apart(a: str, b: str) -> int:
+    """How long the part is where they differ."""
+    least, n, m = min(len(a), len(b)), 0, 0
+    while n < least and a[n] == b[n]:
+        n += 1
+    while m < least - n and a[-1 - m] == b[-1 - m]:
+        m += 1
+    return max(len(a), len(b)) - n - m
 
 
 def fits(word: str, *texts: str | None) -> bool:

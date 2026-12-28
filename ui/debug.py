@@ -61,7 +61,8 @@ class DebugPage(QWidget):
         w, conf = self.window_, self.window_.conf
         lines = [f"ImmiCasa {__version__}, Qt {qVersion()}, Windows {platform.version()}",
                  f"faces: {w.recognition.state or 'off'}, model {conf['faces_model']}, paused {conf['faces_paused']}, after {conf['faces_after']}",
-                 f"content: {w.seeing.state or 'off'}, paused {conf['content_paused']}"]
+                 f"content: {w.seeing.state or 'off'}, paused {conf['content_paused']}, after {conf['content_after']}",
+                 f"text: {w.reading.state or 'off'}, model {conf['text_model']}, paused {conf['text_paused']}"]
         lines += [f"{name}: " + ", ".join(f"{k} {v if isinstance(v, str) else number(v)}" for k, v in some.items()) for name, some in facts.items()]
         self.state.setText("\n".join(lines))
 
@@ -69,7 +70,7 @@ class DebugPage(QWidget):
         c = self.catalog
 
         def look():
-            return {"faces": c.face_facts(), "content": c.seen_facts(), "library": {"size": file_size(os.stat(c.database).st_size)}}, c.repeated()
+            return {"faces": c.face_facts(), "content": c.seen_facts(), "text": c.written_facts(self.window_.reading.model), "library": {"size": file_size(os.stat(c.database).st_size)}}, c.repeated()
 
         def done(found) -> None:
             if isValid(self):
