@@ -200,6 +200,7 @@ class Canvas(QWidget):
     moved = Signal(QPointF)                     # and dragged to here
     marked = Signal(QRectF)                     # a frame drawn around a face, in fractions
     coloured = Signal()                         # what the glass around it shows has changed
+    over = Signal(object)                       # where in the picture the mouse is, in fractions, or None
 
     def __init__(self):
         super().__init__()
@@ -221,7 +222,8 @@ class Canvas(QWidget):
         self.drawing = False                    # a drag draws on the picture
         self.texts: list[QRectF] = []           # where they are, in fractions, while they can be dragged
         self.text_on = -1                       # the one that is written in
-        self.focus_box: QRectF | None = None    # the face pointed at in the panel
+        self.focus_box: QRectF | None = None    # the face pointed at, here or in the panel
+        self.focus_name = ""                    # written below it
         self._drag = None
         self.detail: QImage | None = None       # the same picture in full size, drawn when zoomed in
         self._area: QRectF | None = None        # the frame being dragged to zoom to, on the screen
@@ -322,6 +324,7 @@ class Canvas(QWidget):
     def show_scale(self, scale: float) -> None:
         self.zoomed_to = None if scale == self.home else min(MAX_ZOOM, scale)
         self.offset = QPointF()
+        self.over.emit(None)
         self._draw()
         self.zoomed.emit()
 
@@ -334,9 +337,18 @@ class Canvas(QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
         self._draw()
 
-    def set_focus_box(self, box: QRectF | None) -> None:
-        self.focus_box = box
-        self._draw()
+    def set_focus_box(self, box: QRectF | None, name: str = "") -> None:
+        if (box, name) != (self.focus_box, self.focus_name):
+            self.focus_box, self.focus_name = box, name
+            self._draw()
+
+    def _tell_over(self, pos: QPointF) -> None:
+        at, on_map = self._here(pos), self.overview.isVisible() and self.overview.geometry().contains(pos.toPoint())
+        self.over.emit(self._fraction(at) if self.target().contains(at) and not on_map else None)
+
+    def leaveEvent(self, e) -> None:
+        self.over.emit(None)
+        super().leaveEvent(e)
 
     def _fraction(self, pos: QPointF) -> QPointF:
         t = self.target()
@@ -430,6 +442,8 @@ class Canvas(QWidget):
                 p.drawRoundedRect(box, 4, 4)
                 p.setPen(QPen(QColor("white"), 2))
                 p.drawRoundedRect(box, 4, 4)
+                if part is self.focus_box and self.focus_name:
+                    self._paint_name(p, self.focus_name, box)
         if 0 <= self.text_on < len(self.texts):
             part = self.texts[self.text_on]
             box = QRectF(r.x() + part.x() * r.width(), r.y() + part.y() * r.height(), part.width() * r.width(), part.height() * r.height())
@@ -488,6 +502,27 @@ class Canvas(QWidget):
                       QRectF(whole.topLeft(), QPointF(whole.right() + 1, split.y())))
         p.drawImage(old, self.before)
         p.setClipRect(whole.adjusted(room.x(), 0, 0, 0) if away.x() else whole.adjusted(0, room.y(), 0, 0))
+
+    def _paint_name(self, p: QPainter, name: str, face: QRectF) -> None:
+        """Below the face, or above it when there is no room, and always where it can be read."""
+        p.setFont(font())
+        room, words = self.free().adjusted(8, 8, -8, -8), p.fontMetrics()
+        name = words.elidedText(name, Qt.TextElideMode.ElideRight, max(40, int(room.width()) - 24))
+        box = QRectF(0, 0, words.horizontalAdvance(name) + 24, words.height() + 12)
+        box.moveCenter(face.center())
+        box.moveTop(face.bottom() + 8)
+        if box.bottom() > room.bottom():
+            box.moveBottom(face.top() - 8)
+        box.moveTop(max(room.top(), min(box.top(), room.bottom() - box.height())))
+        box.moveLeft(max(room.left(), min(box.left(), room.right() - box.width())))
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 190))
+        p.drawRoundedRect(box, 8, 8)
+        p.setPen(QColor("white"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, name)
+        p.restore()
 
     @staticmethod
     def _paint_word(p: QPainter, text: str, room: QRectF) -> None:
@@ -553,6 +588,7 @@ class Canvas(QWidget):
         if self.image is not None and e.button() == prefs.AREA_BUTTONS[prefs.area]:
             self._drag = self.mark = None
             self._area = QRectF(e.position(), e.position())
+            self.over.emit(None)
             return
         if self.marking:
             if e.button() == Qt.MouseButton.LeftButton and self.image is not None:
@@ -585,6 +621,7 @@ class Canvas(QWidget):
             self._area.setBottomRight(e.position())
             return self._draw()
         if self.marking:
+            self.over.emit(None)
             if self._drag is not None:
                 self.mark = QRectF(self._drag, self._fraction(self._here(e.position()))).normalized()
                 self._draw()
@@ -597,7 +634,7 @@ class Canvas(QWidget):
                          S.SizeHorCursor if not grip[1] else
                          S.SizeFDiagCursor if grip[0] == grip[1] else S.SizeBDiagCursor)
             self.setCursor(shape)
-            return
+            return self._tell_over(e.position())
         if self._drag == "draw":
             return self.drew.emit(self._fraction(self._here(e.position())), False)
         if isinstance(self._drag, QPointF):     # a text. A click with a shaky hand does not move it
@@ -662,6 +699,7 @@ class Canvas(QWidget):
         self.zoomed_to = None if new == home else new
         away = (self._here(at) if at else self.free().center()) - self.free().center()
         self.offset = QPointF() if new <= 1 or new == home else away - (away - self.offset) * (self.scale / old)
+        self._tell_over(at) if at else self.over.emit(None)
         self._draw()
         self.zoomed.emit()
 
@@ -1104,6 +1142,7 @@ class Viewer(QWidget):
         self._detail_due = QTimer(self, singleShot=True, interval=DETAIL_WAIT_MS)
         self._detail_due.timeout.connect(lambda: self._want_detail(True))
         self.faces.hovered.connect(self._point_at)
+        self.canvas.over.connect(self._over_picture)
         self.video: Screen | QVideoWidget = Screen()
         self.video.stepped.connect(self.step)
         self.video.began.connect(self._film_began)
@@ -1430,6 +1469,7 @@ class Viewer(QWidget):
             self.leave_full()
             self._stand_still()
         self.editing = on
+        self._point_at(None)
         self.side.setVisible(on)
         if not on:
             self._mend("")
@@ -1953,9 +1993,15 @@ class Viewer(QWidget):
                        lambda faces: ticket == self._ticket and self.faces.show_faces(faces, self.writable),
                        lambda exc: self.notice.emit(tr("Kunne ikke hente ansiktene: {why}", why=explain(exc))))
 
-    def _point_at(self, box: QRectF | None) -> None:
-        same = self.edits == self.saved and not self.tone.straighten and self.canvas.crop is None
-        self.canvas.set_focus_box(box if same else None)
+    def _point_at(self, box: QRectF | None, name: str = "") -> None:
+        same = self.edits == self.saved and not self.tone.straighten and self.tone.look not in FRAMED and self.canvas.crop is None
+        self.canvas.set_focus_box(*(box, name) if same else (None, ""))
+
+    def _over_picture(self, at: QPointF | None) -> None:
+        """Who is under the mouse? The smallest frame, when one lies in another. Not while editing: it would be in the way."""
+        near = [] if at is None or self.editing else [f for f in self.faces.faces if face_box(f).contains(at)]
+        face = min(near, key=lambda f: face_box(f).width() * face_box(f).height(), default=None)
+        self._point_at(face and face_box(face), face and ((face.get("person") or {}).get("name") or tr("Ukjent")) or "")
 
     def _person_id(self, choice: tuple[str | None, str]) -> str:
         """Runs in the background. A new person is only made once, even if the next step must be tried again."""

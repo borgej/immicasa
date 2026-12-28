@@ -102,6 +102,7 @@ class FullScreen(QObject):
                     if not (bar is self._about and self.pinned):
                         self._slide(bar, False)
                 self._pointer(False)
+                self._viewer.canvas.over.emit(None)     # the name of a face goes with the pointer
             return
         self._last, self._moved = pos, time.monotonic()
         self._pointer(True)

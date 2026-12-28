@@ -659,6 +659,42 @@ def test_links_beside_the_picture_and_the_way_back(win):
     assert not win.fake.writes
 
 
+def test_the_name_is_shown_where_the_mouse_is(win):
+    from PySide6.QtTest import QTest
+    small = {**face("f2"), "boundingBoxX1": 60, "boundingBoxX2": 100, "boundingBoxY1": 50, "boundingBoxY2": 90}
+    win.fake.faces = [face(who=person("b", "Bo")), small, {**face("f3", {**person("h", "Hemmelig"), "isHidden": True}), "boundingBoxX1": 300, "boundingBoxX2": 390}]
+    v = viewing(win)
+    c = v.canvas
+
+    def over(x, y):
+        t = c.target()
+        at = QPointF(t.x() + x * t.width(), t.y() + y * t.height())
+        QApplication.sendEvent(c, QMouseEvent(QEvent.Type.MouseMove, at, at, Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+        return c.focus_name
+    assert over(.12, .12) == "Bo" and c.focus_box.left() == .1
+    c.grab()                                            # it can be drawn
+    assert over(.2, .22) == "Ukjent"                    # the smallest one, and nobody knows who it is
+    assert over(.6, .6) == "" and c.focus_box is None
+    assert over(.85, .2) == ""                          # hidden
+    assert over(-.01, .12) == ""                        # beside the picture
+    over(.12, .12)
+    QApplication.sendEvent(c, QEvent(QEvent.Type.Leave))
+    assert c.focus_box is None
+    over(.12, .12)
+    v.step(1)
+    assert c.focus_box is None                          # another picture
+    win.until(lambda: v.info and v.faces.faces)
+    win.fake.faces = [face(who=person("b", "Bo"))]
+    v.faces.show_faces(win.fake.faces, False)
+    assert over(.12, .12) == "Bo"
+    c.zoom(2)                                           # with the keyboard: something else may be there now
+    assert c.focus_box is None
+    c.zoom(0)
+    over(.12, .12)
+    v.toggle_editing()                                  # with the keyboard, and the mouse has not moved
+    assert v.editing and c.focus_box is None and over(.12, .12) == ""
+
+
 def test_faces_can_be_added_named_and_removed(win, monkeypatch):
     from PySide6.QtCore import QRectF
     from ui import viewer as viewer_module
