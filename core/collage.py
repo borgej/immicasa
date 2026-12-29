@@ -105,9 +105,14 @@ def _pile(shapes: Sequence[float], sheet: float, chance: random.Random) -> list[
         w = h * shape / sheet
         least = min(1, *(min(config.COLLAGE_PILE_SHEET, side * config.COLLAGE_PILE_MOST) / size for side, size in ((part.w, w), (part.h, h))))
         w, h = w * least, h * least
-        x, y = (min(1 + (over - 0.5) * size, max((0.5 - over) * size, at + side * (0.5 + chance.uniform(-off, off))))
-                for at, side, size in ((part.x, part.w, w), (part.y, part.h, h)))
-        places.append(Place(x - w / 2, y - h / 2, w, h, chance.uniform(-config.COLLAGE_TILT, config.COLLAGE_TILT)))
+        angle = chance.uniform(-config.COLLAGE_TILT, config.COLLAGE_TILT)
+        cos, sin = math.cos(math.radians(angle)), abs(math.sin(math.radians(angle)))
+        wide, high = w * cos + h * sin / sheet, h * cos + w * sheet * sin          # from corner to corner when it leans
+        fits = min(1, (1 + 2 * over) / wide, (1 + 2 * over) / high)
+        w, h, wide, high = w * fits, h * fits, wide * fits, high * fits
+        x, y = (min(1 + over - size / 2, max(size / 2 - over, at + side * (0.5 + chance.uniform(-off, off))))
+                for at, side, size in ((part.x, part.w, wide), (part.y, part.h, high)))
+        places.append(Place(x - w / 2, y - h / 2, w, h, angle))
     return places
 
 

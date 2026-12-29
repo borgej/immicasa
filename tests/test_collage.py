@@ -56,8 +56,14 @@ def test_a_pile_covers_the_sheet_and_hides_nobody(sheet):
     for shapes in ([1.5] * 24, [s for s in MIXED * 2 if s < 3]):
         for count in (2, 4, 6, 8, 13, 20):
             for seed in range(4):
-                empty, least = seen(arranged("pile", shapes[:count], sheet, seed), sheet)
-                assert empty < (.13 if count > 3 else .35) and least > .45, (count, seed)
+                places = arranged("pile", shapes[:count], sheet, seed)
+                empty, least = seen(places, sheet)
+                assert empty < (.13 if count > 6 else .25 if count > 3 else .35) and least > .45, (count, seed)
+                for p in places:                # and the corners stay inside, or nearly
+                    c, s = math.cos(math.radians(p.angle)), abs(math.sin(math.radians(p.angle)))
+                    wide, high = p.w * c + p.h * s / sheet, p.h * c + p.w * sheet * s
+                    x, y = p.x + p.w / 2, p.y + p.h / 2
+                    assert min(x - wide / 2, y - high / 2, 1 - x - wide / 2, 1 - y - high / 2) > -.006, (count, seed)
 
 
 class Shelf:
