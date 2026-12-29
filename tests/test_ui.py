@@ -600,6 +600,18 @@ def face(ident="f1", who=None):
             "boundingBoxX1": 40, "boundingBoxY1": 30, "boundingBoxX2": 120, "boundingBoxY2": 120}
 
 
+def test_people_and_labels_come_before_the_folders_in_the_side_list(win, monkeypatch):
+    real = win.client.folder_tree
+    monkeypatch.setattr(win.client, "folder_tree", lambda: real() or [{"id": "/a", "name": "a", "parent": None, "count": 1}])
+    monkeypatch.setattr(win.client, "tags", lambda: [{"id": "t", "name": "Tur", "value": "Tur", "parentId": None}])
+    win.reload(tree_only=True)
+    root = win.tree.invisibleRootItem()
+    order = lambda: [root.child(i).text(0) for i in range(root.childCount())]
+    win.until(lambda: "Etiketter" in order() and "Mapper" in order())
+    assert order()[:5] == ["Alle bilder", "Alle videoer", "Med stjerne", "Denne dagen", "Personer"]
+    assert order()[order().index("Kart"):order().index("Mapper") + 1] in (["Kart", "Etiketter", "Mapper"], ["Kart", "Steder", "Etiketter", "Mapper"])
+
+
 def test_people_in_the_side_list(win):
     win.conf["people_by"] = "name"
     win.fake.people = [person("a", "Åse"), person("b", "bo"), person("c", "Carl"), person("d", "")]

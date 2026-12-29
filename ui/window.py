@@ -2740,16 +2740,11 @@ class Window(QMainWindow):
                                     self._videos[1] if self._videos[0] is self.client else None, "movie")
         add(root, tr("Med stjerne"), ("timeline", tr("Med stjerne"), {"isFavorite": True}), None, "star", "red")
         add(root, tr("Denne dagen"), ("today",), None, "today", "yellow")
-        if self.local and self.conf["shots"]:
-            add(root, tr("Skjermbilder"), ("shots",), self.client.labelled(self._shots()[1]), "crop", "blue")
         self.viewer.people = [p for p in people if p["name"] and not p["isHidden"]]
         named = [p for p in self.viewer.people if p.get("count") != 0]
         self.people.fill([p for p in people if (p["count"] if self.local else p["name"] or p["isHidden"])], self.local)
         self._show_name()
         self._faces_changed()
-        self.tree.map_item = add(root, tr("Kart"), ("map",), None, "place", "green")
-        if folders:
-            self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         node = add(root, tr("Personer"), ("people",), len(named) or None, "people", "pink")
         if self.local:
             self._person_counts = {p["id"]: p["count"] for p in named}
@@ -2758,15 +2753,19 @@ class Window(QMainWindow):
         self._kind_counts = {}                  # there may be new pictures
         for p in in_order(named, self.conf["people_by"], self._person_counts):
             add(node, p["name"], ("person", p["id"]), self._person_counts.get(p["id"]))
+        if self.local and self.conf["shots"]:
+            add(root, tr("Skjermbilder"), ("shots",), self.client.labelled(self._shots()[1]), "crop", "blue")
+        self.tree.map_item = add(root, tr("Kart"), ("map",), None, "place", "green")
+        if tags:
+            self.tree.add_tags(add(root, tr("Etiketter"), glyph="tag", color="green"), tags)
+        if folders:
+            self.tree.add_folders(add(root, tr("Mapper"), glyph="folder", color="blue"), folders)
         if self._as_shown["kind"]:
             QTimer.singleShot(0, self, self._count_kind)
         if self.albums:
             node = add(root, tr("Album"), glyph="album", color="yellow")
             for a in sorted(self.albums, key=lambda a: a["albumName"].casefold()):
                 add(node, a["albumName"] or tr("Uten navn"), ("album", a["albumName"], a["id"]), a["assetCount"])
-        if tags:
-            node = add(root, tr("Etiketter"), glyph="tag", color="green")
-            self.tree.add_tags(node, tags)
         node = self.tree.years_item = add(root, tr("År"), glyph="year", color="blue")
         years: dict[str, list[Section]] = {}
         for s in view.sections:
