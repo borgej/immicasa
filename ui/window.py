@@ -725,7 +725,7 @@ class Window(QMainWindow):
         self.viewer.notice.connect(self.toast)
         self.viewer.stored.connect(self._something_else)
         self.viewer.stored.connect(self.write_words)
-        self.viewer.people_changed.connect(self._persons_named)
+        self.viewer.people_changed.connect(self._faces_edited)
         self.viewer.cover_changed.connect(self._persons_changed)
         self.viewer.likeness = lambda image, box, but="": self.recognition.hint(self.catalog, image, box, but)
         self.viewer.carried.connect(self._carry)
@@ -1535,6 +1535,14 @@ class Window(QMainWindow):
             self.reload()                       # albums, stars and labels too
         if self.conf["faces"]:
             self._look_for_faces()
+
+    def _faces_edited(self) -> None:
+        """Somebody was added to the picture that is looked at, or taken from it. It may not belong among those behind it any more."""
+        filters = self.box.view_data and self.box.view_data.filters or {}
+        if filters.get("personId") or filters.get("personIds") or self._on_hits() and (self.local or self.wanted.get("people")):
+            self._due = True
+            self._catch_up()
+        self._persons_named()
 
     def _persons_named(self) -> None:
         """By the user: strangers may be known now."""

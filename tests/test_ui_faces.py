@@ -589,6 +589,47 @@ def test_a_person_is_shown_with_the_face_that_is_chosen(lib, monkeypatch):
     lib.until(lambda: forgotten)
 
 
+def test_a_picture_leaves_the_person_it_was_taken_from(lib, monkeypatch):
+    from ui import viewer as viewer_module
+    turn_on(lib)
+    monkeypatch.setattr(viewer_module, "ask", lambda *_a, **_k: True)
+    red, blue = (p["id"] for p in sorted(lib.people.people, key=lambda p: -p["count"]))
+
+    def take_away():
+        v = lib.viewer
+        lib.until(lambda: v.faces.faces)
+        gone = v.asset.id
+        v._remove_face(v.faces.faces[0])
+        lib.until(lambda: not v.faces.faces)
+        return gone
+    lib._open_person(red, "")
+    lib.until(lambda: len(lib.box.loaded_assets()) == 4)
+    lib.box.go_to((0, 1))
+    lib._open_viewer()
+    gone = take_away()
+    assert len(lib.box.loaded_assets()) == 4 and lib.viewer.asset.id == gone    # nothing moves while it is looked at
+    lib._close_viewer()
+    lib.until(lambda: len(lib.box.loaded_assets()) == 3)
+    assert gone not in {a.id for a in lib.box.loaded_assets()} and lib._person_shown() == red and not lib.b_back.isHidden()
+
+    lib._open_person(blue, "")                  # and when it is the only one left, and the user is quicker than the library
+    lib.until(lambda: len(lib.box.loaded_assets()) == 3)
+    for left in (2, 1, 0):
+        lib.box.go_to((0, 0))
+        lib._open_viewer()
+        lib.until(lambda: lib.viewer.faces.faces)
+        lib.viewer._remove_face(lib.viewer.faces.faces[0])
+        lib._close_viewer()
+        lib.until(lambda left=left: len(lib.box.loaded_assets()) == left and not lib._on_way)
+
+    lib.open_source("local")                    # other pictures are not fetched again because of it
+    lib.until(lambda: len(lib.box.loaded_assets()) == 11 and not lib._on_way)
+    lib.box.go_to(next((si, k) for si, s in enumerate(lib.box.view_data.sections) for k, a in enumerate(s.assets) if lib.client.faces(a.id)))
+    lib._open_viewer()
+    take_away()
+    assert not lib._due
+
+
 def test_a_new_look_takes_everything_and_forgets_nothing(lib):
     assert len(faces_module.moments(60_000)) == 20 and len(faces_module.moments(60_000, 1, 600)) == 60
     assert len(faces_module.moments(7_200_000)) == 40 and len(faces_module.moments(7_200_000, 1, 600)) == 600
