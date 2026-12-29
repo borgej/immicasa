@@ -212,7 +212,7 @@ Found something wrong, or miss something? [Open an issue](https://github.com/bor
 
 ## Photographs
 
-The pictures in the screenshots are from [Unsplash](https://unsplash.com), by way of [Lorem Picsum](https://picsum.photos).
+The pictures in the screenshots are everyday photos from [Flickr](https://www.flickr.com), found with [Openverse](https://openverse.org). Those who took them have given them to everyone ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Thank you!
 
 ## License
 
