@@ -1679,5 +1679,12 @@ WORDS: dict[str, str] = {
     "Det er ingenting å ta vare på ennå.": "There is nothing to keep yet.",
     "Spill av eller pause (mellomrom)": "Play or pause (Space)",
     "{what} (Shift+mellomrom)": "{what} (Shift+Space)",
+    "Fant ingen med navnet «{name}»": "Nobody with the name “{name}”",
+    "1 skjult person har dette navnet.": "1 hidden person has this name.",
+    "{n} skjulte personer har dette navnet.": "{n} hidden people have this name.",
+    "Kanskje det er skrevet på en annen måte.": "Maybe it is spelled another way.",
+    "Vis &dem": "Show &them",
+    "Vis &personen": "Show the &person",
+    "Vis &alle": "Show &all",
     "Datoen er som før.": "The date is as it was.",
 }

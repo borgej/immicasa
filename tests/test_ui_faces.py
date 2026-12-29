@@ -589,6 +589,36 @@ def test_a_person_is_shown_with_the_face_that_is_chosen(lib, monkeypatch):
     lib.until(lambda: forgotten)
 
 
+def test_a_name_that_nobody_has(lib):
+    page = lib.people
+    lib._show_people()
+    page.filter.setText("x")
+    assert page.nobody.isHidden()               # there is nobody at all, and that is said already
+    page.filter.clear()
+    one = lambda n, name, away=False: {"id": str(n), "name": name, "isHidden": away, "count": 5 - n}
+    page.fill([one(0, "Ane"), one(1, "Bo"), one(2, "Carl", True), one(3, "Carla", True), one(4, "", True)], True)
+    shown, says = lambda: [i.text() for i in page._shown()], lambda: (page.nobody.title.text(), page.nobody.text.text(), page.nobody.act.text())
+    page.filter.setText("an")
+    assert shown() == ["Ane"] and page.nobody.isHidden()
+    page.filter.setText(" <b>jan-he ")
+    assert not page.nobody.isHidden() and says()[0] == "Fant ingen med navnet «<b>jan-he»" and says()[2] == "Vis &alle"
+    page.fill(page.people, True)                # the list came again
+    assert not page.nobody.isHidden()
+    page.nobody.act.click()
+    assert page.nobody.isHidden() and shown() == ["Ane", "Bo"] and not page.filter.text()
+    page.filter.setText("carl")
+    assert says()[1:] == ("2 skjulte personer har dette navnet.", "Vis &dem")
+    page.nobody.act.click()
+    assert shown() == ["Carl", "Carla"] and page.hidden.isChecked() and page.nobody.isHidden()
+    page.hidden.setChecked(False)
+    page.filter.setText("carla")
+    assert says()[1:] == ("1 skjult person har dette navnet.", "Vis &personen")
+    page.filter.setText("y" * 300)
+    assert len(says()[0]) < 70
+    page.filter.clear()
+    assert page.nobody.isHidden()
+
+
 def test_a_picture_leaves_the_person_it_was_taken_from(lib, monkeypatch):
     from ui import viewer as viewer_module
     turn_on(lib)

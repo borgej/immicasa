@@ -19,7 +19,7 @@ from ui.theme import CAPTION, Button, Check, Choice, font, icon, mark, paint_ico
 SPEC = Qt.ItemDataRole.UserRole
 COUNT, GLYPH, COLOR, HIDDEN, CHOSEN = SPEC + 1, SPEC + 2, SPEC + 3, SPEC + 4, SPEC + 5
 ROW, INDENT, EDGE = 36, 18, 8
-INVITE = 440
+INVITE, NAME_SHOWN = 440, 22              # its width, and so many letters of a name that nobody has
 LOOK_MS = 120                                   # after scrolling, before those on the screen are fetched
 TREE_ALPHA, TREE_DOTS = 110, (1, 2)              # the lines between what belongs together. A row is a whole number of dots
 ARROW = 20                                      # kept free on every row, so that the numbers stand in line
@@ -287,8 +287,9 @@ class Faces(QListWidget):
 class _Invite(QWidget):
     """In the middle of the page while there are no faces to show."""
 
-    def __init__(self, page: QWidget):
+    def __init__(self, page: QWidget, glyph: str = "people"):
         super().__init__(page)
+        self._glyph = glyph
         self.sign, self.title, self.text, self.act = QLabel(), QLabel(), QLabel(wordWrap=True), QPushButton()
         self.title.setProperty("title", True)
         self.text.setProperty("muted", True)
@@ -305,7 +306,7 @@ class _Invite(QWidget):
         self.hide()
 
     def restyle(self) -> None:
-        self.sign.setPixmap(icon("people", theme().muted, 40).pixmap(QSize(40, 40)))
+        self.sign.setPixmap(icon(self._glyph, theme().muted, 40).pixmap(QSize(40, 40)))
 
     def tell(self, title: str, text: str, action: str) -> None:
         self.title.setText(title)
@@ -386,6 +387,10 @@ class PeoplePage(QWidget):
         self.act.clicked.connect(self.pressed)
         self.invite = _Invite(self)
         self.invite.act.clicked.connect(self.pressed)
+        self.nobody = _Invite(self, "search")       # nobody has the name that is typed
+        self.nobody.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.nobody.title.setWordWrap(True)
+        self.nobody.act.clicked.connect(self._show_others)
         self.list.itemActivated.connect(lambda item: self._show_chosen() if self.chosen_ones else self._choose(item))
         self.list.chosen.connect(self._turn)
         self.list.everyone.connect(self._choose_everyone)
@@ -509,6 +514,31 @@ class PeoplePage(QWidget):
         text = self.filter.text().strip().casefold()
         for i in range(self.list.count()):
             self.list.item(i).setHidden(text not in self.list.item(i).text().casefold())
+        self._tell_nobody()
+
+    def _away_too(self) -> int:
+        """How many of the hidden ones have the name that is typed, while they are not shown."""
+        text = self.filter.text().strip().casefold()
+        return 0 if self.hidden.isChecked() else sum(p["isHidden"] and text in p["name"].casefold() for p in self.people)
+
+    def _tell_nobody(self) -> None:
+        text = self.filter.text().strip()
+        nobody = bool(self.people and text and not self._shown())
+        if nobody:
+            away, short = self._away_too(), text if len(text) <= NAME_SHOWN else text[:NAME_SHOWN].rstrip() + "…"
+            self.nobody.tell(tr("Fant ingen med navnet «{name}»", name=short),
+                             many(away, "1 skjult person har dette navnet.", "{n} skjulte personer har dette navnet.") if away else tr("Kanskje det er skrevet på en annen måte."),
+                             tr("Vis &dem") if away > 1 else tr("Vis &personen") if away else tr("Vis &alle"))
+            self.nobody.place()
+        self.nobody.setVisible(nobody)
+
+    def _show_others(self) -> None:
+        """The hidden ones with this name, or everyone again."""
+        if self._away_too():
+            self.hidden.setChecked(True)
+        else:
+            self.filter.clear()
+        self.filter.setFocus()
 
     # ---- names on this PC
     def tell(self, note: str, action: str, title: str = "") -> None:
@@ -533,9 +563,11 @@ class PeoplePage(QWidget):
         super().resizeEvent(e)
         self._look.start()
         self.invite.place()
+        self.nobody.place()
 
     def restyle(self) -> None:
         self.invite.restyle()
+        self.nobody.restyle()
 
     # ---- choosing several
     def _show_head(self) -> None:
