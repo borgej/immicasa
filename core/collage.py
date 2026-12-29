@@ -88,16 +88,25 @@ def _grid(shapes: Sequence[float], sheet: float, whole: bool) -> list[Place]:
             for i in range(n)]
 
 
+def _own_parts(shapes: Sequence[float], sheet: float) -> list[Place]:
+    """The sheet divided in rows or in columns, whichever suits the shapes best."""
+    def off(places: list[Place]) -> float:
+        return sum(math.log(p.w * sheet / p.h / s) ** 2 for p, s in zip(places, shapes))
+    columns = [Place(p.y, p.x, p.h, p.w) for p in _mosaic([1 / s for s in shapes], 1 / sheet)]
+    return min(_mosaic(shapes, sheet), columns, key=off)
+
+
 def _pile(shapes: Sequence[float], sheet: float, chance: random.Random) -> list[Place]:
-    """Thrown on the table: spread evenly, and then a little off."""
-    cells = _grid(shapes, sheet, False)
-    area = min(config.COLLAGE_PILE_MOST, config.COLLAGE_PILE / len(shapes))         # of the sheet, for each
-    places = []
-    for shape, cell in zip(shapes, cells):
-        h = math.sqrt(area * sheet / shape)
+    """Thrown on the table: each has a part of the sheet to itself, and is a little larger than that, so that the
+    table is covered and nobody is hidden by the others."""
+    places, off, over = [], config.COLLAGE_OFF, config.COLLAGE_PILE_OUT
+    for shape, part in zip(shapes, _own_parts(shapes, sheet)):
+        h = math.sqrt(part.w * part.h * sheet * config.COLLAGE_PILE / shape)
         w = h * shape / sheet
-        x, y = (at + size * (0.5 + chance.uniform(-config.COLLAGE_OFF, config.COLLAGE_OFF)) for at, size in ((cell.x, cell.w), (cell.y, cell.h)))
-        x, y = min(1 - w * 0.45, max(w * 0.45, x)), min(1 - h * 0.45, max(h * 0.45, y))         # may go a little over the edge
+        least = min(1, *(min(config.COLLAGE_PILE_SHEET, side * config.COLLAGE_PILE_MOST) / size for side, size in ((part.w, w), (part.h, h))))
+        w, h = w * least, h * least
+        x, y = (min(1 + (over - 0.5) * size, max((0.5 - over) * size, at + side * (0.5 + chance.uniform(-off, off))))
+                for at, side, size in ((part.x, part.w, w), (part.y, part.h, h)))
         places.append(Place(x - w / 2, y - h / 2, w, h, chance.uniform(-config.COLLAGE_TILT, config.COLLAGE_TILT)))
     return places
 

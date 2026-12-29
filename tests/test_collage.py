@@ -1,3 +1,4 @@
+import math
 import random
 
 import pytest
@@ -35,6 +36,28 @@ def test_the_middle_one_is_the_largest_and_a_pile_is_the_same_again():
     assert max(places, key=lambda p: p.w * p.h) == places[0] and places[0].x == .25
     assert arranged("pile", MIXED, 1.5, 4) == arranged("pile", MIXED, 1.5, 4) != arranged("pile", MIXED, 1.5, 5)
     assert arranged("mosaic", [], 1.5) == []
+
+
+def seen(places, sheet, fine=30):
+    """How much of the sheet is empty, and how much is seen of the one that is hidden the most."""
+    turned = [((p.x + p.w / 2) * sheet, p.y + p.h / 2, p.w * sheet / 2, p.h / 2, math.cos(math.radians(p.angle)), math.sin(math.radians(p.angle))) for p in places]
+    wide, on_top, empty = round(fine * sheet), [0] * len(places), 0
+    for n in range(wide * fine):
+        x, y = (n % wide + .5) / fine, (n // wide + .5) / fine
+        here = [k for k, (cx, cy, w, h, c, s) in enumerate(turned) if abs((x - cx) * c + (y - cy) * s) < w and abs((y - cy) * c - (x - cx) * s) < h]
+        if here:
+            on_top[here[-1]] += 1
+        empty += not here
+    return empty / (wide * fine), min(k / (4 * w * h * fine * fine) for k, (_x, _y, w, h, _c, _s) in zip(on_top, turned))
+
+
+@pytest.mark.parametrize("sheet", [16 / 9, .7])
+def test_a_pile_covers_the_sheet_and_hides_nobody(sheet):
+    for shapes in ([1.5] * 24, [s for s in MIXED * 2 if s < 3]):
+        for count in (2, 4, 6, 8, 13, 20):
+            for seed in range(4):
+                empty, least = seen(arranged("pile", shapes[:count], sheet, seed), sheet)
+                assert empty < (.13 if count > 3 else .35) and least > .45, (count, seed)
 
 
 class Shelf:
