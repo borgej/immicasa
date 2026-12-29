@@ -15,10 +15,12 @@ def test_who_made_it_and_where_the_links_go(win, monkeypatch):  # noqa: F811
     def look(dialog):
         from PySide6.QtWidgets import QLabel
         seen.extend(x.text() for x in dialog.findChildren(QLabel))
+        dialog.b_terms.click()
         dialog.b_coffee.click()
         dialog.b_source.click()
         return 0
     monkeypatch.setattr(AboutDialog, "exec", look)
     win.show_about()
-    assert opened == [config.COFFEE, config.SOURCE]
+    assert opened == [config.TERMS, config.COFFEE, config.SOURCE]
+    assert config.TERMS in open("LICENSE", encoding="utf-8").read()          # the same terms in both places
     assert any("BJSolutions" in x for x in seen) and any(__version__ in x for x in seen)

@@ -641,7 +641,7 @@ class StartDialog(Dialog):
                 ("people", tr("Samler ansikter som ligner"), tr("Du gir dem navn, og ImmiCasa kjenner dem igjen i nye bilder.")),
                 ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ansiktene sendes ikke til noen. Du kan sette arbeidet på pause når du vil.")),
                 *([] if fetched else [("download", tr("Laster ned {size}", size=file_size(parts.size(parts.of(model)))), tr("Modellen InsightFace {model} fra huggingface.co, "
-                   "som er bare for ikke-kommersiell bruk, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene.", model=model))]),
+                   "som er gitt fri bare til ikke-kommersiell forskning, og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene.", model=model))]),
                 ("photos", tr("Prøver på {n} først", n=pictures(FACE_TRY)), tr("Så ser du om det er nyttig før resten av bildene blir gått gjennom."))):
             row = QHBoxLayout()
             row.setSpacing(16)

@@ -227,6 +227,10 @@ The pictures in the screenshots are everyday photos from [Flickr](https://www.fl
 
 ## License
 
-[MIT](LICENSE). ImmiCasa uses [Qt for Python](https://doc.qt.io/qtforpython-6/) (PySide6), which has its own license, the LGPL.
+ImmiCasa is free of charge for you at home, and for schools, charities, public institutions and any other use that is not commercial. You may change it and share it on the same terms. **Commercial use is not allowed.** The terms are the [PolyForm Noncommercial License 1.0.0](LICENSE). Versions up to and including 0.56.6 were released under the MIT license, and still are.
+
+ImmiCasa builds on what others have made, under their own licenses: [Qt for Python](https://doc.qt.io/qtforpython-6/) (LGPL), [FFmpeg](https://ffmpeg.org/) (LGPL), [Python](https://www.python.org/) and [HTTPX](https://www.python-httpx.org/). All of them, with the full texts, are in the app under **About ImmiCasa → Libraries and licenses**.
+
+The models for faces, content and text are not in the app. They are fetched when you turn them on, and have their own terms. The face models from [InsightFace](https://github.com/deepinsight/insightface#license) are released for non-commercial research only.
 
 ImmiCasa is not made by or connected to Immich or Google.
