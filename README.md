@@ -1,11 +1,11 @@
 <p align="center"><img src="ImmiCasa.png" width="128" alt=""></p>
+<h1 align="center">ImmiCasa</h1>
 <p align="center">
   <a href="https://github.com/borgej/immicasa/actions/workflows/tests.yml"><img src="https://github.com/borgej/immicasa/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/borgej/immicasa/actions/workflows/security.yml"><img src="https://github.com/borgej/immicasa/actions/workflows/security.yml/badge.svg" alt="Security"></a>
   <a href="https://github.com/borgej/immicasa/actions/workflows/release.yml"><img src="https://github.com/borgej/immicasa/actions/workflows/release.yml/badge.svg" alt="Release"></a>
   <a href="https://github.com/borgej/immicasa/releases/latest"><img src="https://img.shields.io/github/v/release/borgej/immicasa?label=latest%20release" alt="Latest release"></a>
 </p>
-<h1 align="center">ImmiCasa</h1>
 <p align="center">A Windows photo app in the spirit of Google Picasa, for the pictures on your PC and on your own <a href="https://immich.app">Immich</a> server.</p>
 
 ![The library, with the list for finding pictures by colour](docs/bibliotek.png)
