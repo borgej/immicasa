@@ -22,8 +22,12 @@ def test_each_kind_is_counted_once(tmp_path):
 
 def made(win) -> None:  # noqa: F811
     open_local(win)
-    for a in win.box.loaded_assets():
-        assert not win.thumbs.fetch(win.client, a.cache_key, "asset", a.id).isNull()
+    thumbs, assets = win.thumbs, win.box.loaded_assets()
+    thumbs.want([(a.cache_key, "asset", a.id) for a in assets], replace=False)
+    # none may still be on its way in: it would be put on the disk after they were cleared
+    win.until(lambda: all(a.cache_key in thumbs._memory for a in assets) and not (thumbs._queue or thumbs._extra or thumbs._busy))
+    for a in assets:
+        assert not thumbs.fetch(win.client, a.cache_key, "asset", a.id).isNull()
     assert any(win.thumbs._dir.glob("*/*-*"))
 
 

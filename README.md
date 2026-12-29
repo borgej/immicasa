@@ -114,6 +114,16 @@ Your pictures on a map:
 
 ![Pictures on a map](docs/kart.jpg)
 
+## People
+
+Faces are found on your own PC, and those who are in many pictures are gathered by themselves. Give them a name, and see all the pictures of each:
+
+![Everyone with a name, and how many pictures they are in](docs/personer.jpg)
+
+| ![The people in a picture, in the panel beside it](docs/ansikt.jpg) | ![Choosing who it is, with the one it looks like first](docs/hvem.jpg) |
+| :---: | :---: |
+| Who is in the picture, in the panel beside it. | Who is this? The one it looks like comes first. |
+
 ## Faces, content and text
 
 All three are found on your own PC, and you choose the model and how thorough it is:
@@ -212,7 +222,7 @@ Found something wrong, or miss something? [Open an issue](https://github.com/bor
 
 ## Photographs
 
-The pictures in the screenshots are everyday photos from [Flickr](https://www.flickr.com), found with [Openverse](https://openverse.org). Those who took them have given them to everyone ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Thank you!
+The pictures in the screenshots are everyday photos from [Flickr](https://www.flickr.com), found with [Openverse](https://openverse.org). Those who took them have given them to everyone ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). The names of the people are made up. Thank you!
 
 ## License
 
