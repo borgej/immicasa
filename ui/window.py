@@ -918,10 +918,11 @@ class Window(QMainWindow):
             self._change(lambda: c.put_places(before), done)
 
     def show_about(self) -> None:
-        dialog = AboutDialog(self)
-        if dialog.exec() == AboutDialog.LOOK:
-            self.updates.look(asked=True)
+        dialog = AboutDialog(self, self.updates)
+        answer = dialog.exec()
         dialog.deleteLater()
+        if answer == AboutDialog.UPDATE:
+            self._update()
 
     def look_for_update(self) -> None:
         """When the app starts, unless the user has turned it off."""

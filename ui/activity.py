@@ -6,7 +6,7 @@ import ctypes
 import time
 
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from core.language import tr
@@ -19,6 +19,34 @@ def still() -> bool:
     on = ctypes.c_int(1)
     ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
     return not on.value
+
+
+class Ring(QWidget):
+    """Goes round while something is waited for. It stands still when animations are off in Windows, so there must be words beside it."""
+
+    def __init__(self, size: int):
+        super().__init__()
+        self.setFixedSize(size, size)
+        self.setAccessibleName(tr("Arbeider"))
+        self._tick = QTimer(self, interval=16)
+        self._tick.timeout.connect(self.update)
+
+    def showEvent(self, _e) -> None:
+        if not still():
+            self._tick.start()
+
+    def hideEvent(self, _e) -> None:
+        self._tick.stop()
+
+    def paintEvent(self, _e) -> None:
+        p, t = QPainter(self), theme()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        p.setPen(QPen(t.line, 2))
+        p.drawEllipse(box)
+        p.setPen(QPen(t.accent, 2, c=Qt.PenCapStyle.RoundCap))
+        turn = time.monotonic() / BUSY_ROUND_S % 1 if self._tick.isActive() else 0
+        p.drawArc(box, round((90 - 360 * turn) * 16), -100 * 16)
 
 
 class ActivityLine(QWidget):

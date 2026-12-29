@@ -24,6 +24,7 @@ class Updates(QObject):
     changed = Signal()
     told = Signal(float)                        # how much has been fetched, 0 to 1
     said = Signal(str)                          # something the user should know
+    answered = Signal(str, str)                 # to the one who asked: "new", "none" or "failed", and the words
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -32,31 +33,43 @@ class Updates(QObject):
         self.ready = None                       # the file that takes the place of this one when the app has closed
         self.by_hand = False                    # the app cannot write where it is
         self.tasks, self._cancel, self._asking = Tasks(self), Event(), False
+        self._waited = False                    # the user waits for the answer
 
     def look(self, auto: bool = False, asked: bool = False) -> None:
         """auto: fetch it as well. asked: the user waits for an answer, also when there is nothing new."""
-        if self._asking or self.state in (FETCHING, READY):
+        if self.state in (FETCHING, READY):
+            if asked:
+                self._answer()
+            return
+        self._waited |= asked                   # it may be looking already, since the app started
+        if self._asking:
             return
         self._asking = True
 
         def done(release) -> None:
-            self._asking = False
+            self._asking, waited, self._waited = False, self._waited, False
             if self.state in (FETCHING, READY):    # the user was faster
-                return
+                return self._answer() if waited else None
             self.release = release
             self.state, self.problem = FOUND if release else "", ""
             self.changed.emit()
             if release and auto and release.file and update.program():
                 self.fetch()
-            elif asked:
-                self.said.emit(tr("ImmiCasa {version} er kommet. Knappen øverst henter den.", version=release.version) if release else
-                               tr("Du har den nyeste versjonen."))
+            if waited:
+                self._answer()
 
         def failed(exc: Exception) -> None:
-            self._asking = False
-            if asked:
-                self.said.emit(tr("Fikk ikke sett etter ny versjon: {why}", why=update.reason(exc)))
+            self._asking, waited, self._waited = False, self._waited, False
+            if waited:
+                self.answered.emit("failed", tr("Fikk ikke sett etter ny versjon: {why}", why=update.reason(exc)))
         self.tasks.run(update.newer, done, failed)
+
+    def _answer(self) -> None:
+        if not self.release:
+            return self.answered.emit("none", tr("Du har den nyeste versjonen."))
+        version = self.release.version
+        self.answered.emit("new", tr("ImmiCasa {version} er hentet.", version=version) if self.state == READY else
+                           tr("ImmiCasa {version} hentes nå.", version=version) if self.state == FETCHING else tr("ImmiCasa {version} er kommet.", version=version))
 
     def fetch(self) -> None:
         if self.state != FOUND:

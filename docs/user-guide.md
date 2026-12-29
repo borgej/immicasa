@@ -300,7 +300,7 @@ Under **Immich** you see whether the app is connected to the server, and what is
 
 When the app starts, it asks GitHub whether there is a newer version. If there is, **New version** turns up at the top right. Press it to see what is new and to fetch it. You can go on using the app meanwhile. The new version is used from the next time the app starts, or at once with **Restart**.
 
-In the settings you can turn the question off, or choose **Update automatically**. Then the new version is fetched without asking, and used from the next start. **Look for a new version** is also in **About ImmiCasa** in the menu at the top right.
+In the settings you can turn the question off, or choose **Update automatically**. Then the new version is fetched without asking, and used from the next start. **Look for a new version** is also in **About ImmiCasa** in the menu at the top right. The answer comes in the same window, with **Update** if there is one.
 
 The file is only used if it is exactly the one GitHub says it is. If something goes wrong, you keep the version you have. If ImmiCasa has several windows open, the new version is put in place when the last one is closed.
 

@@ -298,7 +298,7 @@ Under **Immich** ser du om appen er koblet til serveren, og hva som er galt hvis
 
 Når appen starter, spør den GitHub om det finnes en nyere versjon. Gjør det det, dukker **Ny versjon** opp øverst til høyre. Trykk på den for å se hva som er nytt, og for å hente den. Du kan bruke appen imens. Den nye versjonen brukes fra neste gang appen starter, eller med en gang hvis du velger **Start på nytt**.
 
-I innstillingene kan du slå av spørsmålet, eller velge **Oppdater uten å spørre**. Da hentes den nye versjonen av seg selv, og brukes fra neste start. **Se etter ny versjon** finnes også i **Om ImmiCasa** i menyen øverst til høyre.
+I innstillingene kan du slå av spørsmålet, eller velge **Oppdater uten å spørre**. Da hentes den nye versjonen av seg selv, og brukes fra neste start. **Se etter ny versjon** finnes også i **Om ImmiCasa** i menyen øverst til høyre. Svaret kommer i samme vindu, med **Oppdater** hvis det finnes en.
 
 Filen brukes bare hvis den er nøyaktig den GitHub oppgir. Går noe galt, beholder du versjonen du har. Har du flere vinduer av ImmiCasa åpne, kommer den nye versjonen på plass når det siste lukkes.
 

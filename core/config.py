@@ -91,6 +91,7 @@ SETTINGS_WIDTH, SETTINGS_INDEX, SETTINGS_ROW = 800, 190, 38
 FIELD_NAMES, TUNER_WORDS = (130, 180), 80       # the words before the fields, and after a slider
 LOCKED_SIZE = 1100, 760
 ABOUT_ICON = 72
+ANSWER_SIGN = 16                # the ring or the sign before the words about a newer version
 CREDITS_SIZE, CREDITS_LIST, CREDITS_ROW = (860, 620), 210, 28       # the window with licenses, and the names in it
 FIRST_YEAR = 1800               # no picture is older
 DIALOG_TEXT = 360               # how wide the words of a small question may be
