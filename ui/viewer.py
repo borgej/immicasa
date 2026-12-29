@@ -1155,7 +1155,7 @@ class Viewer(QWidget):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.canvas)
         self.stack.addWidget(self.video)
-        self.b_play = button("pause", "", self._toggle_play, tr("Spill av eller pause"))
+        self.b_play = button("pause", "", self._toggle_play, tr("Spill av eller pause (mellomrom)"))
         self.seek = Slider(Qt.Orientation.Horizontal)
         self.seek.setAccessibleName(tr("Sted i videoen"))
         self.seek.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # the arrow keys still browse after a click on it
@@ -1619,7 +1619,8 @@ class Viewer(QWidget):
         on = bool(self.asset and self.asset.favorite)
         self.b_star.set_glyph("star_fill" if on else "star")
         self.b_star.setAccessibleName(tr("Fjern stjerne") if on else tr("Sett stjerne"))
-        self.b_star.setToolTip(tr("{what} (mellomrom)", what=self.b_star.accessibleName()))
+        what = self.b_star.accessibleName()     # the space bar alone plays a video
+        self.b_star.setToolTip(tr("{what} (Shift+mellomrom)", what=what) if self.asset and not self.asset.is_image else tr("{what} (mellomrom)", what=what))
 
     def refresh_labels(self, ids: set[str]) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
@@ -3160,6 +3161,9 @@ class Viewer(QWidget):
             (self._redo_one if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else self._undo_one)()
         elif ctrl and e.key() == K.Key_Y:
             self._redo_one()
+        elif e.key() == K.Key_Space and self.asset and not self.asset.is_image and not e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            if not e.isAutoRepeat():            # held down it would flicker between the two
+                self._toggle_play()
         elif e.key() == K.Key_Space and self.b_star.isEnabled() and self.asset:
             self.star_wanted.emit(self.asset)
         elif e.key() == K.Key_Delete and self.asset and not self.in_trash:

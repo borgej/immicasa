@@ -36,7 +36,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Faces:** name faces (those that are known are suggested while you type), add people by dragging a frame, or remove them from the picture.
 - **Viewing first:** the picture opens without tools. Press **Edit** (E) to get them on the left, and **Done** to go back.
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
-- **Video and animations:** click the video to pause it, and once more to go on. Double-click for full screen. Click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
+- **Video and animations:** click the video or press Space to pause it, and once more to go on. Double-click for full screen. Click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
 - **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn (also Ctrl+R, or a right-click), mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
 - **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
 - **Overview:** when you are zoomed in on a picture or a video, a small one at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
@@ -324,7 +324,8 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | Ctrl+Shift+C | Copy the edit from the picture, to use on others |
 | F11 | Full screen |
 | M, up / down arrow | Sound off / on and volume, while you watch a video |
-| Space | Star |
+| Space | Star. While you watch a video: pause / play |
+| Shift+Space | Star on the video you watch |
 | Alt + underlined letter | The button or menu choice with that letter |
 | T | Labels on the picture or the selected pictures |
 | Ctrl+A | Select all the pictures in the view, or none |

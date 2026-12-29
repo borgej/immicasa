@@ -7,7 +7,8 @@ from array import array
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtTest import QTest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -451,6 +452,17 @@ def test_a_person_is_in_a_video_once_and_can_be_added_by_hand(lib, monkeypatch):
     v.b_person.click()
     v.b_play.click()                            # the video is wanted after all
     assert not v.canvas.marking and v.stack.currentWidget() is v.video
+    playing, stars = lambda: v.player.playbackState() == v.player.PlaybackState.PlayingState, []
+    v.star_wanted.disconnect()
+    v.star_wanted.connect(stars.append)
+    was = playing()
+    QTest.keyClick(v, Qt.Key.Key_Space)
+    lib.until(lambda: playing() != was)
+    QTest.keyClick(v, Qt.Key.Key_Space)
+    lib.until(lambda: playing() == was)
+    assert not stars and "Shift" in v.b_star.toolTip()
+    QTest.keyClick(v, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)      # the star has a key here too
+    assert stars == [v.asset] and playing() == was
     v.b_person.click()
     where = v._held[1]
     answer(monkeypatch, viewer_module, None, "Ola")

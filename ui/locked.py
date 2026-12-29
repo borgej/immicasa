@@ -158,7 +158,7 @@ class LockedWindow(Dialog):
         self.b_back = Button("back", tr("&Tilbake"), slot=self._close_picture, kind="plain")
         self.b_before = Button("left", tip=tr("Forrige bilde"), slot=lambda: self._step(-1))
         self.b_after = Button("right", tip=tr("Neste bilde"), slot=lambda: self._step(1))
-        self.b_play = Button("pause", tip=tr("Spill av eller pause"), slot=self._play_or_pause)
+        self.b_play = Button("pause", tip=tr("Spill av eller pause (mellomrom)"), slot=self._play_or_pause)
         self.seek = Slider(Qt.Orientation.Horizontal)
         self.seek.setAccessibleName(tr("Tidslinje"))
         self.seek.valueChanged.connect(lambda v: self.player and self.seek.isSliderDown() and self.player.setPosition(v))

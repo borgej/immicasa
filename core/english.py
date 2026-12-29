@@ -280,7 +280,6 @@ WORDS: dict[str, str] = {
     "Endre &etiketter": "Edit l&abels",
     "&Legg til person": "Add &person",
     "Bildetekst": "Caption",
-    "Spill av eller pause": "Play or pause",
     "Sted i videoen": "Position in the video",
     "Stjerne (mellomrom)": "Star (Space)",
     "&Papirkurv": "&Trash",
@@ -1678,5 +1677,7 @@ WORDS: dict[str, str] = {
     "1 bilde med stjerne, etikett, bildetekst eller album.": "1 picture with a star, a label, a caption or an album.",
     "{n} bilder med stjerne, etikett, bildetekst eller album.": "{n} pictures with a star, a label, a caption or an album.",
     "Det er ingenting å ta vare på ennå.": "There is nothing to keep yet.",
+    "Spill av eller pause (mellomrom)": "Play or pause (Space)",
+    "{what} (Shift+mellomrom)": "{what} (Shift+Space)",
     "Datoen er som før.": "The date is as it was.",
 }

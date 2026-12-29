@@ -36,7 +36,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
-- **Video og animasjoner:** klikk på videoen for å sette den på pause, og en gang til for å fortsette. Dobbeltklikk gir fullskjerm. Klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
+- **Video og animasjoner:** klikk på videoen eller trykk mellomrom for å sette den på pause, og en gang til for å fortsette. Dobbeltklikk gir fullskjerm. Klikk på tidslinjen for å gå dit i videoen, eller dra. Står fokus på tidslinjen (Tab), går piltastene fem sekunder om gangen. Lydstyrken settes på samme måte og huskes. Video kan starte av seg selv og spilles i løkke (se innstillingene). GIF og WebP spilles av.
 - **Lys, effekter og zoom i en video:** trykk **Rediger** (E) mens den spiller for å rotere (også med Ctrl+R eller høyreklikk), speile og endre lys, farge og effekt. Zoom med Ctrl og musehjulet eller knappene nederst, og dra for å flytte deg rundt. Hold inne knappen med to piler for å se den som den var, og trykk **Original** for å begynne på nytt. Bare visningen endres, aldri filen, og neste gang du åpner videoen, er den som før.
 - **Zoom:** dra en ramme med musehjulet trykket inn, så fyller området vinduet. Et klikk gir vanlig størrelse igjen. I innstillingene velger du om bilder vises hele, uten forstørring, i full bredde, i full høyde, slik at de fyller vinduet eller i faktisk størrelse (100 %), og om zoomen skal beholdes når du blar.
 - **Oversikt:** når du er zoomet inn på et bilde eller en video, viser et lite bilde nederst til venstre hvor du er. Klikk eller dra i det for å flytte deg. Med **Skarpe piksler ved høy zoom** i innstillingene vises hvert punkt som en firkant i stedet for å glattes ut.
@@ -322,7 +322,8 @@ Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I inns
 | Ctrl+Shift+C | Kopier redigeringen fra bildet, til bruk på andre |
 | F11 | Fullskjerm |
 | M, pil opp / ned | Lyd av / på og lydstyrke, når du ser en video |
-| Mellomrom | Stjerne |
+| Mellomrom | Stjerne. Når du ser en video: pause / spill av |
+| Shift+Mellomrom | Stjerne på videoen du ser |
 | Alt + understreket bokstav | Knappen eller menyvalget med den bokstaven |
 | T | Etiketter på bildet eller de valgte bildene |
 | Ctrl+A | Velg alle bildene i visningen, eller ingen |

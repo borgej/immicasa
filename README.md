@@ -17,14 +17,14 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - One wall with all your pictures by month, and a timeline to travel in. Thumbnails in their own shape, or all of them in squares of the same size. Switch between *Locally* (this PC) and *Immich* at the top.
 - Full screen, film strip, slide show, and zoom to an area, with a small overview of where in the picture you are.
-- Video, also from old cameras: zoom in while it plays and drag to look around, turn it the right way up, and click to pause. Animated GIF and WebP play too.
+- Video, also from old cameras: zoom in while it plays and drag to look around, with the same small overview, turn it the right way up, and click or press Space to pause. Animated GIF and WebP play too.
 - A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
 - “On this day” shows today's date in every year.
 - Open pictures from Explorer in a window of their own that starts quickly, also from folders outside the library.
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden with one click. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name. Choose between three models, and tune how strict it is.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden from the settings. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name. Choose between three models, and tune how strict it is.
 - **Text in pictures on the PC:** find receipts, signs, letters and notes by what is written in them, handwriting too. Turned on in the settings, and nothing is sent anywhere. Videos too, if you want, and a click takes you to the place in the video.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
@@ -45,6 +45,8 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - People: faces are found on your own PC, also in videos, and those from Immich are shown too. Name, join and hide people, also right where their pictures are shown, choose their main picture, and see the pictures where several are together. Set how thoroughly faces are looked for in pictures and in videos.
 - Correct when and where pictures were taken, one or many at a time, without changing the files.
 - Rename many files and move them to other folders, with undo.
+- Choose which folders to include by ticking them, and which of them to keep up to date.
+- A backup of what you have done with local pictures: people and faces, albums, stars, labels and captions in one file, which can be brought back if you start over or get a new PC.
 - Clean up duplicates, both those on the PC and those Immich has found, with the best picture suggested.
 
 **Immich and export**
@@ -62,6 +64,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - Finding faces, text and content goes on in the background, one after the other. You see how far it has come in the side list and on the button in the taskbar, and can pause it.
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
 - English and Norwegian, and shortcuts for nearly everything.
+- See how much space the app uses, for what and where, and clear the thumbnails if you like.
 - Tells you when there is a new version, and updates itself if you like.
 
 ## What you can do with a picture
@@ -83,6 +86,10 @@ Undo and redo every step, or go back to the original. You can copy the light, co
 Many of the effects work on videos too, while they play. The file is not changed:
 
 ![A video shown with an effect](docs/video-effekter.jpg)
+
+Zoom in while a video plays, and drag to look around. The small overview shows where you are:
+
+![Zoomed in on a video, with an overview in the corner](docs/video-zoom.jpg)
 
 All the EXIF data in a picture can be seen, and changed in JPEG and PNG on the PC:
 
@@ -115,11 +122,23 @@ All three are found on your own PC, and you choose the model and how thorough it
 | :---: | :---: | :---: |
 | ![The settings for people](docs/innstillinger.jpg) | ![The settings for smart search](docs/innstillinger-sok.jpg) | ![The settings for text in pictures](docs/innstillinger-tekst.jpg) |
 
-## Collages
+## Folders, space and backup
+
+Tick the folders you want. The settings show what the app keeps on the PC, and save what you have done with the pictures in a file:
+
+| Folders | Local data | Backup |
+| :---: | :---: | :---: |
+| ![Choosing folders](docs/mapper.jpg) | ![What the app keeps on the PC](docs/innstillinger-data.jpg) | ![The settings for backup](docs/innstillinger-kopi.jpg) |
+
+## Collages and printing
 
 Choose several pictures to put them together:
 
 ![Making a collage](docs/kollasj.jpg)
+
+Print pictures and collages, and see every page first:
+
+![Printing four pictures on a page](docs/utskrift.jpg)
 
 ## Your pictures are safe
 
