@@ -223,6 +223,10 @@ FACEFILM_LEAST = 70             # pixels: a smaller face is only a blur
 FACEFILM_MANY, FACEFILM_MANY_FIRST, FACEFILM_MOST = (25, 50, 100, 200), 1, 400  # pictures to choose between, the first choice, and the most
 FACEFILM_SMALL, FACEFILM_TELL_MS = 900, 250     # the pictures in the window, and how often new ones are let in
 FACEFILM_TEXT, FACEFILM_SHADE = 0.04, 0x50000000        # the height of the date, and what dims the picture behind
+# A GIF or MP4 of several pictures
+ANIM_SIZES = (640, 960, 1280)               # the longest side of the pictures, in pixels
+ANIM_EACH, ANIM_EACH_RANGE = 10, (3, 40)    # tenths of a second for each picture, and the range
+ANIM_MOST = 40                              # the most pictures in one GIF or MP4
 PRINT_MARGIN, PRINT_MARGIN_MOST, PRINT_GAP = 10, 40, 4       # millimetres: around the pictures, and between them
 LOG_MOST, LOG_TELL_S = 200_000, 60       # characters in the log of mistakes, and seconds between each time the user is told
 TRASH_STEP, TRASH_TOLD = 100, 30        # files between each time the library is brought up to date, and from how many it is shown how far it has come

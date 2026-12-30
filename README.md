@@ -36,6 +36,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping.
 - Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
 - Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save, print or use as wallpaper.
+- Movies from your pictures: a GIF that plays everywhere, or a smaller MP4, with your own delay and size.
 - Printing, with one to sixteen pictures on each page and a preview of every page.
 - Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 
@@ -141,11 +142,14 @@ Tick the folders you want. The settings show what the app keeps on the PC, and s
 | :---: | :---: | :---: |
 | ![Choosing folders](docs/mapper.jpg) | ![What the app keeps on the PC](docs/innstillinger-data.jpg) | ![The settings for backup](docs/innstillinger-kopi.jpg) |
 
-## Collages and printing
+## Collages, movies and printing
 
 Choose several pictures to put them together:
 
 ![Making a collage](docs/kollasj.jpg)
+
+Make a movie from them too: a GIF that plays everywhere, or a smaller MP4. You choose how long each
+picture shows and the size, and the movie is saved as a new file — the originals are never touched.
 
 Print pictures and collages, and see every page first:
 
@@ -199,7 +203,6 @@ The order may change, and there are no dates.
 
 **Next**
 
-- **Animations and videos** made of several pictures: GIF and MP4.
 - **Scanning of old paper photos:** find every picture on the scanner glass, straighten and cut them out, suggest which way is up, refresh faded colours in a copy, and give the whole pile a date and a theme. Negatives and slides are to be looked into.
 - **Text size** that follows the setting in Windows.
 

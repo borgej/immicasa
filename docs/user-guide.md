@@ -245,6 +245,18 @@ with the others around it, grid, pile, contact sheet with file names, and all on
 
 The pictures you chose are not changed.
 
+## Movie
+
+Choose two or more pictures and press **Animation** at the bottom, or right-click. Each picture stands
+still for a while, then the next one comes, and the whole loops.
+
+- **GIF** plays everywhere and has no sound; **MP4** is smaller and for video players.
+- Set how long each picture stands still (0,3 to 4,0 seconds) and the size (640, 960 or 1280 pixels on the longest side).
+- The pictures are centred on a white sheet with the shape of the first picture, and a picture that cannot be had in full quality leaves the sheet white.
+- **Save …** writes the new file — in your Movies or Pictures folder — without touching the originals.
+
+A movie can have up to 40 pictures.
+
 ## Read-only
 
 The app starts read-only. Everything that could change something on the server is then stopped before it is sent.

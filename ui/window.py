@@ -51,7 +51,7 @@ from ui.map import MapPage
 from ui.debug import KEYS
 from ui.moment import MomentDialog, shifted
 from ui.about import AboutDialog
-from ui import batch, collage, dragging, facefilm, film, prefs, printing, render, shell
+from ui import anim, batch, collage, dragging, facefilm, film, prefs, printing, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -610,6 +610,7 @@ class Window(QMainWindow):
         self.b_album = Button("album", tr("Legg i &album"), tr("Legg bildene i et album"), self.add_to_album)
         self.b_many = Button("edit", tr("Redi&ger"), tr("Endre de valgte bildene på en gang (Ctrl+E)"), self.edit_many)
         self.b_collage = Button("collage", tr("Ko&llasj"), tr("Sett de valgte bildene sammen til ett"), self.make_collage)
+        self.b_anim = Button("movie", tr("&Bildefilm"), tr("Sett de valgte bildene sammen til en film"), self.make_anim)
         self.b_place = Button("place", tr("Ste&d"), tr("Velg på kartet hvor bildene er tatt"), self.place_pictures)
         self.b_export = Button("export", tr("E&ksporter"), tr("Lagre kopier i en mappe (Ctrl+Shift+S)"), self.export)
         self.b_print = Button("print", tr("Skriv &ut"), tr("Skriv ut de valgte bildene (Ctrl+P)"), self.print_pictures)
@@ -635,7 +636,7 @@ class Window(QMainWindow):
         bottom.addStretch(1)
         bottom.addSpacing(10)
         self._tray_words = {b: b.text() for b in (
-            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export, self.b_print, self.b_upload, self.b_trash)}
+            self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_anim, self.b_place, self.b_export, self.b_print, self.b_upload, self.b_trash)}
         self._tray_tips = {b: b.toolTip() for b in self._tray_words}
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
@@ -3476,6 +3477,7 @@ class Window(QMainWindow):
         self.b_trash.setEnabled(bool(n) and writable)
         self.b_export.setEnabled(bool(n))
         self.b_collage.setEnabled(n > 1)
+        self.b_anim.setEnabled(n > 1)
         self.b_print.setEnabled(bool(n))
         self.b_place.setEnabled(bool(n) and writable and not trash_view)
         for b in (self.b_star, self.b_label, self.b_album, self.b_many, self.b_place):
@@ -3520,9 +3522,9 @@ class Window(QMainWindow):
         menu = Menu(self)
         for b, slot in ((self.b_hold, self.hold), (self.b_star, self.star), (self.b_label, self.label),
                         (self.b_album, self.add_to_album), (self.b_many, self.edit_many),
-                        (self.b_collage, self.make_collage), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
+                        (self.b_collage, self.make_collage), (self.b_anim, self.make_anim), (self.b_place, self.place_pictures), (self.b_export, self.export), (self.b_trash, self.trash)):
             words = tr("&Gjenopprett") if b is self.b_trash and self.box.view_data and self.box.view_data.trash else self._tray_words[b]     # the buttons may be bare
-            words += " …" if b in (self.b_label, self.b_album, self.b_many, self.b_collage, self.b_place, self.b_export) else ""
+            words += " …" if b in (self.b_label, self.b_album, self.b_many, self.b_collage, self.b_anim, self.b_place, self.b_export) else ""
             words += {self.b_hold: "\tCtrl+H", self.b_star: "\t" + tr("Mellomrom"), self.b_label: "\tT", self.b_many: "\tCtrl+E", self.b_export: "\tCtrl+Shift+S", self.b_trash: "\tDelete"}.get(b, "")
             menu.addAction(icon(b.glyph), words, slot).setEnabled(b.isEnabled())
             if b is self.b_export:
@@ -4441,6 +4443,35 @@ class Window(QMainWindow):
             return Path(name) if name else None
         save(settings.data_dir() / "bakgrunn.jpg" if wall else
              where(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)) / (tr("Kollasj") + ".jpg")))
+
+    def make_anim(self) -> None:
+        """A GIF or MP4 where each picture stands still for a while, and the whole loops."""
+        items, c = [a for a in self.tray() if a.is_image], self.client
+        if not c:
+            return
+        if len(items) < 2:
+            return self.toast(tr("Velg minst to bilder til filmen."))
+        if len(items) > config.ANIM_MOST:
+            return self.toast(tr("En film kan ha høyst {most} bilder.", most=config.ANIM_MOST))
+        dialog = anim.AnimDialog(self, items, anim.Look.kept(self.conf["anim"]))
+        yes, look = dialog.exec(), dialog.look
+        dialog.deleteLater()
+        if not yes:
+            return self.box.setFocus()
+        self.conf["anim"] = look.stored
+        self._save_soon.start()
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation if not look.gif else QStandardPaths.StandardLocation.PicturesLocation)
+        where = QFileDialog.getSaveFileName(self, tr("Lagre bildefilmen"), str(Path(folder) / (transfer.safe_name(tr("Bildefilm")) + (".mp4" if not look.gif else ".gif"))),
+                                            "GIF (*.gif)" if look.gif else "MP4 (*.mp4)")[0]
+        if not where:
+            return self.box.setFocus()
+        path = Path(where)
+
+        def done(result) -> None:
+            if result and result[0]:
+                lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(result[1])) if result[1] else ""
+                self.toast(tr("Lagret «{name}» i {folder}.", name=result[0].name, folder=path.parent) + lacks)
+        self._transfer(tr("Lager filmen …"), lambda progress, cancel: anim.made(c, items, look, path, progress, cancel), done)
 
     def show_person_with(self) -> None:
         """The person whose pictures these are gets the face in the chosen one."""

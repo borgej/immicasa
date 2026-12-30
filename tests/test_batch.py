@@ -646,6 +646,7 @@ def test_enter_on_cancel_cancels(win):  # noqa: F811
 def test_dialogs_have_a_letter_for_each_choice(win):  # noqa: F811
     from PySide6.QtGui import QKeySequence as Q
     from PySide6.QtWidgets import QAbstractButton, QLabel
+    from ui.anim import AnimDialog
     from ui.dialogs import LabelDialog, PersonDialog
     from ui.folders import FolderDialog, Welcome
     from ui.export import ExportDialog
@@ -654,7 +655,7 @@ def test_dialogs_have_a_letter_for_each_choice(win):  # noqa: F811
     items = win.box.loaded_assets()
     for d in (BatchDialog(win, win.client, win.tasks, items, ("a.jpg", Tone(look="sepia"))), RenameDialog(win, [(win.paths[0], "")]),
               SettingsDialog(win, win.conf), ExportDialog(win, win.client, win.tasks, items), LabelDialog(win, 2, ["Ferie"], []), PersonDialog(win, [], win.thumbs),
-              window_module.ConnectDialog("", win), Welcome(win), FolderDialog(win, {}, win.tasks)):
+              window_module.ConnectDialog("", win), Welcome(win), FolderDialog(win, {}, win.tasks), AnimDialog(win, items)):
         d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         d.show()
         texts = [b.text() for b in d.findChildren(QAbstractButton) if b.isVisible()] + [x.text() for x in d.findChildren(QLabel) if x.buddy()]
@@ -683,7 +684,7 @@ def test_the_menu_of_a_picture_has_a_letter_for_each_choice(win, monkeypatch):  
     win.resize(1000, 600)                       # the buttons at the bottom are without words, but not the menu
     assert not win.b_hold.text()
     win._context_menu(QPoint())
-    assert len(seen) == 21 and all(seen) and len(set(seen)) == 21, seen
+    assert len(seen) == 22 and all(seen) and len(set(seen)) == 22, seen
     seen.clear()
     win.box.go_to((0, 0))
     win._open_viewer()

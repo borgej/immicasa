@@ -243,6 +243,18 @@ andre rundt, rutenett, bunke, kontaktark med filnavn, og alle oppå hverandre.
 
 Bildene du valgte, endres ikke.
 
+## Bildefilm
+
+Velg to eller flere bilder og trykk **Bildefilm** nederst, eller høyreklikk. Hvert bilde står i et stykk tid,
+så kommer det neste, og hele filmen går igjen.
+
+- **GIF** spiller overalt og har ingen lyd; **MP4** er mindre og for videospillere.
+- Still inn hvor lenge hvert bilde står (0,3 til 4,0 sekunder) og størrelsen (640, 960 eller 1280 piksler på lengste side).
+- Bildene legges på et hvitt ark med formen til det første bildet, og et bilde som ikke kan hentes i full kvalitet, lar arket være hvitt.
+- **Lagre …** skriver den nye filen — i mapper for filmer eller bilder — uten å endre originalene.
+
+En film kan ha høyst 40 bilder.
+
 ## Skrivebeskyttelse
 
 Appen starter skrivebeskyttet. Da stoppes alt som kan endre noe på serveren før det sendes.
