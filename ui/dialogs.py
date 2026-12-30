@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QCompleter, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QAbstractSpinBox, QComboBox, QCompleter, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout)
 
 from core.language import many, tr
@@ -120,6 +120,111 @@ class RightsDialog(Dialog):
 
 def show_rights(parent) -> None:
     dialog = RightsDialog(parent)
+    dialog.exec()
+    dialog.deleteLater()
+
+
+SHORTCUTS = (                                        # what the keys do, where they mean something. F1 shows this.
+    (tr("Hele vinduet"), (
+        ("F1", tr("Denne hjelpen")),
+        ("F5", tr("Oppfrisk, og let etter nye bilder på PC-en")),
+        ("Ctrl+F", tr("Søkeruten")),
+        ("Ctrl+M", tr("Importer filer")),
+        ("Ctrl+Shift+M", tr("Importer mappe")),
+        ("Ctrl+V", tr("Lim inn filer fra Utforsker")),
+        ("Ctrl+Shift+S", tr("Eksporter")),
+        ("Ctrl+P", tr("Skriv ut")),
+        ("Ctrl+4", tr("Lysbildefremvisning")),
+        ("Ctrl+Shift+F", tr("Finn bilder etter farge")),
+        ("Ctrl+,", tr("Innstillinger")),
+        (tr("Alt+bokstav"), tr("Knappen med den bokstaven")),
+    )),
+    (tr("I biblioteket"), (
+        (tr("Piltaster"), tr("Forrige og neste bilde")),
+        ("Enter", tr("Åpne bildet")),
+        ("Esc", tr("Tilbake")),
+        ("Ctrl+A", tr("Velg alle bildene, eller ingen")),
+        ("Ctrl+H", tr("Hold utvalget")),
+        ("Ctrl+D", tr("Fjern alle valg")),
+        (tr("Mellomrom"), tr("Stjern det valgte")),
+        ("Ctrl+E", tr("Rediger alle de valgte")),
+        ("F2", tr("Gi filene nytt navn")),
+        ("Ctrl+C", tr("Kopier")),
+        ("T", tr("Etiketter")),
+        ("Ctrl+R / Ctrl+Shift+R", tr("Roter de valgte")),
+        ("Delete", tr("Papirkurv")),
+    )),
+    (tr("Når du ser et bilde"), (
+        (tr("Piltaster"), tr("Forrige og neste bilde")),
+        (tr("Mellomrom"), tr("Neste bilde, eller pause i en video")),
+        (tr("Shift+Mellomrom"), tr("Stjern")),
+        ("E", tr("Rediger, eller ferdig")),
+        ("I", tr("Panelet om bildet")),
+        ("F11", tr("Fullskjerm")),
+        (tr("Ctrl+hjul"), tr("Zoom")),
+        (tr("M, pil opp / ned"), tr("Lyd av og på, og lydstyrke")),
+        ("Ctrl+C", tr("Kopier bildet")),
+        ("Ctrl+Shift+C", tr("Kopier redigeringen")),
+        ("Ctrl+Z / Ctrl+Y", tr("Angre / gjør om")),
+        ("F2", tr("Gi filen nytt navn")),
+        ("Delete", tr("Papirkurv")),
+        ("Esc", tr("Tilbake")),
+    )),
+)
+
+
+class ShortcutsDialog(Dialog):
+    """Which key does what, in the three places where keys have their own meaning."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Snarveier"))
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(*DIALOG_MARGINS)
+        lay.setSpacing(12)
+        title = QLabel(tr("Snarveier"))
+        title.setProperty("title", True)
+        note = QLabel(tr("Trykk Esc for å lukke."), wordWrap=True)
+        note.setProperty("muted", True)
+        lay.addWidget(title)
+        lay.addWidget(note)
+        groups = QHBoxLayout()
+        groups.setSpacing(28)
+        for head, rows in SHORTCUTS:
+            box, grid = QVBoxLayout(), QGridLayout()
+            box.setSpacing(8)
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(5)
+            grid.setColumnMinimumWidth(0, 132)
+            name = QLabel(head)
+            name.setProperty("heading", True)
+            box.addWidget(name)
+            for r, (keys, what) in enumerate(rows):
+                key = QLabel(keys)
+                key.setProperty("heading", True)
+                key.setTextFormat(Qt.TextFormat.PlainText)
+                what_label = QLabel(what)
+                what_label.setProperty("muted", True)
+                grid.addWidget(key, r, 0)
+                grid.addWidget(what_label, r, 1)
+            box.addLayout(grid)
+            box.addStretch()
+            groups.addLayout(box)
+        groups.addStretch()
+        lay.addSpacing(4)
+        lay.addLayout(groups)
+        lay.addSpacing(6)
+        close = signed(QPushButton(tr("&Lukk"), default=True), "close")
+        close.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        row.addStretch()
+        row.addWidget(close)
+        lay.addLayout(row)
+        close.setFocus()
+
+
+def show_keys(parent) -> None:
+    dialog = ShortcutsDialog(parent)
     dialog.exec()
     dialog.deleteLater()
 

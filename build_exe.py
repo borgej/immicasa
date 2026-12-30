@@ -40,8 +40,9 @@ def main() -> None:
     args = ap.parse_args()
     version = re.search(r'"([^"]+)"', VERSION.read_text(encoding="utf-8")).group(1)
     if not args.no_bump:
-        major, minor, patch = map(int, version.split("."))
-        version = f"{major}.{minor}.{patch + 1}"
+        numbers, _, suffix = version.partition("-")               # "0.58.1-qol" bumps to "0.58.2-qol"
+        major, minor, patch = map(int, numbers.split("."))
+        version = f"{major}.{minor}.{patch + 1}" + (f"-{suffix}" if suffix else "")
         VERSION.write_text(f'__version__ = "{version}"\n', encoding="utf-8")
     subprocess.check_call([sys.executable, "make_icon.py"], cwd=ROOT)
     subprocess.check_call([sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "ImmiCasa.spec"],

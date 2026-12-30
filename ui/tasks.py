@@ -138,12 +138,17 @@ class Thumbnails(QObject):
         self.want([(key, "person", ident)], replace=False)
 
     def forget(self, ids: list[str]) -> None:
-        """Pictures nobody is to find here any more, nor as they were before they were changed."""
+        """Pictures nobody is to find here any more, nor as they were before they were changed. What is in memory goes at once,
+        for one of the files may be on its way in; the files themselves go on another thread (`forget_files`)."""
         self._secret |= set(ids)                # before the files go: one may be on its way in
         wanted = set(ids)
         for key in [k for k in self._memory if k.rpartition("-")[0] in wanted]:
             del self._memory[key]
-        for start in {i[:2] for i in wanted}:   # each folder once, however many there are
+
+    def forget_files(self, ids: list[str]) -> None:
+        """The files of what `forget` has let go of, on another thread. Each folder once, however many there are."""
+        wanted = set(ids)
+        for start in {i[:2] for i in wanted}:
             with contextlib.suppress(OSError):
                 for name in os.listdir(self._dir / start):
                     if name.partition(".")[0].rpartition("-")[0] in wanted:

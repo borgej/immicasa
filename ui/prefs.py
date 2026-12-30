@@ -15,7 +15,6 @@ FITS = ("whole", "own", "actual", "width", "height", "fill")
 gamma = 1.0
 next_key = previous_key = ""
 area = "middle"                                 # the button that drags a frame to zoom to
-wheel = "step"                                  # or "zoom"
 autoplay, loop, second_screen = True, False, False
 crisp = False                                   # far in, each point in the picture is a square
 keep_zoom = False                               # also when going to the next picture
@@ -26,10 +25,9 @@ _tables: tuple[bytes, bytes, bytes] | None = None
 
 
 def use(conf: dict) -> None:
-    global next_key, previous_key, area, wheel, fit, keep_zoom, crisp, autoplay, loop, second_screen, shapes
+    global next_key, previous_key, area, fit, keep_zoom, crisp, autoplay, loop, second_screen, shapes
     next_key, previous_key = conf["key_next"], conf["key_previous"]
     area = conf["zoom_area"] if conf["zoom_area"] in AREA_BUTTONS else "middle"
-    wheel = "zoom" if conf["wheel"] == "zoom" else "step"
     fit = conf["fit"] if conf["fit"] in FITS else "whole"
     keep_zoom, crisp, autoplay, loop, second_screen = (bool(conf[k]) for k in ("keep_zoom", "crisp", "autoplay", "loop", "second_screen"))
     set_gamma(conf["gamma"])

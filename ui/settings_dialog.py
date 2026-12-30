@@ -26,7 +26,6 @@ from ui.storage_page import StoragePage
 from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
 AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
-WHEELS = (("step", tr("Blar mellom bilder")), ("zoom", tr("Zoomer inn og ut")))
 FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke forstørret")),
         ("actual", tr("Faktisk størrelse (100 %)")), ("width", tr("Hele bredden")),
         ("height", tr("Hele høyden")), ("fill", tr("Fyll hele vinduet")))
@@ -140,7 +139,7 @@ class SettingsDialog(Dialog):
         self.previous_key, self.next_key = self._key(conf["key_previous"]), self._key(conf["key_next"])
         self.previous_key.setAccessibleName(tr("Ekstra tast for forrige bilde"))
         self.next_key.setAccessibleName(tr("Ekstra tast for neste bilde"))
-        self.area, self.wheel = self._choice(AREAS, conf["zoom_area"]), self._choice(WHEELS, conf["wheel"])
+        self.area = self._choice(AREAS, conf["zoom_area"])
         self.fit = self._choice(FITS, conf["fit"])
         self.fit.set_glyphs("whole", "own_size", "actual", "width", "height", "fill")
         self.fit.setAccessibleName(tr("Størrelsen bildene vises i"))
@@ -277,9 +276,7 @@ class SettingsDialog(Dialog):
         self.glass.setAccessibleName(tr("Glass"))
         self.second_screen = Check(tr("Bruk den andre s&kjermen"), checked=conf["second_screen"])
         self.area.set_glyphs("zoom_in", "zoom_in", "close")
-        self.wheel.set_glyphs("slides", "zoom_in")
         self.area.setAccessibleName(tr("Zoom til område"))
-        self.wheel.setAccessibleName(tr("Rulling med musehjulet"))
         least, most = GAMMA_SHOWN
         self.gamma = Slider(Qt.Orientation.Horizontal, minimum=round(least * 100), maximum=round(most * 100))
         self.gamma.setPageStep(10)
@@ -343,7 +340,7 @@ class SettingsDialog(Dialog):
                  ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
                 ("show", tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
                  "zoomer alltid."),
-                 ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area), (tr("&Rulling med hjulet"), self.wheel))),
+                 ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area))),
                 ("general", tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
                  ((tr("S&tandardgamma"), light),)),
                 ("general", tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
@@ -536,7 +533,7 @@ class SettingsDialog(Dialog):
     def values(self) -> dict:
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
-                "zoom_area": self.area.currentData(), "wheel": self.wheel.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(), "even": self.even.isChecked(),
+                "zoom_area": self.area.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(), "even": self.even.isChecked(),
                 "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "content_model": self.eye.currentData() if self.content.isChecked() else self._eye, **{n: t.value for n, t in self.search_tuned.items()},

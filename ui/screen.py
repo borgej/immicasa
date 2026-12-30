@@ -22,7 +22,7 @@ from shiboken6 import getCppPointer
 from core.config import GRAIN_ACROSS, MAX_ZOOM, WHEEL_ZOOM
 from core.edits import Edits
 from core.tone import Tone
-from ui import effects, prefs
+from ui import effects
 from ui.overview import FilmOverview
 from ui.theme import theme
 
@@ -269,7 +269,7 @@ class Screen(QRhiWidget):
         up = e.angleDelta().y() > 0
         if not e.angleDelta().y():
             return
-        if e.modifiers() & Qt.KeyboardModifier.ControlModifier or self.zoomed > 1 or prefs.wheel == "zoom":
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.zoom(WHEEL_ZOOM if up else 1 / WHEEL_ZOOM, e.position())
         else:
             self.stepped.emit(-1 if up else 1)
@@ -310,11 +310,16 @@ class Screen(QRhiWidget):
     # ---- the graphics card. An error in here would be swallowed by Qt, and nothing drawn ever after
     def initialize(self, _cb) -> None:
         """Also called for every new size, and then what is on the card can still be used."""
-        card = getCppPointer(self.rhi())[0]
-        if card != self._card:
-            self._pipe = self._laid = None
-            self._planes, self._parts, self._card = [], [], card
-        self._new = self._light = True
+        try:
+            card = getCppPointer(self.rhi())[0]
+            if card != self._card:
+                self._pipe = self._laid = None
+                self._planes, self._parts, self._card = [], [], card
+            self._new = self._light = True
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            self._frame = None
+            self.broken.emit()
 
     def releaseResources(self) -> None:
         self._let_go()

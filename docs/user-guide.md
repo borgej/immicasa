@@ -39,7 +39,7 @@ Switch between **Locally** and **Immich** at the top left. Without an Immich ser
 - **Full screen:** F11 or a double-click. Move the mouse to the edge for the film strip, buttons and information, or press Tab to reach the buttons with the keyboard. Esc goes back.
 - **Video and animations:** click the video or press Space to pause it, and once more to go on. Double-click for full screen. Click the time line to go there in the video, or drag. When the time line has the focus (Tab), the arrow keys go five seconds at a time. The volume is set in the same way and remembered. Videos can start by themselves and repeat (see the settings). GIF and WebP are played.
 - **Light, effects and zoom in a video:** press **Edit** (E) while it plays to turn (also Ctrl+R, or a right-click), mirror, and change light, colour and effect. Zoom with Ctrl and the mouse wheel or the buttons at the bottom, and drag to move around. Hold the button with two arrows to see it as it was, and press **Original** to start again. Only the view changes, never the file, and the next time you open the video it is as before.
-- **Zoom:** drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
+- **Zoom:** with Ctrl and the mouse wheel, or the buttons and slider at the bottom — the percentage is shown in the corner of the picture. Drag a frame with the mouse wheel pressed, and the area fills the window. A click gives the normal size again. In the settings you choose whether pictures are shown whole, without enlarging, in full width, in full height, so that they fill the window or in actual size (100%), and whether the zoom is kept from picture to picture.
 - **Overview:** when you are zoomed in on a picture or a video, a small one at the lower left shows where in the picture you are. Click or drag in it to move. With **Sharp pixels when zoomed far in** in the settings, each point is shown as a square instead of being smoothed out.
 - **Editing:** see below.
 - **Slide show and export.**
@@ -279,8 +279,8 @@ place and caption in the app. Fields about how the file is laid out, and the cam
 
 ## Settings
 
-The settings (Ctrl+, or the cogwheel at the top right) have nine pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer**, **Local data** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size, how large pictures are shown, what the mouse
-wheel does, how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
+The settings (Ctrl+, or the cogwheel at the top right) have nine pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer**, **Local data** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size, how large pictures are shown,
+how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
 Under **Local data** you see how much space the app uses, what it is, and where it is. **Clear** deletes the thumbnails. Your pictures are not touched, and the thumbnails are made again as you look at the pictures.
 
@@ -315,6 +315,7 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 
 | Key | Action |
 | --- | --- |
+| F1 | An overview of all the shortcuts |
 | Arrow keys, Enter, Esc | Previous/next, open, back |
 | Back button on the mouse | One step back, as in a browser: out of the picture, and to the album, folder or search you came from |
 | E | Edit / done |
@@ -324,9 +325,10 @@ The side list, bars and windows are of glass, with the colours of the pictures b
 | Ctrl+Shift+F | Find pictures by colour |
 | Ctrl+Shift+C | Copy the edit from the picture, to use on others |
 | F11 | Full screen |
+| Ctrl + mouse wheel | Zoom the picture |
 | M, up / down arrow | Sound off / on and volume, while you watch a video |
-| Space | Star. While you watch a video: pause / play |
-| Shift+Space | Star on the video you watch |
+| Space | Next picture. In the library: star the chosen. While you watch a video: pause / play |
+| Shift+Space | Star the picture you look at |
 | Alt + underlined letter | The button or menu choice with that letter |
 | T | Labels on the picture or the selected pictures |
 | Ctrl+A | Select all the pictures in the view, or none |

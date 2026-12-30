@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QEvent, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyle, QStyledItemDelegate, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QHBoxLayout, QWidget)
@@ -396,18 +396,22 @@ class PeoplePage(QWidget):
         self.list.everyone.connect(self._choose_everyone)
         self.list.nobody.connect(self._choose_nobody)
         thumbs.ready.connect(lambda key: key.startswith("person-") and self.list.viewport().update())
-        head = QHBoxLayout()
-        head.setContentsMargins(20, 5, 12, 5)
-        head.addStrut(HEAD)
-        head.setSpacing(10)
-        head.addWidget(title)
-        head.addWidget(self.count)
+        self._head = QHBoxLayout()
+        self._head.setContentsMargins(20, 5, 12, 5)
+        self._head.addStrut(HEAD)
+        self._head.setSpacing(10)
+        self._head.addWidget(title)
+        self._head.addWidget(self.count)
         for b in (self.b_show, self.b_name, self.b_join, self.b_hide, self.b_none):
-            head.addWidget(b)
-        head.addStretch()
-        head.addWidget(self.hidden)
-        head.addWidget(self.order)
-        head.addWidget(self.filter)
+            self._head.addWidget(b)
+        self._head.addStretch()
+        for w in (self.hidden, self.order, self.filter):
+            self._head.addWidget(w)                  # _arrange_head gives them a row of their own when the head is narrow
+        self._head2 = QHBoxLayout()                   # the search, the sorting and «Vis skjulte» when the head is narrow
+        self._head2.setContentsMargins(20, 0, 12, 6)
+        self._head2.setSpacing(10)
+        self._head2.addStretch()
+        self._head2_on = False
         self.notice = QWidget()
         row = QHBoxLayout(self.notice)
         row.setContentsMargins(20, 0, 12, 10)
@@ -419,13 +423,15 @@ class PeoplePage(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self.list, 1)
-        bar = Glass(self, self.list.behind)
-        inside = QVBoxLayout(bar)
+        self.bar = Glass(self, self.list.behind)
+        self.bar.installEventFilter(self)            # the bar is what decides how wide the head has to be
+        inside = QVBoxLayout(self.bar)
         inside.setContentsMargins(SHADOW, SHADOW, SHADOW, SHADOW)
         inside.setSpacing(0)
-        inside.addLayout(head)
+        inside.addLayout(self._head)
+        inside.addLayout(self._head2)
         inside.addWidget(self.notice)
-        self.wall, self.over = self.list, Over(self, self.list, bar)
+        self.wall, self.over = self.list, Over(self, self.list, self.bar)
 
     def fill(self, people: list[dict], local: bool = False) -> None:
         """local: they come with their numbers, and some have no name yet or are hidden."""
@@ -564,6 +570,28 @@ class PeoplePage(QWidget):
         self._look.start()
         self.invite.place()
         self.nobody.place()
+        self._arrange_head()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._arrange_head()
+
+    def eventFilter(self, w, e) -> bool:
+        if w is self.bar and e.type() == QEvent.Type.Resize:
+            self._arrange_head()                     # the bar gets its width from the page, after the page has resized
+        return False
+
+    def _arrange_head(self) -> None:
+        """The search, the sorting and «Vis skjulte» get a row of their own when the head is too narrow for them all."""
+        wide = [w for w in (self.title, self.count, self.b_show, self.b_name, self.b_join, self.b_hide, self.b_none) if not w.isHidden()]
+        narrow = [w for w in (self.hidden, self.order, self.filter) if not w.isHidden()]
+        # a widget with a fixed width cannot give way, so it counts for all of it
+        need = HEAD + 32 + 10 * max(len(wide) + len(narrow) - 1, 0) + sum(max(w.sizeHint().width(), w.minimumSize().width()) for w in wide + narrow)
+        second = need + 2 * SHADOW > self.bar.width()      # the glass keeps SHADOW of its width for the shadow
+        if second != self._head2_on:
+            self._head2_on = second
+            for w in (self.hidden, self.order, self.filter):
+                (self._head2 if second else self._head).addWidget(w)
 
     def restyle(self) -> None:
         self.invite.restyle()
@@ -582,6 +610,7 @@ class PeoplePage(QWidget):
         if self.list.choosing != bool(n):
             self.list.choosing = bool(n)
             self.list.viewport().update()
+        self._arrange_head()
 
     def _mark(self, item: QListWidgetItem) -> None:
         on, name = item.data(SPEC)[1] in self.chosen_ones, item.text() or tr("Uten navn")

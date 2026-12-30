@@ -220,6 +220,7 @@ class Below:
 
     def __init__(self, window: QWidget | None):
         self.area, self.small = QRect(), None
+        self._made: OrderedDict[QRect, QPixmap] = OrderedDict()   # what is behind does not change while it is open
         if window is None or not _on or window.size().isEmpty():
             return
         self.area = QRect(window.mapToGlobal(QPoint(0, 0)), window.size())
@@ -236,11 +237,18 @@ class Below:
     def behind(self, area: QRect) -> QPixmap | None:
         if self.small is None:
             return None
+        made = self._made.get(area)
+        if made is None:
 
-        def draw(p: QPainter) -> None:
-            p.translate(-area.topLeft())
-            p.drawPixmap(QRectF(self.area), self.small, QRectF(self.small.rect()))
-        return out_of_focus(area.size(), draw)
+            def draw(p: QPainter) -> None:
+                p.translate(-area.topLeft())
+                p.drawPixmap(QRectF(self.area), self.small, QRectF(self.small.rect()))
+            made = self._made[area] = out_of_focus(area.size(), draw)
+            while len(self._made) > 4:
+                self._made.popitem(last=False)
+        else:
+            self._made.move_to_end(area)
+        return made
 
 
 class Backdrop(QObject):
@@ -333,7 +341,18 @@ class Glass(QWidget):
         super().__init__(parent)
         self._behind, self.radius = behind, radius
         self._wall: Callable[[], QWidget] | None = None
+        self._back: QPixmap | None = None               # what was behind at the last painting, for the ones that come after
+        self._back_key: tuple | None = None
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._back_key = None                          # what is behind may have changed while it was hidden
+
+    def refresh(self) -> None:
+        """What is behind has changed, so the glass has to be drawn again from the new one."""
+        self._back_key = None
+        self.update()
 
     def float_over(self, wall: Callable[[], QWidget]) -> None:
         """For a bar that lies on something that scrolls: the mouse goes through its shadow, and the wheel through all of it."""
@@ -368,7 +387,14 @@ class Glass(QWidget):
 
     def paintEvent(self, _e) -> None:
         r = self.inside()
-        back = self._behind(QRect(self.mapToGlobal(r.topLeft()), r.size())) if _on and r.isValid() else None
+        if _on and r.isValid():
+            area = QRect(self.mapToGlobal(r.topLeft()), r.size())
+            key = area, _on, themes.dark()
+            if self._back_key != key or self._back is None:
+                self._back, self._back_key = self._behind(area), key
+            back = self._back
+        else:
+            back, self._back, self._back_key = None, None, None
         p = QPainter(self)
         paint(p, self.size(), back, self.radius)
 

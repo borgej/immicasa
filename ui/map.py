@@ -232,7 +232,7 @@ class MapView(QAbstractScrollArea):
     # ---- drawing
     def _draw_map(self, p: QPainter, fetch: bool) -> None:
         w, h, middle = self.viewport().width(), self.viewport().height(), self.middle()
-        p.fillRect(QRect(0, 0, w, h), QColor("#aad3df") if not dark() else QColor("#5d7379"))
+        p.fillRect(QRect(0, 0, w, h), theme().water)
         # what is behind the bars is seen through them, so the middle is not that of the whole
         y = self.y + (h / 2 - middle.y()) / self.size_now
         found = tiles(self.x, y, self.zoom, w, h, TILE)
@@ -285,8 +285,9 @@ class MapView(QAbstractScrollArea):
                 wide = max(20, p.fontMetrics().horizontalAdvance(text) + 12)
                 badge = QRectF(box.right() - wide + 8, box.top() - 8, wide, 20)
                 p.setPen(QPen(QColor("white"), 1.5))
-                p.setBrush(QColor("#1257c4"))
+                p.setBrush(t.accent)
                 p.drawRoundedRect(badge, 10, 10)
+                p.setPen(t.on_accent)
                 p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
         self.thumbs.want(asked)
         p.setOpacity(1.0)
@@ -297,7 +298,7 @@ class MapView(QAbstractScrollArea):
             drop.arcTo(QRectF(tip.x() - 14, tip.y() - 42, 28, 28), 180, -180)
             drop.cubicTo(tip + QPointF(14, -18), tip + QPointF(4, -14), tip)
             p.setPen(QPen(QColor("white"), 2))
-            p.setBrush(QColor("#c62828"))
+            p.setBrush(t.red)
             p.drawPath(drop)
             p.setBrush(QColor("white"))
             p.drawEllipse(tip + QPointF(0, -28), 4, 4)
@@ -445,8 +446,8 @@ class MapPage(QWidget):
         self._due.timeout.connect(self._refresh)
         for changed in (self.wall.moved, self.pieces.changed):
             changed.connect(self._due.start)
-            changed.connect(bar.update)         # the glass shows what is behind it
-            changed.connect(self.foot.update)
+            changed.connect(bar.refresh)         # the glass shows what is behind it
+            changed.connect(self.foot.refresh)
         self._refresh()
 
     def set_client(self, client) -> None:

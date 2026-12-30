@@ -317,7 +317,7 @@ class ImmichClient:
 
     def put_moments(self, moments: dict[str, str]) -> None:
         """Immich keeps them beside the files, which are not changed. It lists the pictures by the new time a little later: that
-        is waited for, but not for long."""
+        is waited for, but not for long. All of them at once, so the waiting does not add up."""
         together: dict[str, list[str]] = {}
         for ident, moment in moments.items():
             together.setdefault(moment, []).append(ident)
@@ -325,12 +325,13 @@ class ImmichClient:
             for _done in pool.map(lambda m: self.update_assets(together[m], dateTimeOriginal=m), together):
                 pass
         end = time.monotonic() + config.DRAWN_WAIT
+
+        def settled(ident: str, moment: str) -> None:
+            while self.asset(ident)["localDateTime"][:19] != moment[:19] and time.monotonic() < end:
+                time.sleep(config.DRAWN_ASK)
         with contextlib.suppress(ImmichError):  # they are changed, whatever happens now
-            for ident, moment in moments.items():
-                while self.asset(ident)["localDateTime"][:19] != moment[:19] and time.monotonic() < end:
-                    time.sleep(config.DRAWN_ASK)
-                if time.monotonic() >= end:
-                    return
+            with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+                list(pool.map(lambda pair: settled(*pair), moments.items()))
 
     def trash_assets(self, ids: list[str]) -> None:
         self.request("DELETE", "/assets", json={"ids": ids, "force": False})
@@ -381,11 +382,12 @@ class ImmichClient:
                      "favorite": True, "sharedLinks": instead, "stack": instead, "sidecar": False})
 
     def labels_of(self, ids: list[str]) -> dict[str, int]:
-        """The labels on these pictures, and on how many of them each is. One question to the server per picture."""
-        found: dict[str, int] = {}
-        for i in ids:
-            for tag in self.asset(i).get("tags") or []:
-                found[tag["value"]] = found.get(tag["value"], 0) + 1
+        """The labels on these pictures, and on how many of them each is. Several questions to the server at once."""
+        with ThreadPoolExecutor(config.COLOUR_LOADERS) as pool:
+            found: dict[str, int] = {}
+            for tags in pool.map(lambda i: self.asset(i).get("tags") or [], ids):
+                for tag in tags:
+                    found[tag["value"]] = found.get(tag["value"], 0) + 1
         return found
 
     def change_labels(self, ids: list[str], add: list[str], remove: list[str]) -> None:

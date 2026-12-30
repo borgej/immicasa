@@ -58,7 +58,7 @@ def unpack() -> Path | None:
 def _clear(every: bool = False) -> None:
     """Older copies. One that is in use is left for the next time."""
     for old in _programs().glob("*"):
-        if re.match(r"\d+\.\d+\.\d+(\.\d+\.part)?$", old.name) and (every or old != quick().parent and str(old) + "\\" not in _command()):
+        if re.match(r"\d+\.\d+\.\d+(?:-[\w-]+)?(?:\.\d+\.part)?$", old.name) and (every or old != quick().parent and str(old) + "\\" not in _command()):
             try:
                 old.rename(gone := old.with_name(old.name.split(".gone")[0] + ".gone"))      # all of it or nothing
             except OSError:
@@ -158,4 +158,5 @@ def keep_up() -> None:
 def _older() -> bool:
     """An old file that is started again must not take the place of a newer one."""
     found = re.search(r"\\program\\(\d+)\.(\d+)\.(\d+)\\", _command())
-    return not found or tuple(map(int, found.groups())) < tuple(map(int, __version__.split("."))) or not Path(_command().split('"')[1]).exists()
+    mine = tuple(map(int, re.findall(r"\d+", __version__)[:3]))     # "0.58.1-qol" is (0, 58, 1)
+    return not found or tuple(map(int, found.groups())) < mine or not Path(_command().split('"')[1]).exists()

@@ -7,7 +7,7 @@ from array import array
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtTest import QTest
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -140,6 +140,23 @@ def test_hidden_and_shown_again(lib):
     assert lib.people.list.count() == 2
     lib._hide_persons([a], False)
     lib.until(lambda: lib.people.hidden.isHidden() and lib.people.list.count() == 2)
+
+
+def test_the_narrow_head_gives_the_search_a_row_of_its_own(lib):
+    turn_on(lib)
+    lib._show_people()
+    page = lib.people
+    lib._hide_persons([page.people[0]["id"]], True)       # now «Vis skjulte» is there too
+    lib.until(lambda: not page.hidden.isHidden())
+    ty, th = page.title.mapTo(page.bar, QPoint(0, 0)).y(), page.title.height()
+    lib.resize(1600, 900)
+    lib.until(lambda: not page._head2_on)
+    assert ty <= page.filter.mapTo(page.bar, QPoint(0, 0)).y() <= ty + th        # one row with the title
+    lib.resize(960, 700)
+    lib.until(lambda: page._head2_on and page.filter.mapTo(page.bar, QPoint(0, 0)).y() > ty + th)   # a row of its own below
+    for w in (page.hidden, page.order, page.filter):
+        assert w.isVisible()
+        assert w.mapTo(page.bar, QPoint(w.width(), 0)).x() <= page.bar.width()   # and nothing is cut off
 
 
 def test_some_are_tried_first(lib, monkeypatch):

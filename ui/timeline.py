@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QToolTip, QWidget
 
 from core.config import ELSE, INSIDE, MISSING
 from core.language import tr
-from core.library import SIZE, Section, is_month, pictures
+from core.library import SIZE, Section, is_month, month_short, pictures
 from ui.theme import CAPTION, font, theme
 
 WIDTH, PAD, LABEL = 84, 14, 40
@@ -62,6 +62,7 @@ class Timeline(QWidget):
         p.setFont(font(CAPTION))
         step, room = self._slice(), self.width() - LABEL - 10
         thick = max(1.0, min(6.0, step * 0.72))
+        roomy = step >= 20                    # bars far enough apart for a word beside each
         last_year, last_y = "", -100.0
         for i, s in enumerate(self.sections):
             y = PAD + (i + 0.5) * step
@@ -73,10 +74,17 @@ class Timeline(QWidget):
             p.drawRoundedRect(QRectF(LABEL, y - thick / 2, length, thick), thick / 2, thick / 2)
             p.setOpacity(1)
             year = _mark(s)
-            if year != last_year and y - last_y >= 17:
-                p.setPen(t.text if self.current and _mark(self.current) == year else t.muted)
+            if roomy and is_month(s.bucket):
+                word = year if year != last_year else month_short(s.bucket)
+            elif year != last_year and y - last_y >= 17:
+                word = year
+            else:
+                word = ""
+            if word:
+                lit = here or (word == year and self.current is not None and _mark(self.current) == year)
+                p.setPen(t.text if lit else t.muted)
                 p.drawText(QRectF(0, y - 8, LABEL - 8, 16),
-                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, year)
+                           Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, word)
                 last_y = y
             last_year = year
         for i, s in enumerate(self.sections):

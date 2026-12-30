@@ -45,7 +45,8 @@ class Release:
 
 
 def _number(version: str) -> tuple[int, ...]:
-    return tuple(map(int, version.split(".")))
+    """The numbers only: "0.58.1-qol" is (0, 58, 1), so a test build can be compared with a release."""
+    return tuple(map(int, re.findall(r"\d+", version)[:3]))
 
 
 def newer(ask=httpx.get) -> Release | None:

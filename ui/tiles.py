@@ -18,7 +18,7 @@ class Tiles:
         self._bytes = 0
 
     def get(self, pm: QPixmap, size: QSize, source: QRectF, radius: float, scale: float) -> QPixmap:
-        key = pm.cacheKey(), size.width(), size.height(), scale
+        key = pm.cacheKey(), size.width(), size.height(), source.x(), source.y(), source.width(), source.height(), radius, scale
         tile = self._made.get(key)
         if tile is not None:
             self._made.move_to_end(key)

@@ -572,14 +572,14 @@ class DuplicatesPage(QWidget):
         foot.addWidget(self.b_undo)
         foot.addStretch()
         foot.addWidget(self.b_clear)
-        self.foot, bar = Glass(self, self.wall.behind), Glass(self, self.wall.behind)
+        self.foot, self.head_glass = Glass(self, self.wall.behind), Glass(self, self.wall.behind)
         self.foot.setLayout(foot)
-        bar.setLayout(head)
+        self.head_glass.setLayout(head)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self.wall, 1)
-        self.over = Over(self, self.wall, bar, self.foot)
+        self.over = Over(self, self.wall, self.head_glass, self.foot)
         self._regret = QTimer(self, singleShot=True, interval=config.DUP_REGRET_MS)
         self._regret.timeout.connect(self._commit)
         self._look = QTimer(self, singleShot=True, interval=config.DUP_LOOK_MS)     # nothing is cleared unseen
@@ -654,6 +654,8 @@ class DuplicatesPage(QWidget):
         self._refresh()
 
     def _refresh(self) -> None:
+        self.head_glass.refresh()                 # the glass shows what is behind it
+        self.foot.refresh()
         now = self.wall.on_screen()
         if {id(g) for g in now} - self._offered:        # something new: give the eye time before Enter counts
             self._look.start()

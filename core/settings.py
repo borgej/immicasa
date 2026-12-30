@@ -10,7 +10,7 @@ from pathlib import Path
 from core.config import CELL_DEFAULT, SAVE_TRIES, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_GROUP, FACE_SAME, FACE_SMALL, FACE_SURE, READ_FILM_GAP_S, READ_FILM_MOST, READ_FILM_SHOW, READ_SHOW, LOOK_LIKE, LOOK_MOST, LOOK_NEAR, LOOK_USUAL
 
 DEFAULTS = {"source": "", "offered": False, "server": "", "read_only": True, "cell": CELL_DEFAULT, "even": False, "theme": "system", "language": "system", "glass": "auto", "people_by": "count",
-            "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "wheel": "step", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
+            "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
             "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_after": "", "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "content_after": False, "content_model": LOOK_USUAL, "content_near": LOOK_NEAR, "content_most": LOOK_MOST, "content_like": LOOK_LIKE, "content_best": True, "text": False, "text_paused": False, "text_model": "small", "text_sure": READ_SHOW, "text_film": False, "text_film_sure": READ_FILM_SHOW, "text_film_every": READ_FILM_GAP_S, "text_film_most": READ_FILM_MOST, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
             "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
             "shapes": [], "searches": [], "searches_immich": [], "setups": [], "export": {}, "print": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_immich": False, "shots": False, "shots_label": "", "shots_folders": [], "hide_names": "Skjermbilde*; Screenshot*"}
@@ -78,7 +78,7 @@ def save(values: dict) -> bool:
         stored = _stored()
         text = json.dumps({**stored, **{k: v for k, v in values.items() if k not in stored or k not in known or known[k] != v}}, indent=2)
         _write(path, text)
-        _known[str(data_dir())] = dict(values)
+        _known[str(data_dir())] = {**known, **values}      # merged: a partial save must not make the next one write what it does not hold
         _write(path.with_suffix(".bak"), text)
     except OSError:
         return False

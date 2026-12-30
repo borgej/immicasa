@@ -52,6 +52,25 @@ def test_it_is_told_the_next_time_if_nobody_was_told(tmp_path):
     assert third.damaged is None
 
 
+def test_leave_releases_the_connection_of_its_thread(tmp_path):
+    c = Catalog(tmp_path / "library.db", None, None)
+    arrived = threading.Event()
+
+    def worker():
+        c.db.execute("SELECT COUNT(*) FROM files").fetchone()
+        arrived.set()
+        c.leave()
+
+    gone = threading.Thread(target=worker)
+    gone.start()
+    assert arrived.wait(5)
+    gone.join(5)
+    assert not gone.is_alive()
+    assert len(c._open) == 1                                # the worker released its own connection
+    c.close()
+    assert not c._open
+
+
 def test_the_user_is_told_about_a_damaged_library(win, monkeypatch, tmp_path):  # noqa: F811
     from ui import window
     asked, shown = [], []
@@ -140,6 +159,7 @@ def test_old_thumbnails_are_cleared_away(app, tmp_path, monkeypatch):  # noqa: F
         t.tidy()
         assert left() == ["aa11-new", "aa44-x.12.tmp", "person-aa-1", "person-aa-2"]
         t.forget(["aa11"])
+        t.forget_files(["aa11"])
         assert left() == ["aa44-x.12.tmp", "person-aa-1", "person-aa-2"]
     finally:
         t.stop()

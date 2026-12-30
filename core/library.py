@@ -88,6 +88,11 @@ def month_title(bucket: str) -> str:
     return f"{MONTHS[month - 1].capitalize()} {year}"
 
 
+def month_short(bucket: str) -> str:
+    """The month in three letters, for places with no room for more, like the timeline: 'Jun', 'Okt'."""
+    return month_title(bucket)[:3]
+
+
 def chosen_view(client, title: str, ids: list[str], known: dict[str, Asset] | None = None) -> View:
     """These pictures, the newest first. known: what has been read from Immich already, and is added to here."""
     if client.is_local:

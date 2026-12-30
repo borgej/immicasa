@@ -210,7 +210,9 @@ class Catalog(Faces):
 
     @property
     def db(self) -> sqlite3.Connection:
-        """One connection per thread, so that reading never waits for the search through the folders."""
+        """One connection per thread, so that reading never waits for the search through the folders.
+        Only `leave()` and `close()` release a connection: a sweep of threads that died without `leave()`
+        is not safe, because the Qt threads of a QThreadPool are invisible to `threading.enumerate()`."""
         thread = threading.get_ident()
         db = self._open.get(thread)
         if db is None:

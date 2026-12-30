@@ -44,6 +44,12 @@ def contrast(a: QColor, b: QColor) -> float:
     return (two + .05) / (one + .05)
 
 
+@pytest.mark.parametrize("t", [themes.LIGHT, themes.DARK], ids=["light", "dark"])
+def test_disabled_words_stay_readable(t):
+    """Words on a button that cannot be used now are still words: at least 3:1 against the panel they stand on."""
+    assert contrast(t.faint, t.panel) >= 3
+
+
 def painted(size: QSize, back) -> QImage:
     image = QImage(size, QImage.Format.Format_RGB32)
     image.fill(themes.theme().canvas)

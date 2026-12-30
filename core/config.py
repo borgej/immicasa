@@ -181,7 +181,7 @@ BAR_LEAST = 420                 # below it the buttons for zoom are left out of 
 BAR_ROOM, SEEK_LEAST = 800, 120 # below it there are fewer words in the bar
 CAPTION_LINES = 6               # as tall as the field grows; the rest scrolls
 STEP_ICON, STEP_WIDTH, STEP_TIGHT = 20, 64, 36          # the arrows to the next picture, and where there is little room
-ZOOM_STEPS, ZOOM_WIDTH = 200, 120                       # the slider for zoom
+ZOOM_STEPS, ZOOM_WIDTH = 200, 120             # the slider for zoom, and its width
 VIDEO_ROOM, VIDEO_ZOOM = 1080, 910      # what the bar below a video needs for the words and the button for slides, and for the zoom slider
 VOLUME_WIDTH, VOLUME_STEP, SAVE_SOON_MS = 96, 5, 400
 CHOSEN_FRAME, CHOSEN_TINT = 4, 50        # pixels; how strong, of 255
@@ -262,6 +262,7 @@ LIST_ROWS = 18                  # rows in a list under a combo box before it scr
 TRAY_ROOMY = 1290, 1415         # narrower than this, the buttons at the bottom lose their words; the second when one can also send to Immich
 NAME_FIELD = 120, 320, 44       # pixels: the narrowest, the widest, and what it has beside the name
 TITLE_ROOM = 200                # the title above the pictures gets this much before the buttons get their words
+HINT_ROOM = 16                  # pixels the search field keeps for its frame and margins, away from the hint
 LABELS_SHOWN = 300              # rows in the dialog; typing finds the rest
 DATE_EDIT_BYTES, DATE_EDIT_SHARE = 8192, 0.01       # how much a file may change in size when only its date is corrected
 

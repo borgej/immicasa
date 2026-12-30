@@ -38,6 +38,7 @@ class Theme:
     link: QColor        # words to click on
     track: QColor       # what a slider or a scroll bar moves along
     faint: QColor       # words on a button that cannot be used now
+    water: QColor       # the sea under the map tiles
 
 
 def _t(*c: str) -> Theme:
@@ -45,9 +46,9 @@ def _t(*c: str) -> Theme:
 
 
 LIGHT = _t("#ffffff", "#f4f4f4", "#ffffff", "#dcdcdc", "#1f1f1f", "#616161", "#e8e8e8", "#e7e7e7", "#858585", "#1565d8",
-           "#ffffff", "#ffc83d", "#d3201a", "#9a6a00", "#128036", "#1565d8", "#c03080", "#1565d8", "#8a8a8a", "#a0a0a0")
+           "#ffffff", "#ffc83d", "#d3201a", "#9a6a00", "#128036", "#1565d8", "#c03080", "#1565d8", "#8a8a8a", "#878787", "#aad3df")
 DARK = _t("#1c1c1c", "#262626", "#333333", "#404040", "#f3f3f3", "#ababab", "#303030", "#363636", "#7c7c7c", "#5aa5ff",
-          "#0b1b2e", "#ffc83d", "#ff6a63", "#ffc13b", "#4fd173", "#5aa5ff", "#f394c6", "#5aa5ff", "#747474", "#6e6e6e")
+          "#0b1b2e", "#ffc83d", "#ff6a63", "#ffc13b", "#4fd173", "#5aa5ff", "#f394c6", "#5aa5ff", "#747474", "#737373", "#5d7379")
 # On glass the colours behind the words change, so weak words and links must be stronger, and marks let the glass through.
 LIGHT_GLASS = replace(LIGHT, edge=QColor("#6a6a6a"), track=QColor("#757575"), faint=QColor("#8c8c8c"), muted=QColor("#4c4c4c"), link=QColor("#0b4fae"), line=QColor(0, 0, 0, 38), hover=QColor(0, 0, 0, 20))
 DARK_GLASS = replace(DARK, edge=QColor("#a6a6a6"), track=QColor("#989898"), faint=QColor("#828282"), muted=QColor("#c6c6c6"), link=QColor("#8fc3ff"), line=QColor(255, 255, 255, 46), hover=QColor(255, 255, 255, 26))

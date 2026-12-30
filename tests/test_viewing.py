@@ -6,8 +6,8 @@ import time
 
 import pytest
 from PySide6.QtCore import QEvent
-from PySide6.QtGui import QFocusEvent
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QFocusEvent, QWheelEvent
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtTest import QTest
 
 import ui.fullscreen as fullscreen
@@ -170,7 +170,7 @@ def test_the_video_choices_are_followed(win, monkeypatch):  # noqa: F811
     for w in (d.autoplay, d.loop, d.keep_zoom):
         assert w.text().count("&") == 1
     conf = {**settings.DEFAULTS, **d.values()}
-    was = {k: getattr(prefs, k) for k in ("autoplay", "loop", "second_screen", "keep_zoom", "fit", "wheel", "area")}
+    was = {k: getattr(prefs, k) for k in ("autoplay", "loop", "second_screen", "keep_zoom", "fit", "area")}
     try:
         prefs.use(conf)
         assert (prefs.autoplay, prefs.loop, prefs.second_screen) == (False, True, False)
@@ -259,6 +259,56 @@ def test_the_slider_zooms(win):  # noqa: F811
     v.zoomer.setValue(50)
     v.b_next.click()                                            # the next picture is shown whole
     win.until(lambda: v.zoomer.value() == 0)
+
+
+def test_the_zoom_number_shows_the_size(win):  # noqa: F811
+    v = viewing(win)
+    win.resize(1500, 800)
+    win.until(lambda: not v.zoomer.isHidden())
+    assert v.zoom_word.isHidden()                                # at 100 % there is no number to show
+    v.zoomer.setValue(100)
+    assert not v.zoom_word.isHidden() and v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.home * 100)} %"
+    room = QRect(v.room.mapTo(v, QPoint(0, 0)), v.room.size())
+    assert room.contains(v.zoom_word.geometry())                # in the corner of the picture, the way XnView puts it
+    v.zoomer.setValue(200)
+    assert v.canvas.scale == pytest.approx(12) and v.zoom_word.text() == f"{round(12 / v.canvas.home * 100)} %"
+    v.b_out.click()
+    assert v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.home * 100)} %"
+    x0 = v.zoom_word.x()
+    win.resize(1400, 800)
+    win.until(lambda: v.zoom_word.x() < x0)                     # it follows the corner
+    v.zoomer.setValue(0)
+    assert v.zoom_word.isHidden()
+
+
+def test_the_wheel_turns_the_page_but_ctrl_wheel_zooms(win):  # noqa: F811
+    from PySide6.QtWidgets import QApplication
+    v = viewing(win)
+    win.resize(1500, 800)
+    win.until(lambda: v.info and v.canvas.image is not None)
+    at, first = v.canvas.free().center(), v.asset.id
+    def turn(keys, dy):
+        QApplication.sendEvent(v.canvas, QWheelEvent(at, at, QPoint(), QPoint(0, dy), Qt.MouseButton.NoButton,
+                                                     keys, Qt.ScrollPhase.NoScrollPhase, False))
+    turn(Qt.KeyboardModifier.ControlModifier, 120)
+    assert v.asset.id == first and v.canvas.scale > v.canvas.home      # zoom only with ctrl
+    turn(Qt.KeyboardModifier.NoModifier, -120)
+    win.until(lambda: v.asset.id != first and v.canvas.image is not None)   # the page turns, also when zoomed
+    turn(Qt.KeyboardModifier.ControlModifier, 120)
+    assert v.canvas.scale > v.canvas.home
+
+
+def test_space_turns_the_page_and_shift_space_marks_a_star(win):  # noqa: F811
+    v = viewing(win)
+    win.resize(1200, 800)
+    win.until(lambda: v.info and v.b_star.isEnabled())
+    first, stars = v.asset.id, []
+    v.star_wanted.connect(stars.append)
+    QTest.keyClick(v, Qt.Key.Key_Space)
+    win.until(lambda: v.asset.id != first)                         # for a still the space is the next picture
+    assert not stars
+    QTest.keyClick(v, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
+    assert stars == [v.asset] and "Shift" in v.b_star.toolTip()
 
 
 def test_the_caption_grows_and_enter_stores_it(win):  # noqa: F811
@@ -616,6 +666,71 @@ def test_nothing_in_the_bar_below_a_video_is_on_top_of_something_else(win, monke
         sizes.append((room, least, [(e.width(), e.layout().minimumSize().width()) for e in ends]))
     v.asset.is_image = True
     assert all(least <= room and all(has >= needs for has, needs in ends) for room, least, ends in sizes), sizes
+
+
+def test_the_panel_melts_what_lies_below_its_edge(app):  # noqa: F811
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+    from ui.viewer import Block, Fade
+    area = Block()
+    area.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    inner = QWidget()
+    rows = QVBoxLayout(inner)
+    for _ in range(40):
+        rows.addWidget(QLabel("rad"))
+    area.setWidget(inner)
+    area.resize(240, 220)
+    area.show()
+    app_events()
+    bar = area.verticalScrollBar()
+    assert bar.maximum() > 0 and area._fade.isVisible()                  # there is more below the edge
+    assert area._fade.geometry().y() == area.viewport().height() - Fade.VEIL
+    bar.setValue(bar.maximum())
+    app_events()
+    assert not area._fade.isVisible()                                    # at the end, nothing more lies below
+    area.resize(240, 4000)
+    app_events()
+    assert bar.maximum() == 0 and not area._fade.isVisible()             # when it all fits, no veil
+
+
+def test_the_timeline_gives_every_far_apart_bar_a_word(app):  # noqa: F811
+    """Bars that stand alone get a word beside them; a crowded timeline keeps to the years."""
+    from PySide6.QtGui import QImage
+    from core.library import MONTHS, Section, month_short, month_title
+    from ui.theme import theme
+    from ui.timeline import LABEL, PAD, Timeline
+
+    assert month_short("2025-06") == MONTHS[5].capitalize()[:3]
+
+    def words_per_bar(sections, current):
+        tl = Timeline()
+        tl.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        tl.resize(84, 700)
+        tl.show_sections(sections)
+        tl.set_current(current)
+        img = QImage(84, 700, QImage.Format.Format_RGB32)
+        tl.render(img)
+        bg = theme().canvas
+        step = (700 - 2 * PAD) / len(sections)
+        out = []
+        for i in range(len(sections)):
+            y = int(PAD + (i + 0.5) * step)
+            ink = sum(1 for yy in range(max(0, y - 8), min(700, y + 9)) for xx in range(LABEL - 8)
+                      if abs(img.pixelColor(xx, yy).red() - bg.red())
+                      + abs(img.pixelColor(xx, yy).green() - bg.green())
+                      + abs(img.pixelColor(xx, yy).blue() - bg.blue()) > 60)
+            out.append(ink)
+        return out
+
+    def month(m, y):
+        bucket = f"{y}-{m:02}"
+        return Section(month_title(bucket), 3, bucket)
+
+    sparse = [month(8, 2025), month(6, 2025), month(10, 2024)]
+    assert all(ink > 15 for ink in words_per_bar(sparse, sparse[1]))     # a word beside all three bars
+
+    dense = [month(m, y) for y in (2025, 2024, 2023, 2022) for m in range(12, 0, -1)]
+    labelled = sum(ink > 15 for ink in words_per_bar(dense, dense[5]))
+    assert 0 < labelled < len(dense) // 2                               # crowded: only the years get a word
 
 
 def app_events():

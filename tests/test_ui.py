@@ -353,6 +353,17 @@ def test_turn_then_crop_before_the_original_arrives(win):
     assert (v.canvas.image.width(), v.canvas.image.height()) == (300, 400)
 
 
+def test_the_crop_frame_shows_what_it_will_become(win):
+    v = open_viewer(win, (0, 0))
+    v._set_editing(True)
+    v._crop_start()
+    win.until(lambda: v.canvas.crop is not None)
+    assert v.canvas._crop_words() == "400 x 300"             # the whole picture
+    v.canvas.crop.setRight(0.5)
+    assert v.canvas._crop_words() == "200 x 300"
+    v.canvas.grab()                                          # and it is drawn without trouble
+
+
 def test_albums_with_the_same_name(win, monkeypatch):
     win._toggle_read_only(False)
     win.albums = [{"id": i, "albumName": "Ferie", "assetCount": n} for i, n in (("A1", 3), ("A2", 9))]
@@ -1227,7 +1238,6 @@ def test_settings_are_checked_saved_and_cancelled(win, plain_prefs, monkeypatch)
         self.gamma.setValue(140)
         assert plain_prefs.gamma == 1.4         # shown at once
         self.next_key.setKeySequence(QKeySequence("D"))
-        self.wheel.setCurrentIndex(1)
         return answer
     monkeypatch.setattr(SettingsDialog, "exec", lambda self: use(self, 0))
     win.open_settings()
@@ -1235,8 +1245,8 @@ def test_settings_are_checked_saved_and_cancelled(win, plain_prefs, monkeypatch)
     monkeypatch.setattr(SettingsDialog, "exec", lambda self: use(self, 1))
     win.open_settings()
     stored = settings.load()
-    assert (stored["gamma"], stored["key_next"], stored["wheel"]) == (1.4, "D", "zoom")
-    assert (plain_prefs.gamma, plain_prefs.next_key, plain_prefs.wheel) == (1.4, "D", "zoom")
+    assert (stored["gamma"], stored["key_next"]) == (1.4, "D")
+    assert (plain_prefs.gamma, plain_prefs.next_key) == (1.4, "D")
 
 
 # ---- found by the review of the viewing mode
@@ -2305,6 +2315,19 @@ def test_an_own_shape_is_remembered(win, monkeypatch):
     v._shape_chosen(v.shape.count() - 1)
     assert v.shape.currentIndex() == len(SHAPES)
     v._crop_cancel()
+
+
+def test_f1_offers_the_shortcuts(win, monkeypatch):
+    made = []
+    monkeypatch.setattr("ui.dialogs.ShortcutsDialog.exec", lambda self: made.append(self) or 1)
+    win.until(lambda: win.isActiveWindow() or win.activateWindow())
+    QTest.keyClick(win, Qt.Key.Key_F1)
+    win.until(lambda: len(made) == 1)
+    from PySide6.QtWidgets import QLabel
+    texts = {w.text() for w in made[0].findChildren(QLabel)}
+    assert {"Snarveier", "Trykk Esc for å lukke.", "Hele vinduet", "I biblioteket", "Når du ser et bilde"} <= texts
+    assert any("Finn bilder etter farge" in t for t in texts) and any("Neste bilde, eller pause i en video" in t for t in texts)
+    assert not any("Ctrl+Shift+D" in t for t in texts)          # the debug key is mentioned nowhere in the app
 
 
 def test_a_dark_place_says_nothing_about_the_colour(win):

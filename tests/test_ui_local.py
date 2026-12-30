@@ -19,6 +19,7 @@ import httpx
 import core.api
 import ui.window as window_module
 from core.catalog import ALWAYS, NEVER, ONCE, ident
+from core.config import HINT_ROOM
 from core.library import whole
 from test_ui import Fake, app, pick  # noqa: F401 (app is a fixture)
 from tests.test_ui import wait
@@ -574,6 +575,32 @@ def test_a_narrow_window_keeps_everything_in_reach(win):
     win.until(lambda: win.view_title.width() == win.view_title.sizeHint().width())      # the title is not cut
     win.resize(1600, 700)
     win.until(lambda: win.b_show.text() == "&Lysbilder" and not win.order.short and not win.view_count.isHidden())
+
+
+def test_the_search_invitation_is_never_cut_off(win, app):  # noqa: F811
+    open_local(win)
+    full = win._hint()
+    assert win.search.toolTip() == full                         # the tip keeps the whole invitation, whatever fits
+    last = [-1]
+
+    def settled():
+        now = win.search.width()
+        ok = now == last[0]
+        last[0] = now
+        return ok
+
+    for width in (1000, 1150, 1290, 1600):
+        win.resize(width, 700)
+        win.until(settled)
+        shown = win.search.placeholderText()
+        assert shown in (full, win._short_hint())
+        assert win.search.fontMetrics().horizontalAdvance(shown) <= win.search.width() - HINT_ROOM, width
+    win.resize(1000, 700)
+    win.until(settled)
+    assert win.search.placeholderText() == win._short_hint()    # narrow: the same invitation in fewer words
+    win.resize(1600, 700)
+    win.until(settled)
+    assert win.search.placeholderText() == full                 # roomy: the whole invitation again
 
 
 def test_everything_or_nothing_is_selected(win):

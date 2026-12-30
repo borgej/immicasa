@@ -35,6 +35,19 @@ def test_settings_of_a_newer_version_are_kept(home):
     assert json.loads((home / "settings.json").read_text())["later"] == 1
 
 
+def test_a_partial_save_does_not_let_the_next_write_old_values_back(home):
+    conf = settings.load()
+    conf |= {"server": "http://immich.test", "volume": 20}
+    settings.save(conf)
+    settings.save({"setups": [{"name": "a"}]})               # a window saves only one thing
+    stored = json.loads((home / "settings.json").read_text())
+    stored["server"] = "http://other.test"                   # another window has changed the server meanwhile
+    (home / "settings.json").write_text(json.dumps(stored))
+    conf["volume"] = 30                                      # this window changes the volume only
+    settings.save(conf)
+    assert json.loads((home / "settings.json").read_text())["server"] == "http://other.test"
+
+
 @pytest.mark.parametrize("damage", ("", "{", "[]", None))
 def test_a_lost_or_damaged_file_comes_back_from_the_copy(home, damage):
     settings.save(settings.load() | {"server": "http://immich.test"})

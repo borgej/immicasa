@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QKeyEvent, QPixmap, QWheelEvent
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPixmap, QWheelEvent
 from PySide6.QtWidgets import QApplication, QScrollArea, QTreeWidget, QTreeWidgetItem, QWidget
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -112,6 +112,22 @@ def test_ready_pictures_are_used_again_and_do_not_pile_up(app, monkeypatch):  # 
     for n in range(10):
         made.get(pm, QSize(140 + n, 100), QRectF(pm.rect()), 4, 1.5)
     assert len(made._made) <= 4 and made._bytes <= 3 * 225 * 150 * 4
+
+
+def test_a_tile_is_not_reused_for_another_crop_or_corner(app):  # noqa: F811
+    pm = QPixmap(300, 200)
+    over = QPainter(pm)
+    over.fillRect(QRect(0, 0, 150, 200), QColor("red"))
+    over.fillRect(QRect(150, 0, 150, 200), QColor("blue"))
+    over.end()
+    made = tiles.Tiles()
+    whole = made.get(pm, QSize(150, 100), QRectF(pm.rect()), 4, 1.0)
+    left = made.get(pm, QSize(150, 100), QRectF(0, 0, 150, 200), 4, 1.0)
+    cornered = made.get(pm, QSize(150, 100), QRectF(pm.rect()), 40, 1.0)
+    assert made.get(pm, QSize(150, 100), QRectF(pm.rect()), 4, 1.0) is whole      # the same request still comes from the cache
+    assert left is not whole and cornered is not whole
+    assert left.toImage().pixelColor(120, 50) == QColor("red") and whole.toImage().pixelColor(120, 50) == QColor("blue")
+    assert cornered.toImage().pixelColor(10, 10).alpha() < 60 and whole.toImage().pixelColor(10, 10).alpha() > 200
 
 
 def test_the_numbers_in_the_side_list_stand_in_line(win):  # noqa: F811

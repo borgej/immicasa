@@ -9,7 +9,7 @@ from contextlib import suppress
 from dataclasses import replace
 
 from PySide6.QtCore import QBuffer, QByteArray, QMargins, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QColor, QFontDatabase, QImage, QKeySequence, QMovie, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
+from PySide6.QtGui import QAction, QColor, QFontDatabase, QImage, QKeySequence, QLinearGradient, QMovie, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QStackedWidget,
@@ -46,11 +46,44 @@ from ui.tasks import Tasks
 from ui.theme import CAPTION, Button, Check, Choice, Slider, dark, font, icon, theme, signed
 
 
+class Fade(QWidget):
+    """A thin veil over the bottom of a panel that scrolls: what lies below the edge melts away instead of
+    being cut in a thin strip. Only shown when there is more below, and never takes the mouse."""
+
+    VEIL = 22
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        c = theme().panel
+        g = QLinearGradient(0, 0, 0, self.height())
+        g.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 0))
+        g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 250))
+        p.fillRect(self.rect(), g)
+
+
 class Block(QScrollArea):
     """As tall as there is room for. When that is too little for what is in it, it scrolls."""
 
     def __init__(self):
         super().__init__(widgetResizable=True, frameShape=QScrollArea.Shape.NoFrame)
+        self._fade = Fade(self)
+        self._fade.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        bar = self.verticalScrollBar()
+        bar.valueChanged.connect(self._settle)
+        bar.rangeChanged.connect(self._settle)
+
+    def _settle(self) -> None:
+        """The veil lies where the picture stops, and only when the picture goes on."""
+        bar = self.verticalScrollBar()
+        more = bar.maximum() > 0 and bar.value() < bar.maximum()
+        vp = self.viewport()
+        self._fade.setVisible(more and vp.height() > 0)
+        self._fade.setGeometry(0, vp.height() - Fade.VEIL, vp.width(), Fade.VEIL)
+        self._fade.raise_()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._settle()
 
     def sizeHint(self) -> QSize:
         size = self.widget().sizeHint() if self.widget() else super().sizeHint()
@@ -408,6 +441,13 @@ class Canvas(QWidget):
         return QRectF(t.x() + c.x() * t.width(), t.y() + c.y() * t.height(), c.width() * t.width(),
                       c.height() * t.height())
 
+    def _crop_words(self) -> str:
+        """The size the crop frame marks, in the picture's own pixels."""
+        if self.image is None:
+            return ""
+        return tr("{w} x {h}", w=max(1, round(self.crop.width() * self.image.width())),
+                  h=max(1, round(self.crop.height() * self.image.height())))
+
     def paintEvent(self, _e) -> None:
         t, p = theme(), QPainter(self)
         p.fillRect(self.rect(), Qt.GlobalColor.black if self.dark else t.canvas)
@@ -488,8 +528,32 @@ class Canvas(QWidget):
                            QPointF(box.right(), box.top() + f * box.height()))
             p.setPen(QPen(QColor("white"), 2))
             p.drawRect(box)
+            # Hjørnehåndtakene er hvite knopper med mørk kant: de må sees som gripepunkter på et hvilket
+            # som helst bilde (hvit på flatt lys parti ga bare 1,7:1), og kanten skiller dem fra den tynne hvite rammen.
+            p.setPen(QPen(QColor(0, 0, 0, 170), 1))
+            p.setBrush(QColor("white"))
             for c in (box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()):
-                p.fillRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), QColor("white"))
+                p.drawRoundedRect(QRectF(c.x() - 6, c.y() - 6, 12, 12), 2.5, 2.5)
+            for c in (QPointF(box.center().x(), box.top()), QPointF(box.center().x(), box.bottom()),
+                      QPointF(box.left(), box.center().y()), QPointF(box.right(), box.center().y())):
+                p.drawRoundedRect(QRectF(c.x() - 5, c.y() - 5, 10, 10), 2.5, 2.5)   # kantene kan dras også
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            if self.image is not None:                # the size the frame marks, the way XnView shows it
+                words = self._crop_words()
+                p.setFont(font(CAPTION))
+                chip = QRectF(0, 0, p.fontMetrics().horizontalAdvance(words) + 20, 24)
+                chip.moveCenter(QPointF(box.center().x(), box.bottom() + 22))
+                room = self.free()
+                if chip.bottom() > room.bottom():
+                    chip.moveBottom(box.top() - 10)
+                chip.moveLeft(max(room.left() + 4, min(chip.left(), room.right() - chip.width() - 4)))
+                p.setRenderHint(QPainter.RenderHint.Antialiasing)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, 170))
+                p.drawRoundedRect(chip, 6, 6)
+                p.setPen(QColor("white"))
+                p.drawText(chip, Qt.AlignmentFlag.AlignCenter, words)
+                p.setBrush(Qt.BrushStyle.NoBrush)
 
     def _paint_before(self, p: QPainter) -> None:
         """And leaves the painter with room only for what comes after."""
@@ -716,7 +780,7 @@ class Canvas(QWidget):
 
     def wheelEvent(self, e) -> None:
         up = e.angleDelta().y() > 0
-        if e.modifiers() & Qt.KeyboardModifier.ControlModifier or self.zoomed_to is not None or prefs.wheel == "zoom":
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.zoom(WHEEL_ZOOM if up else 1 / WHEEL_ZOOM, e.position())
         elif self.crop is None and not self.marking:     # like Picasa: the wheel turns the page
             self.stepped.emit(-1 if up else 1)
@@ -1166,7 +1230,7 @@ class Viewer(QWidget):
         self.seek.setPageStep(4 * SEEK_STEP_MS)
         self.seek.actionTriggered.connect(self._go_there)       # dragged, clicked, or moved with the keys; not when the video moves it
         self.volume = Volume()
-        self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), tr("Stjerne (mellomrom)"))
+        self.b_star = button("star", "", lambda: self.star_wanted.emit(self.asset), tr("Stjerne (Shift+mellomrom)"))
         self.b_trash = button("trash", tr("&Papirkurv"), lambda: self.trash_wanted.emit(self.asset),
                               tr("Flytt til papirkurven i Immich (Delete)"))
         self.b_before = button("compare", "", lambda: None, tr("Hold inne for å se bildet før endringene"))
@@ -1198,6 +1262,10 @@ class Viewer(QWidget):
         self.canvas.fitted.connect(self._show_zoom)
         self.zoomer.sliderReleased.connect(self._show_zoom)     # it may have stopped at the usual size on the way
         self.video.rescaled.connect(self._show_zoom)
+        self.zoom_word = QLabel(tr("{n} %", n=100), self)          # the size in the corner, the way XnView shows it
+        self.zoom_word.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.zoom_word.setStyleSheet("background: rgba(0, 0, 0, 168); color: white; border-radius: 6px; padding: 2px 9px;")
+        self.zoom_word.hide()
         self.b_prev, self.b_next = (button("left", "", lambda: self.step(-1), tr("Forrige (venstre pil)"), "plain"),
                                     button("right", "", lambda: self.step(1), tr("Neste (høyre pil)"), "plain"))
         # What is done all the time is in the middle, how one looks at it on the left, and what is done with it on the right.
@@ -1310,11 +1378,29 @@ class Viewer(QWidget):
 
     def _show_zoom(self) -> None:
         if self.zoomer.isSliderDown():
-            return                              # it follows the mouse
+            self._zoom_word()              # the number follows the handle even while it is dragged
+            return
         now, least = self._reach()
         self.zoomer.blockSignals(True)
         self.zoomer.setValue(round(ZOOM_STEPS * math.log(max(1.0, now / least)) / math.log(MAX_ZOOM / least)))
         self.zoomer.blockSignals(False)
+        self._zoom_word()
+
+    def _zoom_word(self) -> None:
+        """The size in the corner, as a percentage of the size the picture was opened at."""
+        now, _ = self._reach()
+        home = 1.0 if self.live else self.canvas.home
+        self.zoom_word.setText(tr("{n} %", n=round(now / (home or 1.0) * 100)))
+        self.zoom_word.setVisible(self.zoomer.isSliderDown() or now > home * 1.005)
+        self._place_zoom_word()
+
+    def _place_zoom_word(self) -> None:
+        """The number in the corner of the picture, the way XnView puts it."""
+        room = self.rect() if self.full.on or self.room.width() < 10 else QRect(self.room.mapTo(self, QPoint(0, 0)),
+                                                                                 self.room.size())
+        self.zoom_word.adjustSize()
+        size = self.zoom_word.size()
+        self.zoom_word.move(room.right() - size.width() - EDGE, room.bottom() - size.height() - EDGE)
 
     def _zoom_slid(self, value: int) -> None:
         """Each step is as many times larger as the one before it, as with the buttons."""
@@ -1392,7 +1478,7 @@ class Viewer(QWidget):
 
     def _recolour(self) -> None:
         for g in self.glasses:
-            g.update()
+            g.refresh()
 
     def toggle_full(self) -> None:
         if self.full.on:
@@ -1447,7 +1533,8 @@ class Viewer(QWidget):
         self.b_slides.setVisible(roomy)
         for w in (self.b_out, self.b_in):       # the wheel does it too
             w.setVisible(width >= BAR_ROOM and self.live if video else width >= BAR_LEAST)
-        self.zoomer.setVisible(not self.b_in.isHidden() and width >= (VIDEO_ZOOM if video else BAR_ROOM))
+        zoomy = not self.b_in.isHidden() and width >= (VIDEO_ZOOM if video else BAR_ROOM)
+        self.zoomer.setVisible(zoomy)
         for w in (self.b_prev, self.b_next):
             w.setMinimumWidth(STEP_WIDTH if width >= (VIDEO_ROOM if video else BAR_ROOM) else STEP_TIGHT)
         self._show_zoom()
@@ -1619,8 +1706,8 @@ class Viewer(QWidget):
         on = bool(self.asset and self.asset.favorite)
         self.b_star.set_glyph("star_fill" if on else "star")
         self.b_star.setAccessibleName(tr("Fjern stjerne") if on else tr("Sett stjerne"))
-        what = self.b_star.accessibleName()     # the space bar alone plays a video
-        self.b_star.setToolTip(tr("{what} (Shift+mellomrom)", what=what) if self.asset and not self.asset.is_image else tr("{what} (mellomrom)", what=what))
+        what = self.b_star.accessibleName()
+        self.b_star.setToolTip(tr("{what} (Shift+mellomrom)", what=what))
 
     def refresh_labels(self, ids: set[str]) -> None:
         a, c, ticket = self.asset, self.client, self._ticket
@@ -3161,11 +3248,13 @@ class Viewer(QWidget):
             (self._redo_one if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else self._undo_one)()
         elif ctrl and e.key() == K.Key_Y:
             self._redo_one()
-        elif e.key() == K.Key_Space and self.asset and not self.asset.is_image and not e.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+        elif e.key() == K.Key_Space and e.modifiers() & Qt.KeyboardModifier.ShiftModifier and self.b_star.isEnabled() and self.asset:
+            self.star_wanted.emit(self.asset)
+        elif e.key() == K.Key_Space and self.asset and not self.asset.is_image:
             if not e.isAutoRepeat():            # held down it would flicker between the two
                 self._toggle_play()
-        elif e.key() == K.Key_Space and self.b_star.isEnabled() and self.asset:
-            self.star_wanted.emit(self.asset)
+        elif e.key() == K.Key_Space and self.asset:
+            self.step(1)
         elif e.key() == K.Key_Delete and self.asset and not self.in_trash:
             self.trash_wanted.emit(self.asset)
         else:

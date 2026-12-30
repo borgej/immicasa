@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QByteArray, QEvent, QEventLoop, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QWindow
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
                                QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Halted, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -42,7 +42,7 @@ from ui.faces import ASKING, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, Face
 from ui.convert import Maker, Shape
 from ui.info import LOCKED, Headline, NameField, Portrait
 from ui.export import ExportDialog
-from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, ask_save, pick, show_rights
+from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, ask_save, pick, show_keys, show_rights
 from ui.duplicates import DuplicatesPage, small_print
 from ui.first import CONTENT as BY_CONTENT, FACES as BY_FACES, TEXT as BY_TEXT, FirstDialog
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
@@ -212,7 +212,7 @@ class TrayStrip(QWidget):
         self.items: list[Asset] = []
         self.held: set[str] = set()
         self.setFixedHeight(self.SIZE + 8)
-        self.setMinimumWidth(self.SIZE + 4)
+        # No minimum width: when the bar is tight the strip gives way, and the count beside it says how many there are
         thumbs.ready.connect(lambda _k: self.update())
 
     def sizeHint(self) -> QSize:
@@ -221,9 +221,16 @@ class TrayStrip(QWidget):
     def show_items(self, items: list[Asset], held: set[str]) -> None:
         self.items, self.held = items, held
         self.updateGeometry()
-        room = max(1, self.width() // (self.SIZE + 4))
-        self.thumbs.want([(a.cache_key, "asset", a.id) for a in items[:room]], replace=False)
+        self._ask()
         self.update()
+
+    def _ask(self) -> None:
+        room = max(1, self.width() // (self.SIZE + 4))
+        self.thumbs.want([(a.cache_key, "asset", a.id) for a in self.items[:room]], replace=False)
+
+    def resizeEvent(self, _e) -> None:
+        if self.items:                            # the strip grew when the window was widened: ask for the new pictures too
+            self._ask()
 
     def paintEvent(self, _e) -> None:
         t, p = theme(), QPainter(self)
@@ -247,9 +254,12 @@ class TrayStrip(QWidget):
                 p.setBrush(t.accent)
                 p.drawEllipse(r.right() - 17, r.top() + 2, 16, 16)
                 paint_icon(p, "pin", QRectF(r.right() - 13, r.top() + 6, 8, 8), t.on_accent)
-        if len(shown) < len(self.items):
-            p.setPen(t.muted)
+        if shown and len(shown) < len(self.items):     # the rest is counted beside the pictures, not on their own
             r = QRect(len(shown) * (self.SIZE + 4), 4, self.SIZE, self.SIZE)
+            p.setPen(QPen(t.line, 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(r).adjusted(3, 3, -3, -3), 6, 6)
+            p.setPen(t.muted)
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, f"+{len(self.items) - len(shown)}")
 
 
@@ -595,7 +605,7 @@ class Window(QMainWindow):
         self.count, self.sizes = Chosen(), Sizes(self)
         self.sizes.changed.connect(self._tell_chosen)
         self.b_hold = Button("pin", tr("&Hold"), tr("Behold bildene i skuffen mens du leter videre (Ctrl+H)"), self.hold)
-        self.b_star = Button("star", tr("&Stjerne"), tr("Legg til eller fjern stjerne (mellomrom)"), self.star)
+        self.b_star = Button("star", tr("&Stjerne"), tr("Legg til eller fjern stjerne (Shift+mellomrom)"), self.star)
         self.b_label = Button("tag", tr("&Etiketter"), tr("Legg til eller fjern etiketter (T)"), self.label)
         self.b_album = Button("album", tr("Legg i &album"), tr("Legg bildene i et album"), self.add_to_album)
         self.b_many = Button("edit", tr("Redi&ger"), tr("Endre de valgte bildene på en gang (Ctrl+E)"), self.edit_many)
@@ -764,6 +774,7 @@ class Window(QMainWindow):
         self._toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._toast.hide()
         self._floats = [Under(w, self._behind, r) for w, r in ((self._toast, 10), (self.uploads, 12), (self._drop, 16))]
+        self.thumbs.ready.connect(self._glass_refresh)          # the pictures under the bars have changed
         self._toast_off = QTimer(self, singleShot=True, interval=TOAST_MS)
         self._b_regret = QPushButton(tr("Angre"), self, objectName="regret")
         self._b_regret.setFocusPolicy(Qt.FocusPolicy.TabFocus)      # a click leaves the keyboard where it is
@@ -1440,7 +1451,7 @@ class Window(QMainWindow):
                 if self._on_hits():
                     self._drop_search()
                 self.where.setCurrentIndex(0)
-                self.search.setPlaceholderText(self._hint())
+                self._set_hint()
         elif on and other("content_model"):
             self.seeing.another_model()
             self.seeing._counted = 0
@@ -1461,7 +1472,7 @@ class Window(QMainWindow):
                 self.tasks.run(self.seeing.warm, lambda _r: None, lambda _e: None, quiet=True)
         elif self.where.currentData() == IN_IT and not self.conf["text"] and not self.start_text() and not (self.catalog and self.catalog.has_written()):
             self.where.setCurrentIndex(0)
-        self.search.setPlaceholderText(self._hint())
+        self._set_hint()
         self._look_up()
 
     def _hint(self) -> str:
@@ -1470,6 +1481,25 @@ class Window(QMainWindow):
         if self.where.currentData() == ANY and self._sees():
             return tr("Søk etter motiv, filnavn, mappe eller person")
         return tr("Søk etter filnavn, mappe, etikett eller person")
+
+    def _short_hint(self) -> str:
+        """The same invitation in fewer words, so it fits the narrowest search field."""
+        if not self.local or self.where.currentData() == CONTENT:
+            return tr("Søk etter motiv")
+        if self.where.currentData() == ANY and self._sees():
+            return tr("Søk etter motiv eller filnavn")
+        return tr("Søk etter filnavn eller mappe")
+
+    def _set_hint(self) -> None:
+        """The longest invitation that fits the field, so no words are cut off; the full one stays in the tip."""
+        full, short = self._hint(), self._short_hint()
+        self.search.setToolTip(full)
+        room = self.search.width() - HINT_ROOM             # frame and margins around the words
+        words = self.search.fontMetrics()
+        hint = full if room <= 0 or room >= words.horizontalAdvance(full) \
+            else short if room >= words.horizontalAdvance(short) else ""
+        if self.search.placeholderText() != hint:
+            self.search.setPlaceholderText(hint)
 
     def _sees(self) -> bool:
         """Whether what is in the pictures on the PC can be searched for."""
@@ -1837,7 +1867,7 @@ class Window(QMainWindow):
         self.box.refresh_thumbs()
 
     def _shortcuts(self) -> None:
-        for keys, slot in (("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold),
+        for keys, slot in (("F1", lambda: show_keys(self)), ("F5", self.refresh), ("Ctrl+F", self._to_search), ("Ctrl+H", self.hold),
                            ("Ctrl+D", self.box.clear_selection), ("Ctrl+M", self.import_files),
                            ("Ctrl+Shift+M", self.import_folder), ("Ctrl+V", self.paste),
                            ("Ctrl+Shift+S", self.export), ("Ctrl+P", self._print_seen), ("Ctrl+4", self.slideshow), ("Ctrl+Shift+F", self.filter_colours), ("Ctrl+,", self.open_settings), (KEYS, lambda: self.open_settings(debug=True))):
@@ -2102,7 +2132,7 @@ class Window(QMainWindow):
         self.b_upload.setVisible(local and there)
         self._fit_tray()
         self._show_orders()
-        self.search.setPlaceholderText(self._hint())
+        self._set_hint()
         if not local:
             self.search_strip.hide()
         self._faces_changed()
@@ -3045,7 +3075,7 @@ class Window(QMainWindow):
             self.where.setCurrentIndex(max(0, self.where.findData(where)))
         else:                                   # this server may not read what is in the pictures
             self.mode.setCurrentIndex(where if isinstance(where, int) and 0 <= where < self.mode.count() else 0)
-        self.search.setPlaceholderText(self._hint())
+        self._set_hint()
         self.search.setText(words)
         self._search()
 
@@ -3709,6 +3739,7 @@ class Window(QMainWindow):
             left(ids)
             if lock:
                 self.thumbs.forget(ids)        # nor are they to be found on this PC
+                self.tasks.run(lambda: self.thumbs.forget_files(ids), None, self._failed, quiet=True)
                 self.toast(many(len(ids), "Bildet er i den låste mappen.", "{n} bilder er i den låste mappen."))
         if not c.is_local or len(ids) < TRASH_TOLD:
             return self._change(put, done, refused)
@@ -4645,6 +4676,10 @@ class Window(QMainWindow):
     def _behind(self, area: QRect):
         return self.viewer.canvas.behind(area) if self.pages.currentWidget() is self.viewer else self._page().behind(area)
 
+    def _glass_refresh(self) -> None:
+        for w in (self.bar, self.tray_bar, self.side_glass, *self._floats):
+            w.refresh()
+
     def _page(self) -> QWidget:
         """What the bars lie over."""
         return self.middle.currentWidget().wall if self.middle.currentWidget() is not self.library else self.box
@@ -4719,7 +4754,8 @@ class Window(QMainWindow):
     def _take_colours(self) -> None:
         if glass.on():
             self._glow = self.people.list.glow = self.box.glow()
-            self.side_glass.update()
+            self.side_glass.refresh()
+            self.people.bar.refresh()
 
     def _place_uploads(self) -> None:
         under = UPLOAD_VIEWER if self.pages.currentWidget() is self.viewer else self._place_tray()
@@ -4728,6 +4764,8 @@ class Window(QMainWindow):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
+        if getattr(self, "search", None) is not None:      # the hint follows the field, so nothing is cut off
+            self._set_hint()
         self._place_toast()
         self._fit_tray()
         self.activity.setGeometry(0, 0, self.width(), 3)
