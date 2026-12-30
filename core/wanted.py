@@ -134,7 +134,7 @@ def _midnight(day: str, later: int = 0) -> float:
 
 def local_fields(wanted: dict[str, Any]) -> dict[str, Any]:
     """The same as filters for the library on the PC."""
-    out: dict[str, Any] = {"isFavorite": True} if wanted.get("favorite") else {}
+    out: dict[str, Any] = {k: True for k, name in (("isFavorite", "favorite"), ("shots", "shots")) if wanted.get(name)}
     if wanted.get("from") or wanted.get("to"):
         out["between"] = wanted.get("from") or "", wanted.get("to") or "9999"
     if wanted.get("changed_from") or wanted.get("changed_to"):
@@ -158,11 +158,16 @@ def told(wanted: dict[str, Any]) -> str:
              _span(wanted.get("from"), wanted.get("to")), tr("endret {when}", when=changed) if changed else "",
              "" if not stars else tr("uten stjerner") if stars == NO_STARS else many(stars, "1 stjerne", "{n} stjerner"),
              tr("favoritter") if wanted.get("favorite") else "", tr("ikke i album") if wanted.get("no_album") else "",
-             tr("i arkivet") if wanted.get("archive") else ""]
+             tr("i arkivet") if wanted.get("archive") else "", tr("også skjermbilder") if wanted.get("shots") else ""]
     return ", ".join(p for p in parts if p)
+
+
+def asks(wanted: dict[str, Any]) -> bool:
+    """Whether it is a search without words too. Screenshots are only something to include in one."""
+    return any(v for k, v in wanted.items() if k != "shots")
 
 
 def count(wanted: dict[str, Any]) -> int:
     """How many kinds of things are asked for."""
-    return sum(bool(wanted.get(k)) for k in ("people", "stars", "favorite", "no_album", "archive")) + sum(
+    return sum(bool(wanted.get(k)) for k in ("people", "stars", "favorite", "no_album", "archive", "shots")) + sum(
         any(wanted.get(k) for k in some) for some in (PLACES, CAMERA, ("from", "to"), ("changed_from", "changed_to"), ("labels", "no_label")))

@@ -25,7 +25,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Find**
 
-- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden from the settings. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name. Choose between three models, and tune how strict it is.
+- Immich's smart search on the server (“children on the beach”), and in captions and the text in the pictures. Narrow it by people, labels, place, camera, dates, stars and more. On the PC, hits while you type, anywhere or only in file names, folders, labels, captions or people, with * and ?, and between dates. Screenshots get a label and an entry of their own, and can be hidden from the views and from searches on the PC. The search field suggests people, albums, labels, folders and places while you type, and remembers your last eight searches. Smart search finds local pictures by what is in them too (“beach”, “mountain”), in many languages and without sending anything anywhere. When it is on, an ordinary search shows them below the hits by name. Choose between three models, and tune how strict it is.
 - **Text in pictures on the PC:** find receipts, signs, letters and notes by what is written in them, handwriting too. Turned on in the settings, and nothing is sent anywhere. Videos too, if you want, and a click takes you to the place in the video.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
@@ -173,7 +173,7 @@ venv\Scripts\python -m pip install -r requirements.txt
 venv\Scripts\python main.py
 ```
 
-At the first start you choose folders on the PC, and connect to Immich if you have a server, with the address of the server and an API key. You make the key in Immich, under your account settings. The easiest is to select all permissions; the app and the [user guide](docs/user-guide.md#settings) list the ones it uses.
+At the first start you choose folders on the PC, and connect to Immich if you have a server, with the address of the server and an API key. You make the key in Immich, under your account settings. The easiest is to select all permissions; the app and the [user guide](docs/user-guide.md#settings) list the ones it uses. For pictures on the PC the app then asks whether you want to find people, contents and text in them, and downloads the models you say yes to.
 
 Some formats, such as HEIC and RAW, need support in Windows itself.
 

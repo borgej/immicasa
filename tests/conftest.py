@@ -55,6 +55,13 @@ def no_real_server(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_question_at_the_first_start(monkeypatch):
+    """It would wait for an answer, and yes is a download. Those who test it answer themselves."""
+    if first := sys.modules.get("ui.first"):
+        monkeypatch.setattr(first.FirstDialog, "exec", lambda self: 0)
+
+
+@pytest.fixture(autouse=True)
 def no_real_releases(monkeypatch):
     from core import config
     monkeypatch.setattr(config, "RELEASES", "http://127.0.0.1:9/latest")

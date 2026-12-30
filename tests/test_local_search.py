@@ -109,21 +109,45 @@ def hide(win, on: bool) -> None:  # noqa: F811
 
 
 def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
+    from core.library import timeline_view
     win, c = some, some.catalog  # noqa: F811
+    ids = lambda view: [a.id for s in view.sections for a in (s.assets if s.assets is not None else view.load(s))]
+    assert LocalSearch(win, "", [""], 0, "", {"shots": True}).wanted == {}                      # nothing is hidden, and nothing to choose
     assert w.patterns(" Skjermbilde *; ;Screenshot *;*") == ("skjermbilde *", "screenshot *")
     win.conf["hide_names"] = "Strand_*; IMG_2023*"
     hide(win, True)
     win.until(lambda: len(win.box.loaded_assets()) == 4)
     assert win.box.view_data.total == 4
-    assert found(win, "strand", w.NAME) == ["strand_20240710_120000.jpg"]                       # looked for, and shown
+    assert found(win, "strand", w.NAME) == [] and found(win, "strand") == []                      # nor in a search
+    assert found(win, "strand", w.NAME, shots=True) == ["strand_20240710_120000.jpg"]           # unless they are asked for
     assert sum(b["count"] for b in c.buckets(folder=str(win.pictures / "Fjell"))) == 2          # and in its folder
     star = next(r["id"] for r in c.db.execute("SELECT id, name FROM files") if r["name"].startswith("strand_"))
     c.update_assets([star], isFavorite=True)
-    assert found(win, favorite=True) == ["strand_20240710_120000.jpg"]
+    assert found(win, favorite=True) == [] and found(win, favorite=True, shots=True) == ["strand_20240710_120000.jpg"]
+    assert ids(timeline_view(c, "x", isFavorite=True)) == [star]                                # among the favorites
     win.search.setText("strand")
     win._look_up()
-    win.until(lambda: len(win.box.loaded_assets()) == 2)
+    win.until(lambda: win.box.view_data and win.box.view_data.total == 0 and "Filtre" in win.box.message)
+
+    def include(dialog):
+        dialog.shots.setChecked(True)
+        return 1
+    monkeypatch.setattr(LocalSearch, "exec", include)
+    win.ask_wanted()
+    assert win.wanted == {"shots": True} and win.b_filters.text().endswith("(1)")
+    win.until(lambda: len(win.box.loaded_assets()) == 2 and "også skjermbilder" in win.box.view_data.title)
+    win.search.clear()
+    win._typed()
+    win.until(lambda: not win._on_hits() and len(win.box.loaded_assets()) == 4)
+    assert not win.wanted
+    win.ask_wanted()                                            # the tick is no search by itself, but waits for the words
+    win.until(lambda: not win._on_way and not win._on_hits() and len(win.box.loaded_assets()) == 4)
+    assert win.wanted == {"shots": True}
+    win.search.setText("strand")
+    win._look_up()
+    win.until(lambda: win._on_hits() and len(win.box.loaded_assets()) == 2)
     hide(win, False)                                            # while something else is shown: the way back is not to the old pictures
+    assert not win.wanted                                       # and nothing to include
     win._leave_hits()
     win.until(lambda: len(win.box.loaded_assets()) == 7)
 

@@ -484,3 +484,15 @@ def test_the_hits_can_be_in_the_order_of_the_others(smart, monkeypatch):
     win._leave_hits()
     win.until(lambda: not win._on_hits() and not win._on_way)
     assert win.order.findData(BEST[1]) < 0 and win.order.currentData() == NAME
+
+
+def test_hidden_screenshots_are_not_found_by_what_is_in_them(smart, monkeypatch):
+    monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
+    c = smart.catalog
+    smart.start_content()
+    smart.until(lambda: smart.seeing.state == module.DONE)
+    c.label_shots(("img_20240511*",), "Skjermbilde")
+    seen = lambda **wanted: {Path(c.path(a.id)).name for s in smart.seeing.view(c, "2024", wanted).sections for a in s.assets}
+    every = seen()
+    c.hidden = ("Skjermbilde",)
+    assert every - seen() == {"IMG_20240511_120000.jpg"} and seen(shots=True) == every

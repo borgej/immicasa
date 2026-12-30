@@ -200,8 +200,10 @@ def _by_colour(make):
 def timeline_view(client, title: str, album_id: str | None = None, trash: bool = False, by: str = NEWEST, kind: str = "",
                   **filters) -> View:
     """by: the order. kind: "image" or "video" for only those. Immich itself only knows the order by date."""
-    # What the user has hidden (screenshots) is only left out among all the others, and not where they were put or looked for.
-    hidden = () if trash or album_id or "where" in filters or filters.get("folder") or filters.get("tagId") or filters.get("isFavorite") else client.hidden
+    # What the user has hidden (screenshots) is left out among all the others and in a search on the PC, and not where they were put.
+    # shots: the user has asked for them in this search.
+    put = album_id or filters.get("folder") or filters.get("tagId") or filters.get("isFavorite") and "where" not in filters
+    hidden = () if filters.pop("shots", False) or trash or put else client.hidden
     if client.is_local and hidden:
         filters["hidden"] = hidden
     view = _timeline(client, title, album_id, trash, by, kind, filters)

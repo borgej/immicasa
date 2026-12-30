@@ -177,7 +177,7 @@ class SettingsDialog(Dialog):
         folders.addWidget(self.b_drop)
         folders.addStretch()
         self.shots_label = QLineEdit(conf["shots_label"], placeholderText=tr("Skjermbilde"))
-        self.hide_on = Check(tr("Skjul skjermbilder i visningene"), checked=conf["hide"] and bool(conf["shots"] or (server and conf["hide_immich"])))
+        self.hide_on = Check(tr("Skjul skjermbilder i visningene og i søk"), checked=conf["hide"] and bool(conf["shots"] or (server and conf["hide_immich"])))
         self.hide_immich = Check(tr("Skjul dem i Immich også, ut fra filnavnet"), checked=conf["hide_immich"])
         self.hide_immich.setVisible(bool(server))
         self.hide_immich.setEnabled(self.hide_on.isChecked())
@@ -366,7 +366,7 @@ class SettingsDialog(Dialog):
                  ((None, self.shots), (None, self.shots_state), (tr("Navn"), self.hide_names), (tr("Etikett"), self.shots_label))),
                 ("shots", tr("Mapper med skjermbilder"), tr("Alt i disse mappene, og i mappene under dem, regnes som skjermbilder, uansett hva filene heter."),
                  ((None, self.shots_folders), (None, self.b_folders))),
-                ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, når du velger etiketten, og når du søker."), ((None, self.hide_on), (None, self.hide_immich))),
+                ("shots", tr("Visning"), tr("Skjulte skjermbilder vises fortsatt i mapper og album, og når du velger etiketten. I et søk i lokale filer tar du dem med under «Filtre»."), ((None, self.hide_on), (None, self.hide_immich))),
                 ("data", tr("Lokale data"), tr("Alt appen lagrer på denne PC-en. Bildene dine er ikke regnet med, og heller ikke originalene av dem du har redigert: "
                  "de ligger i en skjult mappe ved siden av bildet."), ((None, self.storage),)),
                 ("backup", tr("Sikkerhetskopi"), tr("Ta vare på det du har gjort med lokale filer, til du starter på nytt eller får ny PC. Bildene og innstillingene er ikke med. "

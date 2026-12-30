@@ -323,7 +323,9 @@ class Seeing(QObject):
 
     def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", besides: bool = False, by: str = "") -> View:
         """The pictures that fit the words, the best first, as in Immich, or in the order the user has chosen. besides: without those that are found by name."""
-        filters = {k: v for k, v in ({"kind": kind, "colour": colour} | local_fields(wanted)).items() if v}
+        said = local_fields(wanted)
+        hidden = () if said.pop("shots", False) else catalog.hidden
+        filters = {k: v for k, v in ({"kind": kind, "colour": colour, "hidden": hidden} | said).items() if v}
         among = catalog.those(**filters) if filters else None       # the best of these, and not these of the best
         if besides:
             named = set(catalog.those(query=text, where=ANY, **filters))

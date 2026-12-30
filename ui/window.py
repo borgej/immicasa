@@ -44,6 +44,7 @@ from ui.info import LOCKED, Headline, NameField, Portrait
 from ui.export import ExportDialog
 from ui.dialogs import LabelDialog, JoinDialog, PersonDialog, ask, ask_save, pick, show_rights
 from ui.duplicates import DuplicatesPage, small_print
+from ui.first import CONTENT as BY_CONTENT, FACES as BY_FACES, TEXT as BY_TEXT, FirstDialog
 from ui.folders import FolderDialog, Search, SearchStrip, Switch, Welcome
 from ui.lightbox import Lightbox, Place
 from ui.map import MapPage
@@ -61,7 +62,7 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
-from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, count, describes, patterns, told
+from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, patterns, told
 from ui.taskbar import TaskbarProgress
 from ui.reading import Reading, TextDialog, words as text_words
 from ui.seeing import ContentDialog, Seeing, and_inside, words as content_words
@@ -2189,6 +2190,8 @@ class Window(QMainWindow):
     def _hide_as_chosen(self, before: tuple) -> None:
         if self._hides() == before:
             return
+        if not self._hidden(True):              # nothing to include any more
+            self._want({k: v for k, v in self.wanted.items() if k != "shots"})
         for c in (self.client, self.catalog, self.immich):
             if c and not getattr(c, "is_loose", False):
                 c.hidden = self._hidden(c.is_local)
@@ -2404,7 +2407,31 @@ class Window(QMainWindow):
             return then(some)
         self.finder.stop()
         self.search_strip.hide()                # taking out a large folder takes some seconds
-        self.tasks.run(lambda: catalog.set_modes(modes), lambda _: then(some), self._failed)
+
+        def done(_r) -> None:
+            then(some)
+            if some and not before:             # the first folders: the pictures are being found while the user answers
+                self.offer_parts()
+        self.tasks.run(lambda: catalog.set_modes(modes), done, self._failed)
+
+    def offer_parts(self) -> None:
+        """Once: whether faces, content and text are to be found in the pictures on the PC."""
+        works = {name: work for name, work in ((BY_FACES, self.recognition), (BY_CONTENT, self.seeing), (BY_TEXT, self.reading)) if not self.conf[name]}
+        if self.conf["offered"] or not works or not parts.usable():
+            return
+        self.conf["offered"] = True
+        settings.save(self.conf)
+        dialog = FirstDialog(self, works)
+        chosen = dialog.chosen if dialog.exec() else []
+        dialog.deleteLater()
+        if not chosen:
+            return
+        for name in chosen:
+            self.conf.update({name: "on" if name == BY_FACES else True, f"{name}_paused": False, **({} if name == BY_TEXT else {f"{name}_after": "" if name == BY_FACES else False})})
+        settings.save(self.conf)
+        if self.conf["faces"]:
+            self._look_for_faces()              # one at a time: the others wait for them
+        self._look_for_content()
 
     def choose_folders(self) -> None:
         def then(some: bool) -> None:
@@ -2944,7 +2971,7 @@ class Window(QMainWindow):
     def _search(self) -> None:
         """Enter. On the PC the hits are there already, and the keyboard moves on to them."""
         text, c, wanted = self.search.text().strip(), self.client, self.wanted
-        if not c or not text and not wanted:
+        if not c or not text and not asks(wanted):
             return
         self._keep_search(text)
         written, described = (not self.local and self.mode.currentIndex() == n for n in (WRITTEN, DESCRIBED))
@@ -3060,7 +3087,7 @@ class Window(QMainWindow):
             return
         modes = self.where if self.local else self.mode
         dialog = LocalSearch(self, self.search.text().strip(), [modes.itemText(i) for i in range(modes.count())], modes.currentIndex(),
-                             self.kind.currentData() or "", self.wanted) if self.local else SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
+                             self.kind.currentData() or "", self.wanted, bool(self.client.hidden)) if self.local else SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
                               self.mode.currentIndex(), self.kind.currentData() or "", self.wanted, self.viewer.people)
         if dialog.exec():
             self.search.setText(dialog.words)
@@ -3071,7 +3098,7 @@ class Window(QMainWindow):
                 self.kind.blockSignals(False)
                 self._as_shown, self._stale = self._arranged(), True
             self._want(dialog.wanted)
-            if dialog.words or dialog.wanted:
+            if dialog.words or asks(dialog.wanted):
                 self._search()
             else:                               # nothing is asked for: everything, or all of that kind
                 self._select_source(("timeline", tr("Alle bilder"), {}))
@@ -3095,7 +3122,7 @@ class Window(QMainWindow):
         """Pictures on the PC are found while the user types. Immich gets the words with Enter, since each search costs it work."""
         if not self.local or not self.client:
             return
-        if self.search.text().strip() or self.wanted:
+        if self.search.text().strip() or asks(self.wanted):
             return None if self.where.currentData() == CONTENT else self._pause.start()     # half a word means something else
         self._pause.stop()
         self._leave_hits()
@@ -3110,7 +3137,7 @@ class Window(QMainWindow):
         where, wanted = self.where.currentData(), self.wanted
         if where == CONTENT and c is not self.catalog:         # some loose pictures, which nobody has looked at
             where = ANY
-        if not (text or wanted) or not self.local or not c or (more and (text, where, wanted, self._as_shown["kind"]) == self._make.asked):
+        if not (text or asks(wanted)) or not self.local or not c or (more and (text, where, wanted, self._as_shown["kind"]) == self._make.asked):
             return
         content = where == CONTENT and bool(text)
         if content and not self.conf["content"] and not self.start_content():
@@ -3194,15 +3221,19 @@ class Window(QMainWindow):
             return ""
         return tr("{seen} av {all} er sett gjennom så langt.", seen=number(facts["seen"]), all=pictures(facts["seen"] + facts["left"]))
 
+    def _no_hits(self) -> str:
+        left_out = self.client and self.client.hidden and not self.wanted.get("shots")
+        return NO_HITS + ("\n" + tr("Skjermbilder er ikke med. Du kan ta dem med under «Filtre».") if left_out else "")
+
     def _nothing(self) -> str:
         if self._seeking and self.local and self._by_colour():
             return tr("Ser etter farger i bildene …")
         if self._on_hits():
             if self._make.where in (CONTENT, IN_IT) and self._make.words:
-                return NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")
+                return self._no_hits() + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")
             if self._make.inside:
-                return (NO_HITS + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")) if self._make.whole else tr("Ser etter det i bildene …")
-            return NO_HITS
+                return (self._no_hits() + (f"\n{self._seen_so_far()}" if self._seen_so_far() else "")) if self._make.whole else tr("Ser etter det i bildene …")
+            return self._no_hits()
         if self.colours.colour:
             return (tr("Ingen av bildene appen har sett på, har denne fargen.") if self._unseen and self.local else
                     tr("Ingen bilder her med denne fargen."))

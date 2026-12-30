@@ -120,9 +120,9 @@ def chosen_span(days: list[tuple[Check, DayField]]) -> list[str]:
 
 
 class LocalSearch(Dialog):
-    """The same for the pictures on the PC. The answer is in `words`, `mode`, `kind` and `wanted`."""
+    """The same for the pictures on the PC. The answer is in `words`, `mode`, `kind` and `wanted`. hides: screenshots are out of sight."""
 
-    def __init__(self, parent, words: str, modes: list[str], mode: int, kind: str, wanted: dict):
+    def __init__(self, parent, words: str, modes: list[str], mode: int, kind: str, wanted: dict, hides: bool = False):
         super().__init__(parent)
         self.setWindowTitle(tr("Søk i lokale filer"))
         self.setMinimumWidth(LOCAL_SEARCH_WIDTH)
@@ -140,6 +140,7 @@ class LocalSearch(Dialog):
         self.changed = span(wanted.get("changed_from", ""), wanted.get("changed_to", ""), tr("Filen er endret"))
         self.kinds = SearchDialog._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
         self.star = Check(tr("Bare med stjerne"), checked=bool(wanted.get("favorite")))
+        self.shots = Check(tr("Ta med skjermbilder"), checked=bool(wanted.get("shots"))) if hides else None
         self.ok, row = buttons(self, tr("&Søk"), "search")
         reset = signed(QPushButton(tr("&Nullstill"), autoDefault=False), "reset")
         reset.clicked.connect(self._reset)
@@ -157,7 +158,8 @@ class LocalSearch(Dialog):
         lay.addWidget(note)
         for name, w in ((tr("Tatt"), SearchDialog._row(*(w for pair in self.taken for w in pair))),
                         (tr("Filen er endret"), SearchDialog._row(*(w for pair in self.changed for w in pair))),
-                        (tr("Vis bare"), SearchDialog._row(self.kinds, self.star))):
+                        (tr("Vis bare"), SearchDialog._row(self.kinds, self.star)),
+                        *([(tr("Skjult"), self.shots)] if self.shots else [])):
             head = QLabel(name)
             head.setProperty("heading", True)
             lay.addSpacing(10)
@@ -169,7 +171,7 @@ class LocalSearch(Dialog):
 
     def _reset(self) -> None:
         self.field.clear()
-        for on in (*(d[0] for d in self.taken + self.changed), self.star):
+        for on in (*(d[0] for d in self.taken + self.changed), self.star, *([self.shots] if self.shots else [])):
             on.setChecked(False)
         for box in (self.modes, self.kinds):
             box.setCurrentIndex(0)
@@ -189,7 +191,8 @@ class LocalSearch(Dialog):
     @property
     def wanted(self) -> dict:
         (first, last), (since, until) = chosen_span(self.taken), chosen_span(self.changed)
-        said = {"from": first, "to": last, "changed_from": since, "changed_to": until, "favorite": self.star.isChecked()}
+        said = {"from": first, "to": last, "changed_from": since, "changed_to": until, "favorite": self.star.isChecked(),
+                "shots": bool(self.shots and self.shots.isChecked())}
         return {k: v for k, v in said.items() if v}
 
 
