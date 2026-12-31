@@ -201,10 +201,47 @@ def test_many_files_go_to_the_trash_with_a_sign_of_how_far(win, monkeypatch):  #
     monkeypatch.setattr(window, "ask", lambda *_a, **_k: True)
     some, told = win.box.loaded_assets()[:3], []
     real = win._transfer
-    monkeypatch.setattr(win, "_transfer", lambda title, *a: told.append(title) or real(title, *a))
+    monkeypatch.setattr(win, "_transfer", lambda title, *a, **k: told.append(title) or real(title, *a, **k))
     win.trash(some)
     win.until(lambda: len(win.box.loaded_assets()) == 1)
     assert told and win.client.total() == 1
+    assert any("3 bilder" in t and "papirkurven på PC-en" in t for t in told)    # what is going on, and where
+
+
+def test_the_bin_dialog_lets_pictures_fall_while_the_files_go(app, monkeypatch):  # noqa: F811
+    """While the delete dialog is open, pictures fall into the little bin, and the falling stops with the dialog."""
+    from PySide6.QtCore import Qt
+    from ui import trashbin
+    from ui.trashbin import TrashDialog
+    monkeypatch.setattr(trashbin, "animations", lambda: True)
+    dlg = TrashDialog("Flytter 3 bilder til papirkurven på PC-en …")
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    end = time.monotonic() + 2.0
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert dlg._bin._falling                    # pictures are on their way down
+    dlg.setLabelText("1 av 3: a.jpg")
+    assert dlg._label.text() == "1 av 3: a.jpg"
+    dlg.hide()
+    assert not dlg._bin._timer.isActive()
+
+
+def test_the_bin_stands_still_when_windows_should_show_less_motion(app, monkeypatch):  # noqa: F811
+    """With the Windows animation setting off the pictures do not fall; the words and the bar still say everything."""
+    from PySide6.QtCore import Qt
+    from ui import trashbin
+    from ui.trashbin import TrashDialog
+    monkeypatch.setattr(trashbin, "animations", lambda: False)
+    dlg = TrashDialog("Flytter 3 bilder til papirkurven på PC-en …")
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert not dlg._bin._falling
 
 
 def test_every_name_that_is_used_is_known():

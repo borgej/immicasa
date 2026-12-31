@@ -57,7 +57,7 @@ the space bar ticks the folder, and Shift+Space keeps it up to date. The folders
 - **Move to folder** moves files on this PC to another folder in the library on the same disk. Stars, labels and people go with them, and you can undo it. If the name is taken, the file gets a number.
 - **Rename** (F2) gives the selected files a common name with numbers, and the date first if you like. Stars, albums and labels come along, and so do XMP files from Lightroom, darktable and digiKam. Ctrl+Z undoes it. If the app is stopped half-way, the files get their old names back the next time it starts. A file that is in use by another program gets its name when it is free.
 - The colours of the pictures are found the first time you use the colour filter. That happens in the background, and only once for each picture. Pictures on a disk that is not connected are done when it is back.
-- **Trash** puts the files in the Recycle Bin in Windows.
+- **Trash** puts the files in the Recycle Bin in Windows. When many go at once, a small window shows how far it has come and which file it is working on, and can be stopped; pictures fall into a little bin while it works.
 - **To Immich** uploads what you have selected. Pictures that are there already are not uploaded again.
 - New pictures turn up when the app starts, when you come back to it, or with F5. If you have selected several pictures, they wait until you are done, so that nothing moves while you select.
 - Labels are read from the files (from Picasa, Lightroom, digiKam and Windows, among others).
@@ -340,6 +340,8 @@ The file is only used if it is exactly the one GitHub says it is. If something g
 ## Appearance
 
 The app follows the light or dark theme in Windows. You can choose a fixed theme in the menu at the top right.
+
+The words follow the Windows text size: make text bigger in Windows (Settings, Accessibility) and the app grows with it, up to 225 %. It picks the new size up when you come back to the window.
 
 The side list, bars and windows are of glass, with the colours of the pictures behind them. In the settings **Transparent** is set to **Same as Windows**, and then follows “Transparency effects” in Windows. Choose **On** or **Off** to decide for yourself.
 

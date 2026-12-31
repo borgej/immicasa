@@ -18,7 +18,7 @@ from core.places import Group, around, columns, from_world, grouped, tiles, to_w
 from ui import glass, prefs, render
 from ui.glass import SHADOW, Glass, Menu, Over
 from ui.info import Link
-from ui.theme import Button, ShortLabel, dark, theme
+from ui.theme import Button, ShortLabel, dark, px, theme
 
 TILE = 256
 
@@ -279,7 +279,7 @@ class MapView(QAbstractScrollArea):
                 p.restore()
             if len(g.ids) > 1:
                 text, small = number(len(g.ids)), self.font()
-                small.setPixelSize(12)
+                small.setPixelSize(px(12))
                 small.setBold(True)
                 p.setFont(small)
                 wide = max(20, p.fontMetrics().horizontalAdvance(text) + 12)

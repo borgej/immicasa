@@ -59,9 +59,10 @@ from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
 from ui import glass
 from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
-from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, set_mode, stylesheet,
+from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, refresh_scale, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
+from ui.trashbin import TrashDialog
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, patterns, told
 from ui.taskbar import TaskbarProgress
 from ui.reading import Reading, TextDialog, words as text_words
@@ -832,6 +833,7 @@ class Window(QMainWindow):
             undo()
 
     def restyle(self) -> None:
+        refresh_scale()                                 # the Windows text size may have changed since last time
         glass.choose(self.conf["glass"])
         self.setStyleSheet(stylesheet())
         for b in self.findChildren(Button):
@@ -2526,6 +2528,8 @@ class Window(QMainWindow):
         if (e.type() == e.Type.ActivationChange and self.root and self.isActiveWindow() and self.conf["glass"] == "auto"
                 and glass.wanted() != glass.on()):
             self.restyle()                      # the switch in Windows has been used
+        if e.type() == e.Type.ActivationChange and self.isActiveWindow() and refresh_scale():
+            self.restyle()                      # the Windows text size has been changed while the app was away
         if (e.type() == e.Type.ActivationChange and self.isActiveWindow() and self.local and not self.finder.running
                 and self._search_ended and time.monotonic() - self._search_ended > SCAN_REST_S):
             self.find_pictures()                # the user has been away, perhaps to fetch pictures from the camera
@@ -3759,7 +3763,8 @@ class Window(QMainWindow):
                 return done(None)
             self.toast(str(exc)) if isinstance(exc, Halted) else self._failed(exc)
             refused(exc)
-        self._transfer(tr("Flytter til papirkurven …"), some, over)
+        what = many(len(ids), "1 bilde", "{n} bilder")
+        self._transfer(tr("Flytter {what} til papirkurven på PC-en …", what=what), some, over, trash=True)
 
     # ---- viewer and slideshow
     def _open_viewer(self) -> None:
@@ -4189,16 +4194,21 @@ class Window(QMainWindow):
         self._open_viewer()
 
     # ---- files in and out
-    def _transfer(self, title: str, work, done) -> None:
+    def _transfer(self, title: str, work, done, trash: bool = False) -> None:
         """work(progress, cancel) runs in the background behind a dialog that can stop it."""
-        dlg = QProgressDialog(title, tr("Avbryt"), 0, 0, self)
+        if trash:                                   # many files to the Recycle Bin: a bin where pictures fall, and what happens to them
+            dlg = TrashDialog(title, self)
+            dlg._hint = tr("Filene blir liggende i papirkurven, så du kan hente dem tilbake.")
+        else:
+            dlg = QProgressDialog(title, tr("Avbryt"), 0, 0, self)
+            dlg.setMinimumDuration(0)
+            dlg.setAutoClose(False)
+            dlg.setAutoReset(False)
+        dlg._story = title
         Backdrop(dlg, lambda: self)
         dlg.setWindowTitle("ImmiCasa")
         dlg.setWindowModality(Qt.WindowModality.WindowModal)
         dlg.setMinimumWidth(420)
-        dlg.setMinimumDuration(0)
-        dlg.setAutoClose(False)
-        dlg.setAutoReset(False)
         cancel = threading.Event()
         dlg.canceled.connect(lambda: cancel.set())      # not the method itself: Qt would let go of it on the worker's thread
         dlg.show()
@@ -4237,7 +4247,12 @@ class Window(QMainWindow):
         if dlg.isVisible():
             dlg.setMaximum(total)
             dlg.setValue(n)
-            dlg.setLabelText(tr("{now} av {total}", now=n + 1, total=total) + (f": {name}" if name else ""))
+            story = getattr(dlg, "_story", "")
+            text = f"{story}<br>" if story else ""
+            text += tr("{now} av {total}", now=n + 1, total=total) + (f": {name}" if name else "")
+            if hint := getattr(dlg, "_hint", ""):
+                text += f"<br><small>{hint}</small>"
+            dlg.setLabelText(text)
 
     def _report(self, title: str, text: str, errors: list[str], notes: Sequence[str] = ()) -> None:
         """notes: about files that did not fail."""

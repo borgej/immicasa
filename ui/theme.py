@@ -54,7 +54,38 @@ LIGHT_GLASS = replace(LIGHT, edge=QColor("#6a6a6a"), track=QColor("#757575"), fa
 DARK_GLASS = replace(DARK, edge=QColor("#a6a6a6"), track=QColor("#989898"), faint=QColor("#828282"), muted=QColor("#c6c6c6"), link=QColor("#8fc3ff"), line=QColor(255, 255, 255, 46), hover=QColor(255, 255, 255, 26))
 
 
-BODY, CAPTION, TITLE = 14, 12, 22           # pixels; Windows scales them with the display
+BODY, CAPTION, TITLE = 14, 12, 22           # pixels at 100 % text size; the Windows text size grows them from here
+
+_scale = 1.0                                # the Windows text size, read from the registry, 1.0 to 2.25
+
+
+def scale() -> float:
+    """How much the words grow with the Windows text size setting."""
+    return _scale
+
+
+def _read() -> float:
+    """The text size the user chose in Windows (Settings, Accessibility), as a factor."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Accessibility") as key:
+        return min(2.25, max(1.0, winreg.QueryValueEx(key, "TextScaleFactor")[0] / 100))
+
+
+def refresh_scale() -> bool:
+    """Read it again; True when it changed, so the window can paint the words anew."""
+    global _scale
+    try:
+        now = _read()
+    except OSError:
+        now = 1.0
+    changed = now != _scale
+    _scale = now
+    return changed
+
+
+def px(n: int) -> int:
+    """A size in pixels that grows with the Windows text size."""
+    return max(1, round(n * _scale))
 MODES = {"system": Qt.ColorScheme.Unknown, "light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark}
 
 
@@ -76,7 +107,7 @@ def set_mode(mode: str) -> None:
 def font(size: int = BODY, strong: bool = False) -> QFont:
     f = QFont("Segoe UI Variable Display" if size >= 20 else "Segoe UI Variable Text")
     f.setFamilies([f.family(), "Segoe UI"])
-    f.setPixelSize(size)
+    f.setPixelSize(px(size))
     f.setWeight(QFont.Weight.DemiBold if strong else QFont.Weight.Normal)
     return f
 
@@ -438,8 +469,8 @@ def stylesheet() -> str:
     t["field"] = _css(field())
     t["window"] = "transparent" if glassy else t["panel"]           # Backdrop has painted it already
     return f"""
-    QWidget {{ color: {t['text']}; font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: {BODY}px; }}
-    QToolTip {{ background: {t['raised']}; color: {t['text']}; border: 1px solid {t['line']}; padding: 5px 8px; font-size: {CAPTION}px; }}
+    QWidget {{ color: {t['text']}; font-family: 'Segoe UI Variable Text','Segoe UI'; font-size: {px(BODY)}px; }}
+    QToolTip {{ background: {t['raised']}; color: {t['text']}; border: 1px solid {t['line']}; padding: 5px 8px; font-size: {px(CAPTION)}px; }}
     QLabel, QCheckBox, QStackedWidget, QScrollArea, QTreeWidget {{ background: transparent; }}
     QMainWindow {{ background: {t['canvas']}; }}
     QDialog {{ background: {t['panel']}; }}
@@ -449,7 +480,7 @@ def stylesheet() -> str:
     QListWidget[index="true"]::item {{ border-radius: 6px; padding-left: 8px; color: {t['text']}; }}
     QListWidget[index="true"]::item:hover, QListWidget[index="true"]::item:selected {{ background: {t['hover']}; }}
     QLabel[problem="true"] {{ color: {t['red']}; }}
-    QLabel[title="true"] {{ font-family: 'Segoe UI Variable Display','Segoe UI'; font-size: {TITLE}px; font-weight: 600; }}
+    QLabel[title="true"] {{ font-family: 'Segoe UI Variable Display','Segoe UI'; font-size: {px(TITLE)}px; font-weight: 600; }}
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}
 
     QKeySequenceEdit {{ background: transparent; border: none; }}
@@ -555,7 +586,7 @@ def stylesheet() -> str:
     QFrame#uploads QListWidget QScrollBar:vertical {{ background: transparent; }}
     QFrame#uploads QProgressBar {{ background: {t['line']}; border: none; }}
     QFrame#uploads QProgressBar::chunk {{ background: {t['accent']}; }}
-    QLabel#drop {{ background: transparent; color: {t['text']}; border: 3px dashed {t['accent']}; border-radius: 16px; font-size: 20px; font-weight: 600; }}
+    QLabel#drop {{ background: transparent; color: {t['text']}; border: 3px dashed {t['accent']}; border-radius: 16px; font-size: {px(20)}px; font-weight: 600; }}
     QPushButton#regret {{ background: transparent; color: {t['link']}; border: none; border-left: 1px solid {t['muted']}; border-radius: 0; padding: 0 14px; min-height: 0; font-weight: 600; }}
     QPushButton#regret:hover, QPushButton#regret:focus {{ text-decoration: underline; }}
     QLabel#toast {{ background: transparent; color: {t['text']}; padding: 11px 18px; }}

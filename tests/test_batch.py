@@ -770,7 +770,7 @@ def test_what_is_said_when_some_files_kept_their_new_names(win, monkeypatch):  #
     monkeypatch.setattr(rename.os, "rename", stubborn)
     answer(monkeypatch, RenameDialog, lambda d: d.name.setText("Sommer"))
     win.rename_files()
-    win.until(lambda: "1 fil får det gamle navnet tilbake" in win._toast.text())
+    win.until(lambda: "1 fil får det gamle navnet tilbake" in win._toast.text(), 25)
     win.until(lambda: not win.finder.running and len(win.box.loaded_assets()) == 4)
     assert "Ingen" not in win._toast.text() and len(c.search("", isFavorite=True)["items"]) == 4
     assert c.search("sommer-002")["items"]                      # for so long

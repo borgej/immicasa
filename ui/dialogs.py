@@ -15,7 +15,7 @@ from core.library import pictures
 from core.people import key, tidy
 from ui.glass import Dialog, Message
 from ui.glide import Glide
-from ui.theme import CAPTION, Choice, font, icon, paint_icon, round_pixmap, theme, signed
+from ui.theme import CAPTION, Choice, font, icon, paint_icon, px, round_pixmap, theme, signed
 
 PERSON = Qt.ItemDataRole.UserRole
 LIKE = PERSON + 1
@@ -253,7 +253,7 @@ class _Enter(QObject):
         self._names.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)    # never fills in a name by itself
         popup, look = self._names.popup(), theme()
         popup.setItemDelegate(QStyledItemDelegate(popup))       # Qt's own does not follow the style sheet
-        popup.setStyleSheet(f"QListView {{ background: {look.panel.name()}; border: 1px solid {look.edge.name()}; outline: none; font-size: 14px; }}"
+        popup.setStyleSheet(f"QListView {{ background: {look.panel.name()}; border: 1px solid {look.edge.name()}; outline: none; font-size: {px(14)}px; }}"
                             f"QListView::item {{ color: {look.text.name()}; padding: 7px 10px; border-radius: 4px; }}"
                             f"QListView::item:hover, QListView::item:selected {{ background: {look.hover.name()}; }}")
         for w in (box.lineEdit(), self._names.popup()):

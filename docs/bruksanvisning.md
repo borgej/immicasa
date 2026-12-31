@@ -57,7 +57,7 @@ mappen, og Shift+Mellomrom holder den oppdatert. Mappene vises som et tre i side
 - **Flytt til mappe** flytter filer på PC-en til en annen mappe i biblioteket på samme disk. Stjerner, etiketter og personer følger med, og du kan angre. Er navnet tatt, får filen et nummer.
 - **Gi nytt navn** (F2) gir de valgte filene et felles navn med nummer, og datoen foran om du vil. Stjerner, album og etiketter følger med, og det gjør også XMP-filer fra Lightroom, darktable og digiKam. Ctrl+Z angrer. Blir appen stoppet midt i, får filene de gamle navnene igjen neste gang den starter. Er en fil i bruk i et annet program, får den navnet sitt når den er ledig.
 - Fargene i bildene finnes første gang du bruker fargefilteret. Det går i bakgrunnen, og bare én gang for hvert bilde. Bilder på en disk som ikke er koblet til, tas når den er tilbake.
-- **Papirkurv** legger filene i papirkurven i Windows.
+- **Papirkurv** legger filene i papirkurven i Windows. Når mange følger om gangen, viser et lite vindu hvor langt det er kommet og hvilken fil det jobber med, og du kan stoppe; mens det jobber, faller bildene ned i en liten kurv.
 - **Til Immich** laster opp det du har valgt. Bilder som finnes der fra før, lastes ikke opp på nytt.
 - Nye bilder dukker opp når appen starter, når du kommer tilbake til den, eller med F5. Har du valgt flere bilder, venter de til du er ferdig, så ingenting flytter seg mens du velger.
 - Etiketter leses fra filene (fra blant annet Picasa, Lightroom, digiKam og Windows).
@@ -336,6 +336,8 @@ Filen brukes bare hvis den er nøyaktig den GitHub oppgir. Går noe galt, behold
 ## Utseende
 
 Appen følger lyst eller mørkt tema i Windows. Du kan velge fast tema i menyen øverst til høyre.
+
+Orda følger tekststørrelsen i Windows: gjør teksten større i Windows (Innstillinger, Tilgjengelighet), så vokser appen med, opp til 225 %. Den henter den nye størrelsen når du kommer tilbake til vinduet.
 
 Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I innstillingene står **Gjennomsiktig** på **Som Windows**, og følger da «Gjennomsiktighetseffekter» i Windows. Velg **På** eller **Av** for å bestemme det selv.
 

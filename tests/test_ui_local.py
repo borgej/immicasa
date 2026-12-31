@@ -59,8 +59,8 @@ def win(app, tmp_path, monkeypatch):  # noqa: F811
     w.paths = [picture(w.pictures / "Ferie" / f"IMG_2024051{i}_120000.jpg") for i in range(3)]
     w.paths.append(picture(w.pictures / "IMG_20230102_030405.png", h=600))
 
-    def until(check):
-        end = time.time() + 8
+    def until(check, seconds=8):
+        end = time.time() + seconds
         while not check():
             app.processEvents()
             assert time.time() < end, "timed out"

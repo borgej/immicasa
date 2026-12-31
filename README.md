@@ -66,6 +66,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - Works just as well without Immich: then there is nothing about Immich to see. Add a server in the settings when you want one.
 - Finding faces, text and content goes on in the background, one after the other. You see how far it has come in the side list and on the button in the taskbar, and can pause it.
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
+- The words follow the Windows text size, so everything grows when you make text bigger in Windows.
 - English and Norwegian, and shortcuts for nearly everything.
 - See how much space the app uses, for what and where, and clear the thumbnails if you like.
 - Tells you when there is a new version, and updates itself if you like.
@@ -165,7 +166,7 @@ Print pictures and collages, and see every page first:
 
 - The files on the PC are only changed when you save an edit or new EXIF data on the picture, and then the original is kept, so that you can bring it back. Labels, stars and captions are kept in the app's own database. If you choose to, captions and labels are written in the files as well, without compressing the picture again.
 - The app starts **read-only** towards Immich. Click the padlock at the top when you want to change something there.
-- Deleted pictures go to the Recycle Bin, in Windows or in Immich.
+- Deleted pictures go to the Recycle Bin, in Windows or in Immich. When many go at once, a small window shows how far it has come and can be stopped, while pictures fall into a little bin.
 - The API key is kept in Windows Credential Manager, never in a file. The password and PIN code for the locked folder are not kept at all.
 - The app talks to your Immich server. When it starts it also asks GitHub whether there is a newer version. GitHub is only told which version you have, and you can turn it off in the settings. The map fetches its pieces from OpenStreetMap. When you turn on face recognition, a model and two libraries are downloaded once, from huggingface.co and pypi.org. Faces are found on your PC, and no picture is sent anywhere. The models (InsightFace) are for non-commercial use only. Smart search and text in pictures work the same way in local files, with the models SigLIP2 and PP-OCRv6. *Show on map* opens a map site in your browser, with the place of that picture, only when you choose it.
 
