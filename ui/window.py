@@ -717,7 +717,7 @@ class Window(QMainWindow):
         self.tray_bar.setParent(root)
         self.tray_bar.float_over(self._page)
         root.installEventFilter(self)
-        self.viewer = Viewer(self.box, self.thumbs, self.tasks)
+        self.viewer = Viewer(self.box, self.thumbs, self.tasks, self.atlas)
         self.viewer.closed.connect(self._close_viewer)
         self.viewer.named.connect(self._name_window)
         self.viewer.volume.restore(self.conf["volume"], self.conf["muted"])

@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import threading
 from collections import Counter
 
+import httpx
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplication, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.language import decimal, many, tr
-from core.config import FACE, FACT_WIDTH, PORTRAIT, READ_FILM_TOLD, READ_TOLD
+from core.config import FACE, FACT_WIDTH, MAP_DARK, MAP_EXCERPT, MAP_EXCERPT_ZOOM, MAP_TILE, PORTRAIT, READ_FILM_TOLD, READ_TOLD
 from core.library import day_title, file_size, clock
+from core.places import tiles, to_world
 from ui import prefs
 from ui.glass import Menu
-from ui.theme import Button, ShortLabel, field, font, mark, paint_icon, round_pixmap, theme
+from ui.render import unpacked
+from ui.theme import Button, ShortLabel, dark, field, font, mark, paint_icon, round_pixmap, theme
 
 LOCKED = tr("Klikk hengelåsen i biblioteket for å tillate endringer")
 
@@ -166,13 +170,21 @@ class Facts(QWidget):
     linked = Signal(tuple)                      # (kind, value, title)
     file_wanted = Signal()                      # to see it in Explorer
 
-    def __init__(self):
+    def __init__(self, atlas=None):
         super().__init__()
+        self._atlas = atlas
+        self._cuts: list[Excerpt] = []
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self._lay.setSpacing(14)
 
+    def stop(self) -> None:
+        for cut in self._cuts:
+            cut.stop()
+        self._cuts = []
+
     def show_facts(self, facts: list[tuple]) -> None:
+        self.stop()                               # or a fetch is still on the way when the atlas closes
         _clear(self._lay)
         for glyph, text, extra, link in facts:
             row = QWidget()
@@ -186,6 +198,11 @@ class Facts(QWidget):
                 button = Link(text, lambda at=link[1]: self._maps(at), tr("Åpne stedet i et kart i nettleseren"))
                 button.setObjectName("maps")
                 words.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+                if self._atlas is not None:
+                    cut = Excerpt(self._atlas, link[1])
+                    cut.opened.connect(lambda at=link[1]: self.linked.emit(("map", at, "")))
+                    self._cuts.append(cut)
+                    words.addWidget(cut, 0, Qt.AlignmentFlag.AlignLeft)
             elif link and link[0] == "times":
                 words.addWidget(self._words(text))
                 for said, at in link[1]:
@@ -232,6 +249,90 @@ class Facts(QWidget):
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         label.setMaximumWidth(FACT_WIDTH)
         return label
+
+
+class Excerpt(QWidget):
+    """A small map of where the picture was taken, with a mark on the spot. Clicking it opens the map in the app.
+    The pieces are asked for once, when the excerpt is first drawn, and fetched in the background."""
+    opened = Signal(tuple)                      # (lat, lon)
+    _came = Signal(QImage)
+
+    def __init__(self, atlas, at: tuple[float, float]):
+        super().__init__()
+        self.atlas, self.at = atlas, at
+        self.setFixedSize(FACT_WIDTH, MAP_EXCERPT)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Åpne stedet på kartet"))
+        self.setAccessibleName(tr("Kartutsnitt"))
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._pm: QPixmap | None = None
+        self._asking, self._gone = False, False
+        self._thread: threading.Thread | None = None
+        self._came.connect(self._stored)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(self.rect()), 6, 6)
+        p.setClipPath(shape)
+        p.fillRect(self.rect(), theme().water)
+        if self._pm is not None:
+            p.drawPixmap(self.rect(), self._pm)
+        if dark():
+            p.fillRect(self.rect(), QColor(0, 0, 0, MAP_DARK))
+        middle = QPointF(self.width() / 2, self.height() / 2)
+        p.setPen(QPen(theme().canvas, 2))
+        p.setBrush(theme().accent)
+        p.drawEllipse(middle, 5, 5)
+        if self._pm is None and not self._asking:
+            self._asking = True
+            x, y = to_world(*self.at)                     # the plan is made here, so the worker reads nothing from the widget
+            found = tiles(x, y, MAP_EXCERPT_ZOOM, self.width(), self.height(), MAP_TILE)
+            self._thread = threading.Thread(target=self._fetch, args=(found, self.width(), self.height()), daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        """Let the pieces that are on the way finish before the atlas closes. As `Pieces.stop` in the map."""
+        self._gone = True
+        if self._thread is not None:
+            self._thread.join(0.3)
+
+    def _fetch(self, found, wide: int, high: int) -> None:
+        image = QImage(wide, high, QImage.Format.Format_ARGB32)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        for col, row, left, top in found:
+            try:
+                piece = unpacked(self.atlas.tile(MAP_EXCERPT_ZOOM, col, row))
+            except (OSError, ValueError, httpx.HTTPError):   # no network, or not a picture: the water stays
+                continue
+            painter.drawImage(int(round(left)), int(round(top)), piece)
+        painter.end()
+        if self._gone:
+            return
+        try:
+            self._came.emit(image)
+        except RuntimeError:                    # the panel was cleared before the pieces came
+            pass
+
+    def _stored(self, image: QImage) -> None:
+        if not image.isNull():
+            self._pm = QPixmap.fromImage(image)
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.opened.emit(self.at)
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.opened.emit(self.at)
+        else:
+            super().keyPressEvent(e)
 
 
 class _FaceRow(QWidget):

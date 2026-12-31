@@ -21,7 +21,7 @@ import ui.window as window_module
 from core.catalog import ALWAYS, NEVER, ONCE, ident
 from core.config import HINT_ROOM
 from core.library import whole
-from test_ui import Fake, app, pick  # noqa: F401 (app is a fixture)
+from test_ui import Fake, app, pick, tile  # noqa: F401 (app is a fixture)
 from tests.test_ui import wait
 from ui import folders, shell
 
@@ -42,6 +42,10 @@ def win(app, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(window_module, "ImmichClient", lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
     monkeypatch.setattr(window_module, "ask", lambda *a, **_: True)
     monkeypatch.setattr(window_module.credentials, "load_key", lambda s: "k" if s else None)
+    real_atlas, piece = window_module.Atlas, tile()
+    monkeypatch.setattr(window_module, "Atlas",
+                        lambda folder, tiles="", search="": real_atlas(folder, tiles, search,
+                                                                       transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=piece))))
 
     def to_bin(path):                           # as Windows: not while the file is open. The app then tries again
         try:

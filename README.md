@@ -29,7 +29,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - **Text in pictures on the PC:** find receipts, signs, letters and notes by what is written in them, handwriting too. Turned on in the settings, and nothing is sent anywhere. Videos too, if you want, and a click takes you to the place in the video.
 - By folder, album, label, person, place, camera, type and colour. Sort by date, name or size.
 - Similar pictures, from a right-click: exact copies, other versions, those very much like it, and those with much the same in them.
-- A map from OpenStreetMap with your pictures where they were taken.
+- A map from OpenStreetMap with your pictures where they were taken. Open a picture and a small map of its place is shown under “About the picture”; click it to go to that place on the map.
 
 **Edit**
 

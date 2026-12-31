@@ -1150,6 +1150,8 @@ WORDS: dict[str, str] = {
     "Klikk der bildene er tatt, eller søk etter stedet.": "Click where the pictures were taken, or search for the place.",
     "&Endre stedet …": "&Change the place …",
     "Legg til sted": "Add a place",
+    "Åpne stedet på kartet": "Open the place on the map",
+    "Kartutsnitt": "Map excerpt",
     "Velg på kartet hvor det er tatt": "Choose on the map where it was taken",
     "Ste&d": "L&ocation",
     "Velg på kartet hvor bildene er tatt": "Choose on the map where the pictures were taken",

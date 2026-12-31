@@ -14,6 +14,7 @@ from core.atlas import Atlas
 from core.places import to_world
 from test_ui import app  # noqa: F401
 from test_ui_local import open_local, win  # noqa: F401
+from ui import info
 
 
 def piece() -> bytes:
@@ -67,6 +68,25 @@ def test_a_piece_is_kept_for_a_week_and_an_old_one_is_better_than_none(world):
 def test_the_same_search_is_asked_once(world):
     assert world.atlas.search("Tromsø", "no")[0].name == world.atlas.search(" tromsø ", "no")[0].name == "Tromsø, Norge"
     assert len(world.asked) == 1
+
+
+def test_a_little_map_comes_under_a_place(win, world, monkeypatch):
+    dto = {"localDateTime": "2024-05-10T12:00:00", "originalFileName": "hemmelig.jpg", "width": 400, "height": 300,
+           "exifInfo": {"latitude": 69.6492, "longitude": -18.9553}}
+    win.viewer.facts._atlas = world.atlas
+    win.viewer.facts.show_facts(info.describe(dto))
+    cut = win.viewer.facts.findChild(info.Excerpt)
+    assert cut is not None and cut.at == (69.6492, -18.9553) and not world.asked   # nothing is fetched until it is drawn
+    cut.grab()                                                                     # as if it had been shown
+    win.until(lambda: cut._pm is not None)
+    assert any(f"/{config.MAP_EXCERPT_ZOOM}/" in r.url.path for r in world.asked)
+    shown = []
+    monkeypatch.setattr(win, "_show_map", lambda value, go_back=None: shown.append(value))
+    QTest.mouseClick(cut, Qt.MouseButton.LeftButton)
+    win.until(lambda: shown == [(69.6492, -18.9553)])
+    shown.clear()
+    QTest.keyClick(cut, Qt.Key.Key_Return)              # the keyboard does the same
+    win.until(lambda: shown == [(69.6492, -18.9553)])
 
 
 @pytest.fixture

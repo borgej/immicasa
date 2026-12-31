@@ -28,6 +28,16 @@ def jpeg():
     return bytes(buf.data())
 
 
+def tile():
+    """A piece of map, so the atlas in a test window never asks the real OpenStreetMap."""
+    image = QImage(64, 64, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.gray)
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(buf, "PNG")
+    return bytes(buf.data())
+
+
 class Fake:
     def __init__(self):
         self.writes, self.jpeg = [], jpeg()
@@ -131,6 +141,10 @@ def win(app, tmp_path, monkeypatch):
     real = core.api.ImmichClient
     monkeypatch.setattr(window_module, "ImmichClient",
                         lambda s, k, ro: real(s, k, ro, httpx.MockTransport(fake)))
+    real_atlas, piece = window_module.Atlas, tile()
+    monkeypatch.setattr(window_module, "Atlas",
+                        lambda folder, tiles="", search="": real_atlas(folder, tiles, search,
+                                                                       transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=piece))))
     monkeypatch.setattr(window_module, "ask", lambda *a, **_: True)
     w = window_module.Window(QIcon())
     for unseen in (w, w.colours.view().window()):

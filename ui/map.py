@@ -20,7 +20,7 @@ from ui.glass import SHADOW, Glass, Menu, Over
 from ui.info import Link
 from ui.theme import Button, ShortLabel, dark, px, theme
 
-TILE = 256
+TILE = config.MAP_TILE
 
 
 class Pieces(QWidget):

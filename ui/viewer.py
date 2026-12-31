@@ -901,9 +901,10 @@ class Viewer(QWidget):
     cover_changed = Signal()
     chosen = Signal(str, object)                # from the menu, for the window to do: what, and the Asset
 
-    def __init__(self, box, thumbs, tasks):
+    def __init__(self, box, thumbs, tasks, atlas):
         super().__init__()
         self.box, self.tasks = box, tasks
+        self.atlas = atlas
         self.client = None
         self.relay = None
         self.pos: tuple[int, int] | None = None
@@ -1100,7 +1101,7 @@ class Viewer(QWidget):
         ub.addStretch()
         self.hint = QLabel("", wordWrap=True)
         self.hint.setProperty("muted", True)
-        self.facts = Facts()
+        self.facts = Facts(self.atlas)
         self.facts.linked.connect(self._follow)
         self.facts.file_wanted.connect(lambda: self.file_wanted.emit(self.asset))
         self.histogram = Histogram()
@@ -1735,6 +1736,7 @@ class Viewer(QWidget):
     def stop(self) -> None:
         self._ticket += 1
         self._end_movie()
+        self.facts.stop()                         # or an excerpt is still fetching when the atlas closes
         if self.player:
             self.player.stop()
             self.player.setSource(QUrl())

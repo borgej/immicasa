@@ -33,7 +33,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 - **Vinduet:** størrelse og plassering huskes til neste gang. Versjonen står i tittellinjen.
 - **Rediger mange:** velg bilder og trykk **Rediger** nederst (Ctrl+E) for å rotere, rette lys og farge eller legge på en effekt på alle. Du ser prøver før du lagrer. Rotering i Immich lagres på bildet og kan angres med Ctrl+Z. Alt annet lagres på bildene eller som nye kopier, det velger du i listen **Lagre**. Animerte bilder kan bare lagres som kopi, og blir stillbilder. Med Ctrl+Shift+C i bildevisningen kopierer du redigeringen fra ett bilde, så den kan brukes på andre.
 - **Miniatyrer:** skyveren over bildene bestemmer størrelsen. Knappen ved siden av viser alle i like store ruter; det som ikke får plass, skjules, men bare i miniatyren. Valget finnes også i innstillingene, under **Visning**.
-- **Bildevisning:** filmstripe, zoom med knapper eller glidebryter, og store piler til forrige og neste bilde. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram, hvem som er i bildet og bildeteksten. Skriv teksten rett i feltet og trykk Enter, eller Shift+Enter for ny linje. Under den åpner **EXIF-data …** [alt som står i filen](#exif-data). Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack.
+- **Bildevisning:** filmstripe, zoom med knapper eller glidebryter, og store piler til forrige og neste bilde. **Rediger** (E) åpner redigeringsverktøyene til venstre. Til høyre står dato, sted, kamera, histogram, hvem som er i bildet og bildeteksten. Skriv teksten rett i feltet og trykk Enter, eller Shift+Enter for ny linje. Under den åpner **EXIF-data …** [alt som står i filen](#exif-data). Klikk en dato, person, et sted, kamera eller en etikett for å se de andre bildene. Fra en dato tar **Tilbake** deg til samme sted i **Alle bilder**, også om du kom fra en person eller et album. **Vis i kart** åpner stedet i Google Maps, OpenStreetMap, Google Earth eller GeoHack. Når et bilde har et sted, vises et lite kart over hvor det er tatt under «Om bildet»; klikk på det for å åpne stedet på kart siden.
 - **Ansikter:** sett navn på ansikter (de som finnes fra før, foreslås mens du skriver), legg til personer ved å dra en ramme, eller fjern dem fra bildet.
 - **Visning først:** bildet åpnes uten verktøy. Trykk **Rediger** (E) for å få dem fram til venstre, og **Ferdig** for å gå tilbake.
 - **Fullskjerm:** F11 eller dobbeltklikk. Flytt musen til kanten for filmstripe, knapper og informasjon, eller trykk Tab for å nå knappene med tastaturet. Esc går tilbake.
@@ -197,6 +197,7 @@ Velg **Kart** i listen til venstre for å se bildene der de er tatt. Bilder nær
 - Klikk på et bilde for å se alle som er tatt der, eller trykk **Vis bildene her** for alle på den delen av kartet du ser.
 - Søk etter et sted og trykk Enter for å gå dit.
 - Klikk på stedet i «Om bildet» og velg **Vis på kartet her** for å se hvor ett bilde er tatt.
+- Når et bilde har et sted, vises et lite kartutsnitt under «Om bildet». Klikk på det, eller trykk Enter, for å åpne stedet på kart siden.
 
 ### Sette sted på bilder
 
