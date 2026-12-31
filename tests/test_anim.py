@@ -134,6 +134,8 @@ def test_an_mp4_is_made_too(app, tmp_path):  # noqa: F811
 def test_the_dialog_answers(app):  # noqa: F811
     dialog = AnimDialog(None, assets("a", "b", "c"), Look(gif=True, each=1.0, size=config.ANIM_SIZES[1]))
     assert dialog.look == Look(gif=True, each=1.0, size=config.ANIM_SIZES[1])
+    assert dialog.each.parent() is dialog and dialog.layout().indexOf(dialog.each) >= 0    # the slider must be in the window, not just wired up
+    assert dialog.pace.parent() is dialog and dialog.layout().indexOf(dialog.pace) >= 0
     dialog.format.setCurrentIndex(1)
     dialog.each.setValue(25)
     dialog.size_.setCurrentIndex(0)

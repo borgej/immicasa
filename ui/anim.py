@@ -150,10 +150,10 @@ class AnimDialog(Dialog):
         whole.setContentsMargins(24, 20, 20, 20)
         whole.setSpacing(8)
         whole.addWidget(title)
-        for text, box in ((tr("Format"), self.format), (None, self.pace), (tr("Størrelse"), self.size_), (None, self.facts)):
+        for text, box in ((tr("Format"), self.format), (tr("Tid for hvert bilde"), self.each), (tr("Størrelse"), self.size_), (None, self.facts)):
             whole.addSpacing(4)
             if text:
-                whole.addWidget(QLabel(text))
+                whole.addWidget(self.pace if box is self.each else QLabel(text))    # the pace label stands above the slider and follows it
                 box.setAccessibleName(text)
             whole.addWidget(box)
         whole.addStretch()
