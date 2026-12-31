@@ -51,7 +51,7 @@ from ui.map import MapPage
 from ui.debug import KEYS
 from ui.moment import MomentDialog, shifted
 from ui.about import AboutDialog
-from ui import anim, batch, collage, dragging, facefilm, film, prefs, printing, render, shell
+from ui import anim, batch, collage, dragging, facefilm, film, paperscan, prefs, printing, render, shell
 from ui.settings_dialog import SettingsDialog
 from ui.sidebar import COUNT, SPEC as ROLE, PeoplePage, Sidebar
 from ui.chosen import Chosen, Sizes, in_words
@@ -451,6 +451,7 @@ class Window(QMainWindow):
             looks.addAction(mark(act, glyph))
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
+        mark(menu.addAction(tr("&Papirskanning …"), self.paper_scan), "crop")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
@@ -4604,6 +4605,26 @@ class Window(QMainWindow):
         if self._may_upload():
             folder = QFileDialog.getExistingDirectory(self, tr("Velg mappen du vil laste opp fra"))
             self.send_files([folder] if folder else [], self._open_album())
+
+    def paper_scan(self) -> None:
+        """Old paper photos on the scanner glass: find them, straighten them and save each as its own file.
+        Only copies are written; the scan itself is never changed."""
+        where = QFileDialog.getOpenFileName(self, tr("Velg et skannet ark"), "",
+                                            tr("Bilder (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)"))[0]
+        if not where:
+            return self.box.setFocus()
+        image = render.in_file(where)
+        if image.isNull():
+            return self.toast(tr("Det skannede arket kunne ikke leses."))
+        dialog = paperscan.ScanDialog(self, image, paperscan.Look.kept(self.conf["scan"]))
+        yes, look, saved = dialog.exec(), dialog.look, dialog.saved
+        dialog.deleteLater()
+        if not yes:
+            return self.box.setFocus()
+        self.conf["scan"] = look.stored
+        self._save_soon.start()
+        if saved:
+            self.toast(many(saved, "1 kopi er lagret.", "{n} kopier er lagret."))
 
     def paste(self) -> None:
         paths = self._paths(QApplication.clipboard().mimeData())

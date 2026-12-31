@@ -37,6 +37,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
 - Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save, print or use as wallpaper.
 - Movies from your pictures: a GIF that plays everywhere, or a smaller MP4, with your own delay and size.
+- Scans of old paper photos: every picture on the glass is found, straightened and cut out, suggested the right way up, and saved as its own file. The scan itself is kept as it is.
 - Printing, with one to sixteen pictures on each page and a preview of every page.
 - Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 
@@ -151,6 +152,11 @@ Choose several pictures to put them together:
 Make a movie from them too: a GIF that plays everywhere, or a smaller MP4. You choose how long each
 picture shows and the size, and the movie is saved as a new file — the originals are never touched.
 
+Old paper photos are scanned the same way: put them on the glass, open **Paper scanning** from the
+*More* menu, and look each picture over — drag its corners, turn it the right way up, draw a frame
+for one that was missed — then save them all as files of their own, with a folder, a name and a date
+of your choice, and bring back colours that have faded, in a copy.
+
 Print pictures and collages, and see every page first:
 
 ![Printing four pictures on a page](docs/utskrift.jpg)
@@ -203,12 +209,12 @@ The order may change, and there are no dates.
 
 **Next**
 
-- **Scanning of old paper photos:** find every picture on the scanner glass, straighten and cut them out, suggest which way is up, refresh faded colours in a copy, and give the whole pile a date and a theme. Negatives and slides are to be looked into.
 - **Text size** that follows the setting in Windows.
 
 **Later**
 
 - **Clearer video:** less noise and higher resolution for poor old videos, as an experiment.
+- **Negatives and slides** on the scanner glass, and handwriting on the back of paper photos, when the hardware is tried.
 
 **Ideas that are not decided**
 

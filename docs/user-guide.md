@@ -257,6 +257,26 @@ still for a while, then the next one comes, and the whole loops.
 
 A movie can have up to 40 pictures.
 
+## Scanning paper photos
+
+Scan old paper photos — several at a time — on a flatbed scanner, then open **Paper scanning** from
+the three-dot button (*More choices*) and choose the scan. ImmiCasa finds every picture on the glass,
+even the ones placed at an angle, straightens each one and cuts it out at its edge.
+
+- Each picture gets a frame you can drag by its corners, turn with the handle above it, or move to
+  another place. Draw a new frame on the empty glass for a picture that was missed, and press Delete
+  to throw one away.
+- ImmiCasa suggests which way is up. A frame it is not sure about is drawn with a dashed line: press
+  Enter to approve it, and the arrow keys to move to the next one.
+- **Include the white frame** keeps the white edge around a photo; without it the picture is cut at
+  its own edge. **Bring back the colors** makes faded colours stronger — in the copy, never in the
+  scan itself.
+- Choose the folder, the name and the date for the whole pile, and press **Save all**. Every picture
+  becomes its own file, with the date in it, and the scan you started from is kept as it is.
+
+The copies are ordinary pictures: you can put them in a folder ImmiCasa watches, or upload them to
+Immich, like any other.
+
 ## Read-only
 
 The app starts read-only. Everything that could change something on the server is then stopped before it is sent.

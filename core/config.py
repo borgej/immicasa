@@ -227,6 +227,14 @@ FACEFILM_TEXT, FACEFILM_SHADE = 0.04, 0x50000000        # the height of the date
 ANIM_SIZES = (640, 960, 1280)               # the longest side of the pictures, in pixels
 ANIM_EACH, ANIM_EACH_RANGE = 10, (3, 40)    # tenths of a second for each picture, and the range
 ANIM_MOST = 40                              # the most pictures in one GIF or MP4
+# Old paper photos on the scanner glass
+SCAN_SIDE = 560                             # the longest side of the copy that is examined
+SCAN_DIFF = 42                              # how far a pixel must be from the glass, 0–255, to be a photo
+SCAN_MIN_SHARE = 0.004                      # the least a find may be of the whole scan
+SCAN_FILL = 0.70                            # how much of its own rectangle a photo must fill
+SCAN_SKY = 14                               # the brightness between top and bottom that says which way up
+SCAN_TOUCH = 3                              # pixels from the edge: a find that close is marked «Se over»
+SCAN_FRAME = 0.03                          # of the short side: how far out «Ta med hvit ramme» reaches
 PRINT_MARGIN, PRINT_MARGIN_MOST, PRINT_GAP = 10, 40, 4       # millimetres: around the pictures, and between them
 LOG_MOST, LOG_TELL_S = 200_000, 60       # characters in the log of mistakes, and seconds between each time the user is told
 TRASH_STEP, TRASH_TOLD = 100, 30        # files between each time the library is brought up to date, and from how many it is shown how far it has come
