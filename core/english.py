@@ -1247,6 +1247,7 @@ WORDS: dict[str, str] = {
     "Fil&tre ({n})": "Filters ({n})",
     "Søk etter personer, sted, dato og mer": "Search for people, place, date and more",
     "Søk i Immich": "Search in Immich",
+    "Søk i innstillinger": "Search settings",
     "Kan stå tomt": "Can be left empty",
     "Søk i": "Search in",
     "Skriv et navn": "Type a name",

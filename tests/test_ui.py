@@ -1249,6 +1249,34 @@ def test_settings_are_checked_saved_and_cancelled(win, plain_prefs, monkeypatch)
     assert (plain_prefs.gamma, plain_prefs.next_key) == (1.4, "D")
 
 
+def test_the_search_field_filters_the_pages(win):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QLabel
+    from ui.settings_dialog import PAGES, SearchField, SettingsDialog
+    d = SettingsDialog(win, win.conf)
+    assert d.index.count() == len(PAGES)
+    d.find.setText("zoom")
+    shown = [d.index.item(i).text() for i in range(d.index.count()) if not d.index.item(i).isHidden()]
+    assert shown == ["Visning"]                       # only the group «Visning og zoom» fits
+    assert d.pages.currentIndex() == [name for name, *_ in PAGES].index("show")
+    heads = [w for w in d.pages.currentWidget().findChildren(QLabel) if w.property("heading")]
+    assert [w.text() for w in heads if w.property("found")] == ["Visning og zoom"]
+    d.find.setText("modell")
+    shown = [d.index.item(i).text() for i in range(d.index.count()) if not d.index.item(i).isHidden()]
+    assert shown == ["Personer", "Smart søk", "Tekst i bilder"]
+    d.find.setText("slikket")                         # nothing fits: the whole list goes
+    assert all(d.index.item(i).isHidden() for i in range(d.index.count()))
+    d.find.setText("")
+    assert all(not d.index.item(i).isHidden() for i in range(d.index.count()))
+    assert not any(w.property("found") for w in d.findChildren(QLabel))
+    f = SearchField()
+    f.setText("abc")
+    f.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+    assert f.text() == ""                            # Esc clears the search before it closes
+    d.deleteLater()
+
+
 # ---- found by the review of the viewing mode
 
 def test_done_twice_while_saving_sends_one_edit(win, monkeypatch):

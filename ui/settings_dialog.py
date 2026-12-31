@@ -46,6 +46,17 @@ class KeyField(QKeySequenceEdit):
             super().keyPressEvent(e)
 
 
+class SearchField(QLineEdit):
+    """Esc clears the search first; only an empty field lets Esc through to the window."""
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key.Key_Escape and self.text():
+            self.clear()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+
 class Tuner(QWidget):
     """A slider with its value in words."""
 
@@ -312,14 +323,24 @@ class SettingsDialog(Dialog):
         lay.setContentsMargins(*C.DIALOG_MARGINS)
         lay.setSpacing(10)
         self.pages = QStackedWidget()
+        self.find = SearchField(placeholderText=tr("Søk i innstillinger"), clearButtonEnabled=True)
+        self.find.setAccessibleName(tr("Søk i innstillinger"))
         self.index = QListWidget()              # what the settings are about, at the left
         self.index.setAccessibleName(tr("Innstillinger"))
         self.index.setFixedWidth(SETTINGS_INDEX)
         self.index.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.index.setProperty("index", True)
+        self._titles = {name: words for name, _, words in PAGES}
+        self._names = [name for name, *_ in PAGES]
+        self._groups: dict = {}                 # page -> its headings, so the search can find them
+        self._asked = ""
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        left.addWidget(self.find)
+        left.addWidget(self.index)
         columns = QHBoxLayout()
         columns.setSpacing(28)
-        columns.addWidget(self.index)
+        columns.addLayout(left)
         columns.addWidget(self.pages, 1)
         lay.addLayout(columns, 1)
         sides = {}
@@ -388,6 +409,7 @@ class SettingsDialog(Dialog):
             lay_in = sides[column]
             head = QLabel(title)
             head.setProperty("heading", True)
+            self._groups.setdefault(column, []).append((head, title))
             text = QLabel(note, wordWrap=True)
             text.setProperty("muted", True)
             form = QFormLayout()
@@ -421,6 +443,8 @@ class SettingsDialog(Dialog):
         self._gamma_changed(self.gamma.value())
         for key in (self.previous_key, self.next_key):
             key.keySequenceChanged.connect(lambda _s: self._check())
+        self.find.textChanged.connect(self._filter)
+        self.index.currentRowChanged.connect(self._mark)
         self._check()
         self.ok.setFocus()
 
@@ -517,6 +541,41 @@ class SettingsDialog(Dialog):
         self.wish = wish
         self.accept()
 
+    def _filter(self, words: str) -> None:
+        """Only the pages the search fits stay in the list, and the first of them is shown."""
+        words = words.strip().casefold()
+        self._asked = words
+        for i in range(self.index.count()):
+            page = self._names[i]
+            hit = (not words
+                   or words in self._titles[page].casefold()
+                   or any(words in title.casefold() for _head, title in self._groups.get(page, ())))
+            self.index.item(i).setHidden(not hit)
+        row = self.index.currentRow()
+        if words and (row < 0 or self.index.item(row).isHidden()):
+            for i in range(self.index.count()):
+                if not self.index.item(i).isHidden():
+                    self.index.setCurrentRow(i)
+                    break
+        self._mark()
+
+    def _mark(self) -> None:
+        """The heading the search fits gets the accent colour."""
+        for heads in self._groups.values():
+            for head, _title in heads:
+                if head.property("found"):
+                    head.setProperty("found", False)
+                    head.style().unpolish(head)
+                    head.style().polish(head)
+        row = self.index.currentRow()
+        if self._asked and 0 <= row < len(self._names):
+            for head, title in self._groups.get(self._names[row], ()):
+                if self._asked in title.casefold():
+                    head.setProperty("found", True)
+                    head.style().unpolish(head)
+                    head.style().polish(head)
+                    break
+
     @property
     def other_model(self) -> bool:
         return self.model.currentData() != self._model
@@ -528,6 +587,8 @@ class SettingsDialog(Dialog):
             self.pages.addWidget(self.debug)
             self.index.addItem(QListWidgetItem(icon("tools"), tr("Verktøy")))
             self.index.item(self.index.count() - 1).setSizeHint(QSize(0, SETTINGS_ROW))
+            self._names.append("debug")
+            self._titles["debug"] = tr("Verktøy")
         self.index.setCurrentRow(self.index.count() - 1)
 
     def values(self) -> dict:

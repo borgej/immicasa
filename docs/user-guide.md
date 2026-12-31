@@ -314,6 +314,8 @@ place and caption in the app. Fields about how the file is laid out, and the cam
 The settings (Ctrl+, or the cogwheel at the top right) have nine pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer**, **Local data** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size, how large pictures are shown,
 how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
+A search field above the list on the left filters the pages while you type. The entries that do not match are hidden, the first match is shown, and its page heading is marked with the accent colour. Press Esc to clear the field; press it once more to close the settings.
+
 Under **Local data** you see how much space the app uses, what it is, and where it is. **Clear** deletes the thumbnails. Your pictures are not touched, and the thumbnails are made again as you look at the pictures.
 
 Under **Smart search** you choose the model. The usual one suits most people. The largest (3.6 GB) is the most accurate, but takes about four times as long to go through the pictures, and more memory. The fastest takes less than half the time and is a little less accurate. When you change it, the new one is downloaded, and all the pictures are looked at again in the background; meanwhile the search only finds those that have been looked at. Under **Hits** you decide how well a picture must fit, how many hits you want at most, and how alike “Find similar pictures” should be. That takes effect at once.

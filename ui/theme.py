@@ -476,6 +476,7 @@ def stylesheet() -> str:
     QDialog {{ background: {t['panel']}; }}
     QLabel[muted="true"] {{ color: {t['muted']}; }}
     QLabel[heading="true"] {{ font-weight: 600; }}
+    QLabel[found="true"] {{ color: {t['accent']}; }}
     QListWidget[index="true"] {{ background: transparent; border: none; outline: none; }}
     QListWidget[index="true"]::item {{ border-radius: 6px; padding-left: 8px; color: {t['text']}; }}
     QListWidget[index="true"]::item:hover, QListWidget[index="true"]::item:selected {{ background: {t['hover']}; }}
