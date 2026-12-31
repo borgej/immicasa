@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from core.api import ImmichError, NoAnswer
+from core.api import ImmichError
 from core.locked import Locked, WrongPin
 from tests.test_ui import app, pick, win  # noqa: F401
 from ui import window as window_module

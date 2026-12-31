@@ -8,12 +8,11 @@ from PySide6.QtGui import QColor, QImage, QImageReader, QPainter
 from core import gif
 from core.language import tr
 from test_ui import app  # noqa: F401 (a fixture)
+from tests.pictures import picture as big_picture
 
 
 def picture(colour, w=60, h=40):
-    out = QImage(w, h, QImage.Format.Format_RGB32)
-    out.fill(QColor(colour))
-    return out
+    return big_picture(colour, w, h)
 
 
 def gradient(w=320, h=240):

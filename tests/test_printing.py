@@ -4,21 +4,16 @@ from threading import Event
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QMarginsF, QSizeF, Qt
+from PySide6.QtCore import QMarginsF, QSizeF
 from PySide6.QtGui import QColor, QImage, QPageSize
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QApplication
 
 from core import config
 from test_ui import app, win  # noqa: F401
+from tests.pictures import picture as one
 from ui import printing
 from ui.printing import Layout, PrintDialog, lies, pages, places, printed
-
-
-def one(colour="red", w=600, h=400):
-    image = QImage(w, h, QImage.Format.Format_RGB32)
-    image.fill(QColor(colour))
-    return image
 
 
 def to_file(path, paper=None):
@@ -124,7 +119,7 @@ def test_pages_come_out_and_what_is_lost_is_told(app, tmp_path):  # noqa: F811
         return one(w=3000, h=2000)
     said = []
     assert printed(to_file(path), [1.5] * 5, Layout(each=2), full, lambda *a: said.append(a)) == 1
-    assert printed(to_file(tmp_path / "c.pdf"), [1.0, 1.5], Layout(), lambda _n, _c: one(), shape=lambda n: said.append("asked") or 1.5) == 0
+    assert printed(to_file(tmp_path / "c.pdf"), [1.0, 1.5], Layout(), lambda _n, _c: one("red"), shape=lambda n: said.append("asked") or 1.5) == 0
     assert said.pop() == "asked" and "asked" not in said      # only the one that may never have been measured
     assert len(sheets(path)) == 3 and [s[0] for s in said] == [0, 1, 2, 3, 4]
     stop = Event()
@@ -144,7 +139,7 @@ class Now:
 
 def test_the_window_goes_through_the_pages(app):  # noqa: F811
     asked = []
-    d = PrintDialog(None, Now(), [1.5] * 9, lambda n: asked.append(n) or one(), Layout(each=4))
+    d = PrintDialog(None, Now(), [1.5] * 9, lambda n: asked.append(n) or one("red"), Layout(each=4))
     d._fetch_seen()
     assert asked == [0, 1, 2, 3] and not d.b_back.isEnabled() and d.b_on.isEnabled()
     d.b_on.click()
@@ -207,7 +202,7 @@ def test_it_is_told_when_only_a_small_one_can_be_had():
 
 
 def test_the_printer_is_chosen_in_the_window(app, monkeypatch, tmp_path):  # noqa: F811
-    d = PrintDialog(None, Now(), [1.5], lambda _n: one(), Layout(margin=0, printer="gone"))
+    d = PrintDialog(None, Now(), [1.5], lambda _n: one("red"), Layout(margin=0, printer="gone"))
     assert d.device.currentData() == "Photo" and d.b_print.isEnabled()          # the usual one, when the last is gone
     d._ask_printer()
     assert d.page.least.top() == 5 and "5" in d.note.text()
@@ -233,7 +228,7 @@ def test_the_printer_is_chosen_in_the_window(app, monkeypatch, tmp_path):  # noq
     d.b_print.click()
     assert d.result() == 1 and d.printer.copyCount() == 3 and d.layout_.printer == "Photo"
     d.deleteLater()
-    d = PrintDialog(None, Now(), [1.5], lambda _n: one(), Layout(printer=printing.PDF))
+    d = PrintDialog(None, Now(), [1.5], lambda _n: one("red"), Layout(printer=printing.PDF))
     monkeypatch.setattr(printing.QFileDialog, "getSaveFileName", lambda *_a: (str(tmp_path / "x.pdf"), ""))
     assert not d.b_more.isEnabled() and not d.copies.isEnabled()
     d.b_print.click()

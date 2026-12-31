@@ -5,20 +5,19 @@ import threading
 
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice
-from PySide6.QtGui import QColor, QImage, QImageReader
+from PySide6.QtGui import QImage, QImageReader
 
 from core import config
 from core.api import ImmichError
 from core.language import tr
 from core.library import Asset
 from test_ui import app  # noqa: F401 (a fixture)
+from tests.pictures import picture as big_picture
 from ui.anim import AnimDialog, Look, canvas, made, placed
 
 
 def picture(colour, w=32, h=24):
-    out = QImage(w, h, QImage.Format.Format_RGB32)
-    out.fill(QColor(colour))
-    return out
+    return big_picture(colour, w, h)
 
 
 def png(image):

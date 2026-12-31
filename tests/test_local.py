@@ -15,9 +15,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core import config, metadata, rename, scanner
+from core import config, exif, metadata, rename, scanner
 from core.catalog import ALWAYS, NEVER, ONCE, Catalog, cut_off, ident
-from core.library import day_view, filter_view, search_view, timeline_view, yearly_view
+from core.library import asset_from_dto, assets_from_bucket, day_view, filter_view, search_view, timeline_view, yearly_view
 
 
 def tiff(taken="2024:05:17 17:34:12", turned=1, make="Google", gps=True) -> bytes:
@@ -276,6 +276,25 @@ def test_views(pc):
     album = pc.create_album("Best", [ident(a)])["id"]
     assert [r["success"] for r in pc.add_to_album(album, [ident(a), ident(b)])] == [False, True]
     assert pc.albums() == [{"id": album, "albumName": "Best", "assetCount": 2}]
+
+
+def test_the_words_under_a_picture_come_from_the_files(pc):
+    """The timeline on the PC knows the file name, unlike Immich's own. The caption comes with the picture itself."""
+    a = write(pc.pictures / "IMG_20240517_101112.jpg", jpeg(exif=tiff(), xmp=XMP))
+    ready(pc)
+    v = timeline_view(pc, "Alle bilder")
+    assert [(s.title, s.count) for s in v.sections] == [("Mai 2024", 1)]
+    found = v.load(v.sections[0])[0]
+    assert found.name == "IMG_20240517_101112.jpg" and found.note == ""
+    # the names come straight from the bucket; the bucket has no captions
+    d = pc.bucket(v.sections[0].bucket)
+    assert d["originalFileName"] == ["IMG_20240517_101112.jpg"]
+    assert [asset.name for asset in assets_from_bucket(d)] == ["IMG_20240517_101112.jpg"]
+    assert [asset.note for asset in assets_from_bucket(d)] == [""]
+    # the caption comes with the picture itself: the one in the file, until the user changes it
+    assert asset_from_dto(pc.search("IMG_20240517")["items"][0]).note == "På stranden"
+    pc.update_assets([ident(a)], description="God kveld")
+    assert asset_from_dto(pc.search("IMG_20240517")["items"][0]).note == "God kveld"
 
 
 def test_trash_keeps_what_windows_refuses(pc):
@@ -1204,6 +1223,38 @@ def test_a_file_changed_by_another_program_gets_a_new_original(pc):
     pc.replace(i, jpeg(60, 50))
     pc.bring_back(i)
     assert pc.asset(i)["width"] == 70 and len(list((pc.pictures / config.ORIGINALS).iterdir())) == 1
+
+
+def test_a_pure_turn_of_a_jpeg_rewrites_only_the_tag(pc):
+    """Not a single pixel is redrawn: the Exif orientation tag is set, and the picture keeps all its quality."""
+    from core.edits import Edits
+    from core.tone import Tone
+    from ui import render
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100, tiff()))
+    ready(pc)
+    i = pc.at(path)
+    first = Path(path).read_bytes()
+    render.save_over(pc, pc.asset(i), Edits(angle=90), Tone(), show=False)
+    now = Path(path).read_bytes()
+    assert now == exif.turned(first, 6) and exif.orientation(now) == 6
+    assert (pc.asset(i)["width"], pc.asset(i)["height"]) == (100, 200)   # upright, and turned
+    assert pc.asset(i)["kept"] and [k.read_bytes() for k in (pc.pictures / config.ORIGINALS).iterdir()] == [first]
+
+
+def test_only_a_pure_turn_goes_without_drawing(pc):
+    from core.edits import Edits
+    from core.tone import Tone
+    from ui import render
+    path = write(pc.pictures / "a.jpg", jpeg(200, 100, tiff(turned=6)))
+    ready(pc)
+    info = pc.asset(pc.at(path))
+    t = Tone()
+    assert render._turned_over(pc, info, Edits(angle=90), t, ".jpg")       # tag 6 to 3, no drawing
+    assert render._turned_over(pc, info, Edits(), t, ".jpg") is None       # no turn at all
+    assert render._turned_over(pc, info, Edits(angle=45), t, ".jpg") is None
+    assert render._turned_over(pc, info, Edits(angle=90, mirrored=True), t, ".jpg") is None
+    assert render._turned_over(pc, info, Edits(angle=90), Tone(brightness=10), ".jpg") is None
+    assert render._turned_over(pc, info, Edits(angle=90), t, ".png") is None
 
 
 def test_a_new_picture_with_an_old_name_does_not_take_the_original(pc):

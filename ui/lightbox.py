@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QApplication
 
 from core.language import tr, number
 from core.config import (ARRIVED_MS, CARD, CARD_ABOVE, CELL_DEFAULT, CHECK, CHOSEN_FRAME, CHOSEN_TINT, GAP, HEADER, MARGIN, RATIO_GUESS, RATIO_MAX, RATIO_MIN, ROW_FIT, SECTION_SPACE,
-                         SCREENS_AHEAD, SCREENS_BEHIND, SETTLE_MS, THUMBS_IN_MEMORY)
+                         SCREENS_AHEAD, SCREENS_BEHIND, SETTLE_MS, TEXT_H, THUMBS_IN_MEMORY)
 from core.library import Asset, Section, View, is_month
 from ui import glass
 from ui.glide import Glide
@@ -53,6 +53,8 @@ class Lightbox(QAbstractScrollArea):
         self.message = ""
         self.cell = CELL_DEFAULT
         self.even = False                       # every picture in a square of the same size
+        self.text = False                      # the file name, or the caption, under each picture
+        self._words = False                    # some picture has words to show: then the room below is reserved
         self.pads = 0, 0                        # what lies above the pictures at the top and at the bottom
         self._tops: list[int] = []
         self._rows: dict[int, list[tuple[int, int, int, int, float]]] = {}      # see _rows_of
@@ -235,6 +237,12 @@ class Lightbox(QAbstractScrollArea):
             self._keep_place(self._relayout)
             self._settle.start()
 
+    def set_text(self, on: bool) -> None:
+        if on != self.text:
+            self.text = on
+            self._keep_place(self._relayout)
+            self._settle.start()
+
     def set_pads(self, top: int, bottom: int) -> None:
         """Bars that lie over the wall. The pictures pass under them, and nothing ends up behind them for good."""
         if self.pads == (top, bottom):
@@ -389,14 +397,15 @@ class Lightbox(QAbstractScrollArea):
 
     def _relayout(self) -> None:
         self._rows.clear()
+        self._words = self.text and any(a.name or a.note for s in self._sections() for a in s.assets or ())   # Immich's own timeline has no names
         self._tops = [self.pads[0] + (CARD_ABOVE + CARD[1] if self.memories.cards else 0)]
         for i, s in enumerate(self._sections()):
             if s.assets is None:
                 columns, _each, height = self._grid()
-                body = -(-s.count // columns) * (height + GAP)
+                body = -(-s.count // columns) * (height + (TEXT_H if self._words else 0) + GAP)
             else:
                 rows = self._rows_of(i)
-                body = rows[-1][0] + rows[-1][1] + GAP if rows else 0
+                body = (rows[-1][0] + rows[-1][1] + GAP + (TEXT_H if self._words else 0)) if rows else 0
             self._tops.append(self._tops[-1] + HEADER + body + SECTION_SPACE)
         self._set_range()
         self._put_memories()
@@ -431,11 +440,12 @@ class Lightbox(QAbstractScrollArea):
             return rows
         s, width, cell = self._sections()[si], self._width(), self.cell
         rows, y = [], 0
+        below = TEXT_H if self._words else 0        # the words under the pictures belong to the row
         if s.assets is None or self.even:
             n, _each, height = self._grid()
             for first in range(0, s.count, n):
                 rows.append((y, height, first, min(n, s.count - first), 0.0))
-                y += height + GAP
+                y += height + below + GAP
         else:
             ratios = self._ratios.get(si)
             if ratios is None:
@@ -446,7 +456,7 @@ class Lightbox(QAbstractScrollArea):
                 nonlocal first, y
                 height = round(cell * scale / min(ROW_FIT, max(1 / ROW_FIT, scale)))
                 rows.append((y, height, first, end - first, scale))
-                y += height + GAP
+                y += height + below + GAP
                 first = end
             for i, ratio in enumerate(ratios):
                 total += ratio
@@ -495,13 +505,14 @@ class Lightbox(QAbstractScrollArea):
 
     def _cells(self, y0: int, y1: int):
         """(section, picture, rectangle) for everything touching y0..y1."""
+        below = TEXT_H if self._words else 0        # a row whose words are seen counts as seen
         for si in self._sections_between(y0, y1):
             top, rows = self._tops[si] + HEADER, self._rows_of(si)
             for n in range(max(0, bisect_right(rows, y0 - top, key=lambda r: r[0]) - 1), len(rows)):
                 y, h, first, _n, _scale = rows[n]
                 if top + y >= y1:
                     break
-                if top + y + h > y0:
+                if top + y + h + below > y0:
                     for k, (x, w) in enumerate(self._cells_of(si, rows[n])):
                         yield si, first + k, QRect(x, top + y, w, h)
 
@@ -519,8 +530,9 @@ class Lightbox(QAbstractScrollArea):
             return None, None
         if y < self._tops[si] + HEADER:
             return si, None
+        words = TEXT_H - 1 if self._words else 0    # the words under a picture belong to it
         for cs, i, r in self._cells(y, y + 1):
-            if r.contains(pos.x(), y):
+            if r.contains(pos.x(), y) or (words and QRect(r.left(), r.bottom() + 1, r.width(), words).contains(pos.x(), y)):
                 return cs, i
         return None, None
 
@@ -693,6 +705,12 @@ class Lightbox(QAbstractScrollArea):
             p.drawEllipse(tick)
             if chosen:
                 paint_icon(p, "check", tick.adjusted(5, 5, -5, -5), t.on_accent)
+        if self.text and (a.name or a.note):          # the words under a picture belong to it
+            p.setFont(font(CAPTION))
+            p.setPen(t.muted)
+            strip = QRect(r.left(), r.bottom() + 1, r.width(), TEXT_H - 1)
+            p.drawText(strip, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(a.name or a.note, Qt.TextElideMode.ElideRight, strip.width()))
 
     @staticmethod
     def _frame(p: QPainter, box: QRectF, colour: QColor, inset: float, width: float) -> None:

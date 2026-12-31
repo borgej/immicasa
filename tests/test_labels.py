@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 
 import ui.window as window_module
-from core import metadata, transfer
+from core import transfer
 from core.api import ImmichError
 from core.catalog import ALWAYS, Catalog
 from core.labels import rank, settle, sidecar

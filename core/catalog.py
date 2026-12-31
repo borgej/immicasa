@@ -671,12 +671,13 @@ class Catalog(Faces):
     def bucket(self, time_bucket: str, by: str = NEWEST, **filters) -> dict:
         where, values = self._where(filters)
         rows = self.db.execute(
-            f"SELECT id, taken, image, width, height, duration, size, mtime, star FROM files LEFT JOIN marks ON file = id "
+            f"SELECT id, name, taken, image, width, height, duration, size, mtime, star FROM files LEFT JOIN marks ON file = id "
             f"WHERE {PARTS[by]} = ? AND {where} ORDER BY {ORDERS[by]}", [time_bucket, *values]).fetchall()
         return {"id": [r["id"] for r in rows], "fileCreatedAt": [r["taken"] for r in rows],
                 "isImage": [bool(r["image"]) for r in rows], "isFavorite": [bool(r["star"]) for r in rows],
                 "ratio": [_ratio(r) for r in rows], "duration": [r["duration"] for r in rows],
-                "thumbhash": [_version(r) for r in rows], "ownerId": [""] * len(rows)}
+                "thumbhash": [_version(r) for r in rows], "ownerId": [""] * len(rows),
+                "originalFileName": [r["name"] for r in rows]}
 
     def search(self, query: str, smart: bool = False, page: int = 1, size: int = config.SEARCH_PAGE, by: str = NEWEST,
                **filters) -> dict:
@@ -992,9 +993,12 @@ class Catalog(Faces):
 
     @staticmethod
     def _dto(r: sqlite3.Row) -> dict:
-        return {"id": r["id"], "originalFileName": r["name"], "originalPath": r["path"], "localDateTime": r["taken"],
-                "fileCreatedAt": r["taken"], "type": "IMAGE" if r["image"] else "VIDEO", "isFavorite": bool(r["star"]),
-                "width": r["width"], "height": r["height"], "duration": r["duration"], "thumbhash": _version(r), "ownerId": ""}
+        d = {"id": r["id"], "originalFileName": r["name"], "originalPath": r["path"], "localDateTime": r["taken"],
+             "fileCreatedAt": r["taken"], "type": "IMAGE" if r["image"] else "VIDEO", "isFavorite": bool(r["star"]),
+             "width": r["width"], "height": r["height"], "duration": r["duration"], "thumbhash": _version(r), "ownerId": ""}
+        if "note" in r.keys():                         # only where marks were joined in: the caption the user has, or the one in the file
+            d["exifInfo"] = {"description": r["caption"] if r["note"] is None else r["note"]}
+        return d
 
     def asset(self, asset_id: str) -> dict:
         r = self._row(asset_id)

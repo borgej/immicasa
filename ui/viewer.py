@@ -1268,6 +1268,10 @@ class Viewer(QWidget):
         self.zoom_word.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.zoom_word.setStyleSheet("background: rgba(0, 0, 0, 168); color: white; border-radius: 6px; padding: 2px 9px;")
         self.zoom_word.hide()
+        self.pos_word = QLabel(tr("{n} av {all}", n=1, all=1), self)      # where in the pictures this one is
+        self.pos_word.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.pos_word.setStyleSheet("background: rgba(0, 0, 0, 168); color: white; border-radius: 6px; padding: 2px 9px;")
+        self.pos_word.hide()
         self.b_prev, self.b_next = (button("left", "", lambda: self.step(-1), tr("Forrige (venstre pil)"), "plain"),
                                     button("right", "", lambda: self.step(1), tr("Neste (høyre pil)"), "plain"))
         # What is done all the time is in the middle, how one looks at it on the left, and what is done with it on the right.
@@ -1411,6 +1415,25 @@ class Viewer(QWidget):
         size = self.zoom_word.size()
         self.zoom_word.move(room.right() - size.width() - EDGE, room.bottom() - size.height() - EDGE)
 
+    def _pos_word(self) -> None:
+        """Which picture this is among all in the view, «16 av 19», the way XnView counts them."""
+        view, pos = self.box.view_data, self.pos
+        if not view or not pos:
+            self.pos_word.hide()
+            return
+        before = sum(s.count for s in view.sections[:pos[0]])
+        self.pos_word.setText(tr("{n} av {all}", n=before + pos[1] + 1, all=view.total))
+        self.pos_word.show()
+        self._place_pos_word()
+
+    def _place_pos_word(self) -> None:
+        """At the bottom left, opposite the zoom number."""
+        room = self.rect() if self.full.on or self.room.width() < 10 else QRect(self.room.mapTo(self, QPoint(0, 0)),
+                                                                                 self.room.size())
+        self.pos_word.adjustSize()
+        size = self.pos_word.size()
+        self.pos_word.move(room.left() + EDGE, room.bottom() - size.height() - EDGE)
+
     def _zoom_slid(self, value: int) -> None:
         """Each step is as many times larger as the one before it, as with the buttons."""
         now, least = self._reach()
@@ -1484,6 +1507,7 @@ class Viewer(QWidget):
         self.stack.setGeometry(room if self.showing_video else self.rect())
         self.canvas.set_inset(QMargins() if self.full.on else QMargins(room.left(), room.top(), self.width() - room.right() - 1,
                                                                        self.height() - room.bottom() - 1))
+        self._place_pos_word()
 
     def _recolour(self) -> None:
         for g in self.glasses:
@@ -1736,6 +1760,7 @@ class Viewer(QWidget):
         pos = self.box.find(self.asset.id) if self.asset else None
         if pos:
             self.pos = pos
+            self._pos_word()
             self._fill_film()
 
     def leave(self) -> None:
@@ -1771,6 +1796,7 @@ class Viewer(QWidget):
         self.canvas.set_marking(False)
         self._set_tone(Tone())
         self.asset = a = self.box.asset_at(self.pos)
+        self._pos_word()
         self.info = self._raw = self._plain = self._base = self._full = None
         self._full_wanted, self._mapped = False, None
         self.saved = self.edits = Edits()

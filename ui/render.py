@@ -325,6 +325,23 @@ class Over:
     text: str = ""
 
 
+def _turned_over(client, info: dict, edits: Edits, t: tone.Tone, ending: str) -> bytes | None:
+    """A pure quarter turn of a local JPEG needs no redrawn pixel: only the Exif orientation tag changes, so the picture keeps
+    all its quality. None if anything else is to change, or the file is no JPEG, or has no orientation tag to set."""
+    if (ending != ".jpg" or edits.mirrored or edits.crop != FULL or edits.mends or edits.texts or edits.strokes or
+            edits.sheet or t != tone.Tone() or not edits.angle or edits.angle % 90):
+        return None
+    try:
+        data = client.original(info["id"])
+    except Exception:                              # no file to turn; the pixel way will say why
+        return None
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    angle, mirror = TURNS[exif.orientation(data)]
+    fresh = next((tag for tag, am in TURNS.items() if am == ((angle + edits.angle) % 360, mirror)), None)
+    return exif.turned(data, fresh) if fresh is not None else None
+
+
 def save_over(client, info: dict, edits: Edits, t: tone.Tone, show: bool = True) -> Over:
     """Save what is on screen in the place of the picture. On the PC the original is kept beside it, and in Immich it goes
     to the trash when the new one has got all that belongs to it. show: fetch the preview too."""
@@ -333,7 +350,10 @@ def save_over(client, info: dict, edits: Edits, t: tone.Tone, show: bool = True)
     old = info["id"]
     if client.is_local:
         name = info["originalFileName"]
-        data, _ending = _drawn(client, info, edits, t, ".png" if name.lower().endswith(".png") else ".jpg")
+        ending = ".png" if name.lower().endswith(".png") else ".jpg"
+        data = _turned_over(client, info, edits, t, ending)
+        if data is None:
+            data = _drawn(client, info, edits, t, ending)[0]
         client.replace(old, data, mover(original_size(info), edits, t.straighten))
         now = preview = None
         with contextlib.suppress(Exception):    # it is saved. To say anything else would have it done twice

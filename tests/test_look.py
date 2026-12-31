@@ -1,7 +1,6 @@
 """Smart search on the PC. The real model is only tried where it lies in the project folder."""
 
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -15,7 +14,7 @@ from core.catalog import ALWAYS, NAME, Catalog
 from tests.test_ui import app  # noqa: F401
 from tests.test_ui_local import open_local, picture, win  # noqa: F401
 from ui import seeing as module
-from ui.seeing import ContentDialog, Seeing, square
+from ui.seeing import ContentDialog, square
 from ui.window import BEST
 
 HERE = Path(__file__).parent.parent

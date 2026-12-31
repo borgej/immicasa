@@ -7,7 +7,7 @@ import time
 import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QFocusEvent, QWheelEvent
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 
 import ui.fullscreen as fullscreen
@@ -279,6 +279,30 @@ def test_the_zoom_number_shows_the_size(win):  # noqa: F811
     win.until(lambda: v.zoom_word.x() < x0)                     # it follows the corner
     v.zoomer.setValue(0)
     assert v.zoom_word.isHidden()
+
+
+def test_the_counter_says_where_the_picture_is(win):  # noqa: F811
+    """«16 av 19»: which picture this is among all the pictures in the view, the way XnView counts them."""
+    v = viewing(win)
+    assert win.box.view_data.total == 4
+    assert not v.pos_word.isHidden() and v.pos_word.text() == "1 av 4"      # the first one opened
+    room = QRect(v.room.mapTo(v, QPoint(0, 0)), v.room.size())
+    assert room.contains(v.pos_word.geometry()) and v.pos_word.x() == room.left() + EDGE
+    v.step(1)
+    assert v.pos_word.text() == "2 av 4"
+    v.step(2)
+    assert v.pos_word.text() == "4 av 4"                                    # on into the next section and to the end
+    v.step(-1)
+    assert v.pos_word.text() == "3 av 4"
+    v.step(-2)
+    assert v.pos_word.text() == "1 av 4"                                    # back at the first
+    v.step(-1)
+    assert v.pos_word.text() == "1 av 4"                                    # and there is nothing before it
+    h0 = room.height()
+    win.resize(1100, 600)
+    win.until(lambda: v.room.height() != h0 and QRect(v.room.mapTo(v, QPoint(0, 0)), v.room.size()).contains(v.pos_word.geometry()))
+    room = QRect(v.room.mapTo(v, QPoint(0, 0)), v.room.size())
+    assert v.pos_word.y() == room.bottom() - v.pos_word.height() - EDGE     # it follows the corner
 
 
 def test_the_hundred_percent_button_shows_the_own_pixels(win):  # noqa: F811

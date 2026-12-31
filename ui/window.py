@@ -508,6 +508,7 @@ class Window(QMainWindow):
         self.tree.itemClicked.connect(self._clicked_again)
         self.box = Lightbox(self.thumbs)
         self.box.even = self.conf["even"]
+        self.box.text = self.conf["thumb_text"]
         self.box.set_cell(max(CELL_MIN, min(CELL_MAX, self.conf["cell"])))
         self.box.selection_changed.connect(self._selection)
         self.box.section_wanted.connect(self._load_section)
@@ -1755,6 +1756,7 @@ class Window(QMainWindow):
                 self._words_in_files(self.conf["in_files"])
             self.people.sort_by(self.conf["people_by"])
             self._use_even(self.conf["even"])
+            self.box.set_text(self.conf["thumb_text"])
             self._use_shots(hidden)
             self._use_faces(dialog.faces.isChecked())
             self._use_content(was, dialog.content.isChecked())

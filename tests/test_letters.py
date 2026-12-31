@@ -6,18 +6,13 @@ from PySide6.QtWidgets import QApplication
 
 from core.edits import Edits, Text
 from core.tone import Tone
+from tests.pictures import picture
 from ui import letters, render
 
 
 @pytest.fixture(scope="module", autouse=True)
 def app():
     yield QApplication.instance() or QApplication([])
-
-
-def picture(w=600, h=400, colour="#406080"):
-    out = QImage(w, h, QImage.Format.Format_RGB32)
-    out.fill(QColor(colour))
-    return out
 
 
 def text(**more):
@@ -34,7 +29,7 @@ def ink(image, was="#406080"):
 
 def test_the_small_and_the_full_picture_look_the_same():
     e = Edits(texts=(text(words="En litt lengre tekst som må deles på flere linjer", x=.4, y=.6),))
-    small, large = (ink(render.finished(picture(600 * k, 400 * k), e, Tone())) for k in (1, 4))
+    small, large = (ink(render.finished(picture(w=600 * k, h=400 * k), e, Tone())) for k in (1, 4))
     assert small == pytest.approx(large, abs=.01)
     a, b = (letters.laid(e, (600 * k, 400 * k), 0, (600 * k, 400 * k))[0].lines for k in (1, 7))
     assert a == b and len(a) > 1 and " ".join(a) == e.texts[0].words
@@ -77,7 +72,7 @@ def test_colours_do_not_change_the_text_but_a_frame_goes_around_it():
 
 @pytest.mark.parametrize("style", ["plain", "shadow", "outline", "box"])
 def test_every_look_draws_something_of_its_own(style):
-    whole = {s: render.finished(picture(300, 200), Edits(texts=(text(style=s),)), Tone()) for s in ("plain", style)}
+    whole = {s: render.finished(picture(w=300, h=200), Edits(texts=(text(style=s),)), Tone()) for s in ("plain", style)}
     assert (whole[style] != whole["plain"]) == (style != "plain")
 
 
@@ -95,5 +90,5 @@ def test_a_text_is_not_cropped_away():
 
 
 def test_a_watermark_is_as_faint_all_over():
-    whole, faint = (render.finished(picture(300, 200, "#000000"), Edits(texts=(text(style="outline", size=.4, bold=True, words="I", strength=s),)), Tone()) for s in (100, 40))
+    whole, faint = (render.finished(picture("#000000", 300, 200), Edits(texts=(text(style="outline", size=.4, bold=True, words="I", strength=s),)), Tone()) for s in (100, 40))
     assert QColor(whole.pixel(150, 100)).red() == 255 and QColor(faint.pixel(150, 100)).red() == pytest.approx(102, abs=3)

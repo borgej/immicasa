@@ -33,6 +33,8 @@ class Asset:
     thumbhash: str | None = None
     owner: str = ""
     place: str = ""
+    name: str = ""                  # the file name, when it is known: not from Immich's timeline
+    note: str = ""                  # the caption, when there is one
 
     @property
     def cache_key(self) -> str:
@@ -120,15 +122,17 @@ def assets_from_bucket(d: dict) -> list[Asset]:
     n = len(d["id"])
     blank = [None] * n
     cities, countries = d.get("city") or blank, d.get("country") or blank
+    names = d.get("originalFileName") or blank          # Immich's own timeline has no names; the catalog on the PC does
     return [Asset(d["id"][i], d["fileCreatedAt"][i], d["isImage"][i], d["isFavorite"][i], d["ratio"][i] or 1.0,
                   d["duration"][i], d["thumbhash"][i], d["ownerId"][i],
-                  ", ".join(x for x in (cities[i], countries[i]) if x)) for i in range(n)]
+                  ", ".join(x for x in (cities[i], countries[i]) if x), names[i] or "") for i in range(n)]
 
 
 def asset_from_dto(d: dict) -> Asset:
     w, h = d.get("width") or 0, d.get("height") or 0
     return Asset(d["id"], d["localDateTime"], d["type"] == "IMAGE", d["isFavorite"], w / h if w and h else 1.0,
-                 d.get("duration"), d.get("thumbhash"), d["ownerId"])
+                 d.get("duration"), d.get("thumbhash"), d["ownerId"], "", d.get("originalFileName") or "",
+                 (d.get("exifInfo") or {}).get("description") or "")
 
 
 def load_all(view: View) -> list[list[Asset]]:

@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from PySide6.QtCore import QDate, QPoint, QPointF, Qt
+from PySide6.QtCore import QDate, QPoint, Qt
 from PySide6.QtGui import QKeySequence as Q, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QAbstractButton, QLabel

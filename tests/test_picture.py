@@ -127,6 +127,32 @@ def test_exif_follows_the_copy_upright():
     assert exif.find(copy) and exif.orientation(copy) == 1 and not QImage.fromData(copy).isNull()
 
 
+def test_turned_rewrites_the_tag_and_nothing_else():
+    data = with_orientation(jpeg(picture()), 1)
+    out = exif.turned(data, 6)
+    assert exif.orientation(out) == 6 and len(out) == len(data)
+    assert out[:2] == data[:2] and out[-8:] == data[-8:]          # the start and the scan are untouched
+    assert exif.turned(data, 1) == data                           # the very same tag changes nothing
+
+
+def test_turned_needs_an_orientation_tag_to_set():
+    assert exif.turned(jpeg(picture()), 3) is None                # no Exif at all
+    body = b"Exif\0\0II*\0" + struct.pack("<HI", 0, 0)            # Exif with no orientation tag
+    no_tag = b"\xff\xd8" + b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xda\x00\xff\xd9"
+    assert exif.turned(no_tag, 3) is None
+    assert exif.turned(b"\x89PNG\r\n\x1a\n", 3) is None           # not a JPEG
+    assert exif.turned(with_orientation(jpeg(picture()), 1), 0) is None
+
+
+def test_turned_sets_the_xmp_too_and_handles_big_endian_files():
+    part = lambda marker, body: b"\xff" + bytes([marker]) + struct.pack(">H", len(body) + 2) + body
+    tiff = b"MM\x00*" + struct.pack(">IHHHIII", 8, 1, 0x112, 3, 1, 1, 0)
+    xmp = b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><tiff:Orientation>1</tiff:Orientation></x:xmpmeta>"
+    data = b"\xff\xd8" + part(0xE1, b"Exif\0\0" + tiff) + part(0xE1, xmp) + b"\xff\xda\x00\xff\xd9"
+    out = exif.turned(data, 5)
+    assert exif.orientation(out) == 5 and b"<tiff:Orientation>5<" in out
+
+
 def test_garbage_is_refused():
     with pytest.raises(ValueError):
         render.decode(b"not a picture")

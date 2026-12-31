@@ -4,19 +4,14 @@ from PySide6.QtGui import QColor, QImage
 
 from core.edits import Edits, Sheet
 from core.tone import Tone
+from tests.pictures import picture
 from ui import render
 from ui.sheet import laid_on, opening
 
 
-def picture(w, h, colour="#c0392b"):
-    image = QImage(w, h, QImage.Format.Format_RGB32)
-    image.fill(QColor(colour))
-    return image
-
-
 @pytest.mark.parametrize("w, h, shape, whole", [(300, 200, 1, (300, 300)), (300, 200, 16 / 9, (356, 200)), (200, 300, 4 / 5, (240, 300)), (300, 200, 1.5, (300, 200))])
 def test_nothing_of_the_picture_is_lost(w, h, shape, whole):
-    out = render.finished(picture(w, h), Edits(sheet=Sheet(shape, "#4f9a5b")), Tone())
+    out = render.finished(picture("#c0392b", w, h), Edits(sheet=Sheet(shape, "#4f9a5b")), Tone())
     assert (out.width(), out.height()) == whole
     red = sum(out.pixelColor(x, y).red() > 150 for x in range(out.width()) for y in range(0, out.height(), 10))
     assert red == pytest.approx(w * h / 10, rel=.06)
@@ -24,7 +19,7 @@ def test_nothing_of_the_picture_is_lost(w, h, shape, whole):
 
 
 def test_the_picture_blurred_behind_and_a_panorama():
-    out = laid_on(picture(300, 100), Sheet(1, "blur"))
+    out = laid_on(picture("#c0392b", 300, 100), Sheet(1, "blur"))
     corner = out.pixelColor(2, 2)
     assert 80 < corner.red() < 192 and corner.red() > 2 * corner.blue()
     assert opening(QSize(16320, 12240), Sheet(1))[1].size() == QSize(16320, 12240)  # never made smaller
@@ -41,7 +36,7 @@ def test_the_picture_blurred_behind_and_a_panorama():
                                            (Edits().flipped("horizontal").turned(270), 0), (Edits(sheet=Sheet(1)), 0), (Edits(sheet=Sheet(.5)).turned(90), 40),
                                            (Edits(), -60)])
 def test_a_frame_is_where_the_face_went(e, straighten):
-    image = picture(600, 400, "#000000")
+    image = picture("#000000", 600, 400)
     box = .4, .45, .5, .6
     for x in range(240, 300):
         for y in range(180, 240):

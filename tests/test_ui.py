@@ -12,7 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox
 
 import core.api
-from core.config import ROW_FIT
+from core.config import GAP, ROW_FIT, TEXT_H
 from core.tone import Tone
 from ui import render
 from ui import window as window_module
@@ -2644,6 +2644,34 @@ def test_all_thumbnails_the_same_size(win):
     dialog.even.setChecked(False)
     win._use_even(dialog.values()["even"])
     assert not box.even and not win.b_even.isChecked() and not win.conf["even"]
+
+
+def test_the_words_under_the_thumbnails(win):
+    box = win.box
+    win.until(lambda: box.loaded_assets())
+    assert all(not a.name for a in box.loaded_assets())      # Immich's own timeline has no names
+    box.set_text(True)
+    assert box.text and not box._words                       # nothing to show: no room is reserved
+    plain = [r.height() for _s, _i, r in box._cells(0, 10 ** 6)]
+    gaps = lambda: [nxt[0] - (row[0] + row[1]) for row, nxt in zip((r[:2] for r in box._rows_of(0)),
+                                                                   list(box._rows_of(0))[1:])]
+    assert set(gaps()) == {GAP}
+    box.loaded_assets()[0].name = "IMG_20240517_101112.jpg"
+    box._relayout()
+    assert box._words
+    assert [r.height() for _s, _i, r in box._cells(0, 10 ** 6)] == plain   # the pictures themselves are unchanged
+    assert set(gaps()) == {GAP + TEXT_H}                   # the room below belongs to the row
+    scroll = box.verticalScrollBar().value()
+    r = box._cell_rect(0, 0)
+    assert box._hit(r.center() - QPoint(0, scroll)) == (0, 0)
+    assert box._hit(QPoint(r.center().x(), r.bottom() + 6 - scroll)) == (0, 0)        # the words belong to the picture
+    assert box._hit(QPoint(r.center().x(), r.bottom() + TEXT_H + 2 - scroll)) == (None, None)
+    dialog = window_module.SettingsDialog(win, win.conf)
+    assert not dialog.thumb_text.isChecked()
+    dialog.thumb_text.setChecked(True)
+    win.conf.update(dialog.values())
+    win.box.set_text(win.conf["thumb_text"])
+    assert box.text and win.conf["thumb_text"]
 
 
 def test_the_name_is_changed_where_it_stands(win, monkeypatch):

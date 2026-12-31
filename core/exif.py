@@ -39,6 +39,63 @@ def orientation(jpeg: bytes) -> int:
     return 1
 
 
+def turned(jpeg: bytes, tag: int) -> bytes | None:
+    """The same JPEG with its Exif Orientation tag set to `tag` (1..8), and the XMP with it, and nothing else touched, so the
+    picture is turned without a single pixel being redrawn. None if there is no Exif segment with an orientation tag to set:
+    then the pixels have to be turned for real."""
+    if jpeg[:2] != b"\xff\xd8" or not 1 <= tag <= 8:
+        return None
+    out, at, seen = [jpeg[:2]], 2, False
+    while at + 4 <= len(jpeg) and jpeg[at] == 0xFF and jpeg[at + 1] != 0xDA:
+        size = int.from_bytes(jpeg[at + 2:at + 4], "big")
+        body, marker = jpeg[at + 4:at + 2 + size], jpeg[at + 1]
+        if marker == 0xE1 and body.startswith(b"Exif\0\0"):
+            tiff = bytearray(body[6:])
+            if _set_orientation(tiff, tag):
+                out.append(b"\xff\xe1" + (len(tiff) + 8).to_bytes(2, "big") + b"Exif\0\0" + bytes(tiff))
+                seen = True
+            else:
+                out.append(jpeg[at:at + 2 + size])
+        elif marker == 0xE1 and body.startswith(XMP):
+            xmp = _turned_xmp(body, tag)
+            out.append(b"\xff\xe1" + (len(xmp) + 2).to_bytes(2, "big") + xmp)
+        else:
+            out.append(jpeg[at:at + 2 + size])
+        at += 2 + size
+    if not seen:
+        return None
+    return b"".join(out + [jpeg[at:]])
+
+
+def _set_orientation(tiff: bytearray, tag: int) -> bool:
+    """The orientation tag of a TIFF header, in place. False if there is no such tag, or it holds something else."""
+    if len(tiff) < 8 or tiff[:2] not in (b"II", b"MM"):
+        return False
+    order = "<" if tiff[:2] == b"II" else ">"
+    first, = struct.unpack_from(order + "I", tiff, 4)
+    if struct.unpack_from(order + "H", tiff, 2)[0] != 42 or first + 2 > len(tiff):
+        return False
+    for i in range(struct.unpack_from(order + "H", tiff, first)[0]):
+        entry = first + 2 + 12 * i
+        if entry + 12 > len(tiff):
+            return False
+        tag_id, kind, count = struct.unpack_from(order + "HHI", tiff, entry)
+        if tag_id == ORIENTATION:
+            if kind == 3 and count == 1:
+                struct.pack_into(order + "H", tiff, entry + 8, tag)
+                return True
+            if kind == 4 and count == 1:
+                struct.pack_into(order + "I", tiff, entry + 8, tag)
+                return True
+            return False
+    return False
+
+
+def _turned_xmp(body: bytes, tag: int) -> bytes:
+    """The XMP with its orientation set to `tag`, the way `_upright` sets it to 1."""
+    return re.sub(rb'(tiff:Orientation(?:="|>))[1-8]', lambda m: m.group(1) + str(tag).encode(), body)
+
+
 def carry(source: bytes, copy: bytes, width: int, height: int) -> bytes | None:
     """`copy` with the Exif of `source`, marked as upright and with its new size, and with its keywords and captions.
     None if there is nothing usable to carry."""

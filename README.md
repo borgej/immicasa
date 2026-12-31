@@ -16,8 +16,8 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Look**
 
-- One wall with all your pictures by month, and a timeline to travel in. Thumbnails in their own shape, or all of them in squares of the same size. Switch between *Locally* (this PC) and *Immich* at the top.
-- Full screen, film strip, slide show, and zoom to an area, with a **100 %** button that jumps to the picture's own pixels and a small overview of where in the picture you are.
+- One wall with all your pictures by month, and a timeline to travel in. Thumbnails in their own shape, or all of them in squares of the same size. The file name or the caption can be shown under the pictures. Switch between *Locally* (this PC) and *Immich* at the top.
+- Full screen, film strip, slide show, and zoom to an area, with a **100 %** button that jumps to the picture's own pixels, a small overview of where in the picture you are, and “16 of 19” that says which picture you are looking at.
 - Video, also from old cameras: zoom in while it plays and drag to look around, with the same small overview, turn it the right way up, and click or press Space to pause. Animated GIF and WebP play too.
 - A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
 - “On this day” shows today's date in every year.
@@ -33,7 +33,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 **Edit**
 
-- Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping.
+- Crop, straighten, turn and mirror. Take away spots, scratches and red eyes. Write text, draw, and give the picture another shape without cropping. A pure turn of a JPEG on the PC redraws no pixel and keeps all its quality.
 - Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
 - Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save, print or use as wallpaper.
 - Movies from your pictures: a GIF that plays everywhere, or a smaller MP4, with your own delay and size.
@@ -219,8 +219,6 @@ The order may change, and there are no dates.
 
 **Ideas that are not decided**
 
-- File name, caption or labels below the pictures on the wall.
-- “16 of 19” while you look at a picture.
 - Edits that can be changed later, without a new file.
 
 ## Support ImmiCasa
