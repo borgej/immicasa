@@ -17,7 +17,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 **Look**
 
 - One wall with all your pictures by month, and a timeline to travel in. Thumbnails in their own shape, or all of them in squares of the same size. Switch between *Locally* (this PC) and *Immich* at the top.
-- Full screen, film strip, slide show, and zoom to an area, with a small overview of where in the picture you are.
+- Full screen, film strip, slide show, and zoom to an area, with a **100 %** button that jumps to the picture's own pixels and a small overview of where in the picture you are.
 - Video, also from old cameras: zoom in while it plays and drag to look around, with the same small overview, turn it the right way up, and click or press Space to pause. Animated GIF and WebP play too.
 - A panel with date, place, camera, histogram, people, labels and caption. Click any of them to see the other pictures.
 - “On this day” shows today's date in every year.

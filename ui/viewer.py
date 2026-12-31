@@ -1252,6 +1252,7 @@ class Viewer(QWidget):
         bar.setSpacing(4)
         self.b_out, self.b_in = (button("zoom_out", "", lambda: self._zoom(1 / BUTTON_ZOOM), tr("Zoom ut")),
                                  button("zoom_in", "", lambda: self._zoom(BUTTON_ZOOM), tr("Zoom inn")))
+        self.b_real = button("", "100 %", self._actual_size, tr("Faktisk størrelse (100 %)"))
         self.zoomer = Slider(Qt.Orientation.Horizontal)
         self.zoomer.setRange(0, ZOOM_STEPS)
         self.zoomer.setPageStep(ZOOM_STEPS // 10)
@@ -1271,7 +1272,7 @@ class Viewer(QWidget):
                                     button("right", "", lambda: self.step(1), tr("Neste (høyre pil)"), "plain"))
         # What is done all the time is in the middle, how one looks at it on the left, and what is done with it on the right.
         ends = QWidget(), QWidget()
-        for end, buttons in zip(ends, ((self.b_out, self.zoomer, self.b_in, self.b_slides, self.b_full, self.b_before, self.b_split),
+        for end, buttons in zip(ends, ((self.b_out, self.zoomer, self.b_in, self.b_real, self.b_slides, self.b_full, self.b_before, self.b_split),
                                        (self.b_star, self.b_trash, self.b_about))):
             row = QHBoxLayout(end)
             row.setContentsMargins(0, 0, 0, 0)
@@ -1373,6 +1374,11 @@ class Viewer(QWidget):
     def _zoom(self, factor: float) -> None:
         (self.video if self.live else self.canvas).zoom(factor)
 
+    def _actual_size(self) -> None:
+        """The 100 % button by the zoom slider: the picture at its own pixels."""
+        if not self.live and self.canvas.real:
+            self.canvas.show_scale(self.canvas.real)
+
     def _reach(self) -> tuple[float, float]:
         """How large it is shown, and the least it can be."""
         return (self.video.zoomed, 1.0) if self.live else (self.canvas.scale, min(1.0, self.canvas.home))
@@ -1388,10 +1394,12 @@ class Viewer(QWidget):
         self._zoom_word()
 
     def _zoom_word(self) -> None:
-        """The size in the corner, as a percentage of the size the picture was opened at."""
+        """The size in the corner, as a percentage of the picture's own pixels: 100 % is the original."""
         now, _ = self._reach()
         home = 1.0 if self.live else self.canvas.home
-        self.zoom_word.setText(tr("{n} %", n=round(now / (home or 1.0) * 100)))
+        real = 0.0 if self.live else self.canvas.real
+        base = real or home or 1.0                # the own pixels once known, else the size it was opened at
+        self.zoom_word.setText(tr("{n} %", n=round(now / base * 100)))
         self.zoom_word.setVisible(self.zoomer.isSliderDown() or now > home * 1.005)
         self._place_zoom_word()
 
@@ -1536,6 +1544,8 @@ class Viewer(QWidget):
             w.setVisible(width >= BAR_ROOM and self.live if video else width >= BAR_LEAST)
         zoomy = not self.b_in.isHidden() and width >= (VIDEO_ZOOM if video else BAR_ROOM)
         self.zoomer.setVisible(zoomy)
+        self.b_real.setVisible(not video and zoomy)           # with the zoom slider, where there is room for the words
+        self.b_real.setEnabled(bool(self.canvas.real))
         for w in (self.b_prev, self.b_next):
             w.setMinimumWidth(STEP_WIDTH if width >= (VIDEO_ROOM if video else BAR_ROOM) else STEP_TIGHT)
         self._show_zoom()

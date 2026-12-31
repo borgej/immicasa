@@ -216,11 +216,11 @@ def test_the_volume_is_remembered(win):  # noqa: F811
 
 def test_a_video_has_its_own_buttons(win):  # noqa: F811
     v = viewing(win)
-    assert v.volume.isHidden() and not v.b_in.isHidden() and not v.histogram.isHidden()
+    assert v.volume.isHidden() and not v.b_in.isHidden() and not v.histogram.isHidden() and not v.b_real.isHidden()
     v.asset = v.asset.__class__(**{**v.asset.__dict__, "is_image": False}) if hasattr(v.asset, "__dict__") else v.asset
     v.asset.is_image = False
     v._refresh()
-    assert not v.volume.isHidden() and v.b_in.isHidden() and v.histogram.isHidden()
+    assert not v.volume.isHidden() and v.b_in.isHidden() and v.histogram.isHidden() and v.b_real.isHidden()
     v.asset.is_image = True
 
 
@@ -264,21 +264,34 @@ def test_the_slider_zooms(win):  # noqa: F811
 def test_the_zoom_number_shows_the_size(win):  # noqa: F811
     v = viewing(win)
     win.resize(1500, 800)
-    win.until(lambda: not v.zoomer.isHidden())
-    assert v.zoom_word.isHidden()                                # at 100 % there is no number to show
+    win.until(lambda: not v.zoomer.isHidden() and v.canvas.real > 0)
+    assert v.zoom_word.isHidden()                                # at the opened size there is no number to show
     v.zoomer.setValue(100)
-    assert not v.zoom_word.isHidden() and v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.home * 100)} %"
+    assert not v.zoom_word.isHidden() and v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.real * 100)} %"
     room = QRect(v.room.mapTo(v, QPoint(0, 0)), v.room.size())
     assert room.contains(v.zoom_word.geometry())                # in the corner of the picture, the way XnView puts it
     v.zoomer.setValue(200)
-    assert v.canvas.scale == pytest.approx(12) and v.zoom_word.text() == f"{round(12 / v.canvas.home * 100)} %"
+    assert v.canvas.scale == pytest.approx(12) and v.zoom_word.text() == f"{round(12 / v.canvas.real * 100)} %"
     v.b_out.click()
-    assert v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.home * 100)} %"
+    assert v.zoom_word.text() == f"{round(v.canvas.scale / v.canvas.real * 100)} %"
     x0 = v.zoom_word.x()
     win.resize(1400, 800)
     win.until(lambda: v.zoom_word.x() < x0)                     # it follows the corner
     v.zoomer.setValue(0)
     assert v.zoom_word.isHidden()
+
+
+def test_the_hundred_percent_button_shows_the_own_pixels(win):  # noqa: F811
+    v = viewing(win)
+    win.resize(1500, 800)
+    win.until(lambda: not v.b_real.isHidden() and v.canvas.real > 0)
+    assert v.b_real.isEnabled()
+    v.zoomer.setValue(150)
+    win.until(lambda: v.canvas.scale > v.canvas.real * 2)
+    v.b_real.click()
+    assert v.canvas.zoomed_to == pytest.approx(v.canvas.real) and v.canvas.scale == pytest.approx(v.canvas.real)
+    v.b_real.click()                                            # again: still the own pixels
+    assert v.canvas.scale == pytest.approx(v.canvas.real)
 
 
 def test_the_wheel_turns_the_page_but_ctrl_wheel_zooms(win):  # noqa: F811
