@@ -62,6 +62,7 @@ from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over,
 from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, refresh_scale, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
+from ui.busy import JobDialog
 from ui.trashbin import TrashDialog
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, patterns, told
 from ui.taskbar import TaskbarProgress
@@ -3957,7 +3958,7 @@ class Window(QMainWindow):
                     tr(" Originalene er tatt vare på.") if c.is_local else tr(" De gamle ligger i papirkurven i Immich.")))
             elif not turned:
                 self.toast(self._copies(len(result.done) - result.known, result.known, result.stills))
-        self._transfer(tr("Redigerer …"), lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done)
+        self._transfer(tr("Redigerer …"), lambda p, x: batch.carry_out(c, wanted, recipe, p, x), done, busy="write")
 
     @staticmethod
     def _copies(new: int, known: int, stills: int) -> str:
@@ -4006,7 +4007,7 @@ class Window(QMainWindow):
             return
         if self.locked:
             return self.toast(tr("Skrivebeskyttet: ingenting ble endret."), again)
-        self._transfer(tr("Angrer …"), lambda p, x: batch.take_back(c, before, p, x), done)
+        self._transfer(tr("Angrer …"), lambda p, x: batch.take_back(c, before, p, x), done, busy="write")
 
     def _from_menu(self, what: str, asset: Asset) -> None:
         """Chosen in the menu of an open picture."""
@@ -4196,11 +4197,14 @@ class Window(QMainWindow):
         self._open_viewer()
 
     # ---- files in and out
-    def _transfer(self, title: str, work, done, trash: bool = False) -> None:
-        """work(progress, cancel) runs in the background behind a dialog that can stop it."""
+    def _transfer(self, title: str, work, done, trash: bool = False, busy: str | None = None) -> None:
+        """work(progress, cancel) runs in the background behind a dialog that can stop it.
+        busy is "folder" when files land in a folder, or "write" when the pictures are worked on."""
         if trash:                                   # many files to the Recycle Bin: a bin where pictures fall, and what happens to them
             dlg = TrashDialog(title, self)
             dlg._hint = tr("Filene blir liggende i papirkurven, så du kan hente dem tilbake.")
+        elif busy:                                 # the job has a little moving picture on top of the dialog
+            dlg = JobDialog(title, folder=busy == "folder", parent=self)
         else:
             dlg = QProgressDialog(title, tr("Avbryt"), 0, 0, self)
             dlg.setMinimumDuration(0)
@@ -4284,7 +4288,7 @@ class Window(QMainWindow):
         if folder:
             make, notes = Maker(c, shape) if shape.kind else None, []
             self._transfer(tr("Eksporterer …"), lambda p, x: transfer.export(c, ids, Path(folder), p, x, make, notes),
-                           lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1], notes))
+                           lambda r: r and self._report(tr("Eksport"), many(len(ids), "Lagret {done} av 1 fil i {folder}.", "Lagret {done} av {n} filer i {folder}.", done=r[0], folder=folder), r[1], notes), busy="folder")
 
     def _print_seen(self) -> None:
         """The open picture, or those that are chosen."""
@@ -4318,7 +4322,7 @@ class Window(QMainWindow):
             def shape(n: int) -> float:
                 image = render.decode(c.thumbnail(found[n].id, "preview"))
                 return image.width() / max(1, image.height())
-            self._transfer(tr("Skriver ut …"), self._on_paper(dialog, full, shape), lambda r: self._was_printed(r, len(items) - len(found), len(poor)))
+            self._transfer(tr("Skriver ut …"), self._on_paper(dialog, full, shape), lambda r: self._was_printed(r, len(items) - len(found), len(poor)), busy="write")
         dialog.deleteLater()
 
     def _keep_print(self, layout: printing.Layout, each: int) -> None:
@@ -4388,7 +4392,7 @@ class Window(QMainWindow):
         except OSError as exc:
             self._failed(exc)
             return []
-        self._transfer(tr("Henter bildene …"), lambda p, x: transfer.export(c, ids, folder, p, x, None, notes), done)
+        self._transfer(tr("Henter bildene …"), lambda p, x: transfer.export(c, ids, folder, p, x, None, notes), done, busy="folder")
         self._fetching = True                   # one at a time, also while a stopped one is on its way out
         if not answer:
             loop.exec()
@@ -4419,7 +4423,7 @@ class Window(QMainWindow):
                 image, poor = collage.made(c, *what, None, cancel)
                 return image
 
-            self._transfer(tr("Skriver ut …"), self._on_paper(sheet, full), lambda r: self._was_printed(r, poor=poor))
+            self._transfer(tr("Skriver ut …"), self._on_paper(sheet, full), lambda r: self._was_printed(r, poor=poor), busy="write")
             dialog.deleteLater()
             return self.box.setFocus()
         dialog.deleteLater()
@@ -4454,7 +4458,7 @@ class Window(QMainWindow):
                 elif result:
                     lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(poor)) if poor else ""
                     self.toast((tr("Kollasjen er bakgrunnsbilde på PC-en.") if wall else tr("Lagret «{name}» i {folder}.", name=path.name, folder=path.parent)) + lacks)
-            self._transfer(tr("Lager kollasjen …"), work, done)
+            self._transfer(tr("Lager kollasjen …"), work, done, busy="write")
 
         def where(start: Path) -> Path | None:
             name = QFileDialog.getSaveFileName(self, tr("Lagre kollasjen"), str(start), "JPG (*.jpg);;PNG (*.png)")[0]
@@ -4489,7 +4493,7 @@ class Window(QMainWindow):
             if result and result[0]:
                 lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(result[1])) if result[1] else ""
                 self.toast(tr("Lagret «{name}» i {folder}.", name=result[0].name, folder=path.parent) + lacks)
-        self._transfer(tr("Lager filmen …"), lambda progress, cancel: anim.made(c, items, look, path, progress, cancel), done)
+        self._transfer(tr("Lager filmen …"), lambda progress, cancel: anim.made(c, items, look, path, progress, cancel), done, busy="write")
 
     def show_person_with(self) -> None:
         """The person whose pictures these are gets the face in the chosen one."""
@@ -4599,7 +4603,7 @@ class Window(QMainWindow):
             if result and result[0]:
                 lacks = " " + tr("{pictures} er med i lav oppløsning.", pictures=pictures(result[1])) if result[1] else ""
                 self.toast(tr("Lagret «{name}» i {folder}.", name=result[0].name, folder=path.parent) + lacks)
-        self._transfer(tr("Lager filmen …"), lambda progress, cancel: facefilm.made(c, stills, look, path, progress, cancel), done)
+        self._transfer(tr("Lager filmen …"), lambda progress, cancel: facefilm.made(c, stills, look, path, progress, cancel), done, busy="write")
 
     def _may_upload(self) -> bool:
         if self._online and not self.conf["read_only"]:

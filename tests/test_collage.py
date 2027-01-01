@@ -202,6 +202,6 @@ def test_a_place_that_is_taken_asks_again_without_making_it_twice(monkeypatch, t
     monkeypatch.setattr(collage, "write", write)
     monkeypatch.setattr(window.QFileDialog, "getSaveFileName", lambda *_a: (places.pop(0), ""))
     w = SimpleNamespace(conf={"print": {}}, tray=lambda: [SimpleNamespace(is_image=True)] * 2, client=object(), tasks=None, box=SimpleNamespace(setFocus=lambda: None),
-                        toast=said.append, _failed=said.append, _transfer=lambda _t, work, done: done(work(None, None)))
+                        toast=said.append, _failed=said.append, _transfer=lambda _t, work, done, **_k: done(work(None, None)))
     window.Window.make_collage(w)
     assert made == [1] and places == [] and isinstance(said[0], PermissionError) and "b.jpg" in said[1]

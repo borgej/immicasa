@@ -91,6 +91,28 @@ def test_pictures_in_immich_are_fetched_when_they_are_let_go(cloud, runs, monkey
     assert told[0][-1] == ["resten"]
 
 
+def test_a_dialog_with_falling_pictures_shows_while_they_come(cloud, runs, monkeypatch, tmp_path):  # noqa: F811
+    """The pictures pulled out of Immich come behind a dialog where they fall into a folder, not a plain progress box."""
+    from ui.busy import JobDialog
+    seen = []
+    real = JobDialog
+
+    class Seen(real):
+        def __init__(self, title, folder=True, parent=None):
+            super().__init__(title, folder=folder, parent=parent)
+            seen.append(self)
+
+    monkeypatch.setattr("ui.window.JobDialog", Seen)
+    monkeypatch.setattr(dragging, "_holds", lambda: False)
+    monkeypatch.setattr("ui.window.transfer.export", lambda *a: (0, []))
+    win = cloud
+    win.until(lambda: win.box.loaded_assets() and win.box._asset(0, 0))
+    pull(win.box, 0)
+    data, _shown = runs.pop()
+    data.urls()                                    # let go: the fetch runs behind the dialog
+    assert seen and isinstance(seen[0], real) and seen[0].isVisible() is False   # gone again once the files are there
+
+
 def test_files_that_are_gone_are_left_out(win, runs):  # noqa: F811
     open_local(win)
     QTest.mouseClick(win.box.viewport(), LEFT, pos=middle(win.box, 0))

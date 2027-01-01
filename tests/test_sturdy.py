@@ -244,6 +244,68 @@ def test_the_bin_stands_still_when_windows_should_show_less_motion(app, monkeypa
     assert not dlg._bin._falling
 
 
+def test_the_download_dialog_lets_pictures_fall_while_they_come(app, monkeypatch):  # noqa: F811
+    """While the download dialog is open, pictures fall into the little folder, and the falling stops with the dialog."""
+    from PySide6.QtCore import Qt
+    from ui import busy
+    from ui.busy import JobDialog
+    monkeypatch.setattr(busy, "animations", lambda: True)
+    dlg = JobDialog("Henter bildene …")
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    end = time.monotonic() + 2.0
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert dlg._job._falling                      # pictures are on their way down
+    dlg.setMaximum(3)
+    dlg.setValue(1)
+    assert dlg._bar.maximum() == 3 and dlg._bar.value() == 1
+    dlg.setLabelText("1 av 3: a.jpg")
+    assert dlg._label.text() == "1 av 3: a.jpg"
+    stopped = []
+    dlg.canceled.connect(lambda: stopped.append(True))
+    dlg.hide()
+    assert not dlg._job._timer.isActive()
+    dlg.close()
+    assert stopped                                 # closing the dialog is the same as pressing «Avbryt»
+
+
+def test_the_download_folder_stands_still_when_windows_should_show_less_motion(app, monkeypatch):  # noqa: F811
+    """With the Windows animation setting off the pictures do not fall; the words and the bar still say everything."""
+    from PySide6.QtCore import Qt
+    from ui import busy
+    from ui.busy import JobDialog
+    monkeypatch.setattr(busy, "animations", lambda: False)
+    dlg = JobDialog("Henter bildene …")
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert not dlg._job._falling
+
+
+def test_the_pencil_dialog_writes_while_the_job_goes_on(app, monkeypatch):  # noqa: F811
+    """For the jobs that work on the pictures, the pencil writes on a little card."""
+    from PySide6.QtCore import Qt
+    from ui import busy
+    from ui.busy import JobDialog
+    monkeypatch.setattr(busy, "animations", lambda: True)
+    dlg = JobDialog("Redigerer …", folder=False)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dlg.show()
+    first = dlg._job._write
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert dlg._job._write != first                 # the pencil has moved along the card
+    dlg.hide()
+    assert not dlg._job._timer.isActive()
+
+
 def test_every_name_that_is_used_is_known():
     """One that is not would first be noticed when something goes wrong, for that is where few have been."""
     here = Path(__file__).parent.parent

@@ -812,7 +812,7 @@ WORDS: dict[str, str] = {
     "&Pause": "&Pause",
     "S&pill": "&Play",
     "Lager filmen …": "Making the film …",
-    "Henter bildene …": "Fetching the pictures …",
+    "Henter bildene …": "Downloading the pictures …",
     "Henter: {now} av {total}": "Fetching: {now} of {total}",
     "Bildene kunne ikke hentes: {why}": "The pictures could not be fetched: {why}",
     "Alle ({n})": "All ({n})",
