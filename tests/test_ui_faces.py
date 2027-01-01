@@ -821,3 +821,13 @@ def test_the_wait_for_another_model_is_told():
     facts = {"left": 42321, "seen": 0, "faces": 0, "loose": 0}
     assert words(SimpleNamespace(state=WORKING, facts=facts | {"again": (3, 40)})) == ("Gjør klar den nye modellen", "3 av 40 ansikter")
     assert words(SimpleNamespace(state=WORKING, facts=facts))[0] == "Finner ansikter"
+
+
+def test_what_is_said_about_the_faces_is_whole_in_the_smallest_window(win, app):  # noqa: F811
+    page = win.people
+    win.resize(960, 640)
+    win._show_people()
+    page.fill([{"id": "1", "name": "Ane", "isHidden": False, "count": 3}], True)
+    page.tell("ImmiCasa kan finne ansiktene i bildene dine og samle dem person for person. Alt skjer på denne PC-en.", "Slå på …")
+    win.until(lambda: page.note.isVisible() and page.note.width() > 100 and page.note.height() >= page.note.heightForWidth(page.note.width()))
+    assert page.bar.height() >= page.bar.sizeHint().height() and page.note.height() > page.note.fontMetrics().height()

@@ -249,6 +249,7 @@ LOG_MOST, LOG_TELL_S = 200_000, 60       # characters in the log of mistakes, an
 TRASH_STEP, TRASH_TOLD = 100, 30        # files between each time the library is brought up to date, and from how many it is shown how far it has come
 THUMBS_SWEEP_DAYS, THUMBS_DISK = 7, 8_000_000_000       # how often old thumbnails are cleared away, and the most bytes that are kept
 DIALOG_MARGINS = 28, 24, 28, 22
+ANIM_WIDTH = 420
 FIRST_WIDTH = 560               # the question at the first start
 COLLAGE_PRINTED = 1600          # pixels, a collage as it is seen before it is printed
 PRINT_PDF = "Microsoft Print to PDF"     # the same name in all languages

@@ -952,9 +952,9 @@ class Viewer(QWidget):
             label.setStyleSheet("font-weight: 600;")
             return label
 
-        def pair(label, *buttons):
+        def pair(label, *buttons, air=2):               # the icons have air of their own, and end where the numbers below them do
             row = QHBoxLayout()
-            row.setContentsMargins(12, 0, 2, 0)         # the icons end where the numbers below them do
+            row.setContentsMargins(12, 0, air, 0)
             row.setSpacing(2)
             row.addWidget(QLabel(label), 1)
             for b in buttons:
@@ -1153,7 +1153,7 @@ class Viewer(QWidget):
             for part in parts:
                 (pl.addSpacing if isinstance(part, int) else pl.addWidget if isinstance(part, QWidget) else pl.addLayout)(part)
             return w
-        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(pair(tr("Tekst"), self.menders["text"])), page(pair(tr("Tegn"), self.menders["draw"])), page(4, pair(tr("Lerret"), self.sheet_shape), self.sheet_box), page(left(b_grey), self.grey_hint)
+        self.only_pictures = page(pair(tr("Beskjær"), self.b_crop)), page(8, straight), page(pair(tr("Retusjer"), self.menders["spot"], self.menders["eye"])), page(pair(tr("Tekst"), self.menders["text"])), page(pair(tr("Tegn"), self.menders["draw"])), page(4, pair(tr("Lerret"), self.sheet_shape, air=12), self.sheet_box), page(left(b_grey), self.grey_hint)
         crop_row, straight_row, mend_row, text_row, draw_row, sheet_row, grey_row = self.only_pictures
         self.tabs = [page(crop_row, self.crop_bar, pair(tr("Roter"), self.b_left, self.b_right),
                           pair(tr("Speil"), self.b_fliph, self.b_flipv), mend_row, self.mend_box, text_row, self.text_box, draw_row, self.draw_box, straight_row, sheet_row, 8, *map(left, self.autos.values()), 8, fill),

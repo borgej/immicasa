@@ -159,7 +159,7 @@ top right, choose the scanner and its settings, put the photos on the glass and 
 ImmiCasa finds every picture, straightens and cuts it out, and turns it the right way up. Look over
 the pictures it was unsure about - drag the corners, turn the selected picture with the buttons
 under the preview (or Ctrl+Left and Ctrl+Right), flip it, draw a frame for one that was missed -
-and the preview follows **Include the white frame** and **Bring back the colors**, which makes
+and the preview follows **Include the white frame** and **Bring back the colours**, which makes
 faded colours stronger in the copy, never in the scan. Then save them all as files of their own,
 with a folder, a name and a date of your choice. The wizard then goes back to the glass with the
 same scanner and settings, so you can scan batch after batch; it closes only when you cancel. A

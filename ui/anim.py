@@ -15,8 +15,9 @@ from core.api import ImmichError
 from core.language import decimal, number, tr
 from core.library import Asset
 from ui import facefilm, render
+from ui.dialogs import buttons
 from ui.glass import Dialog
-from ui.theme import Button, Choice, Slider
+from ui.theme import Choice, Slider
 
 
 @dataclass
@@ -143,11 +144,9 @@ class AnimDialog(Dialog):
         self.pace = QLabel()
         self.facts = QLabel(wordWrap=True)
         self.facts.setProperty("muted", True)
-        self.b_save = Button("save", tr("&Lagre …"), "", self.accept, "primary")
-        self.b_save.setDefault(True)
-        b_no = Button("close", tr("&Avbryt"), "", self.reject, "plain")
+        self.b_save, row = buttons(self, tr("&Lagre …"))
         whole = QVBoxLayout(self)
-        whole.setContentsMargins(24, 20, 20, 20)
+        whole.setContentsMargins(*config.DIALOG_MARGINS)
         whole.setSpacing(8)
         whole.addWidget(title)
         for text, box in ((tr("Format"), self.format), (tr("Tid for hvert bilde"), self.each), (tr("Størrelse"), self.size_), (None, self.facts)):
@@ -156,14 +155,13 @@ class AnimDialog(Dialog):
                 whole.addWidget(self.pace if box is self.each else QLabel(text))    # the pace label stands above the slider and follows it
                 box.setAccessibleName(text)
             whole.addWidget(box)
-        whole.addStretch()
-        for b in (self.b_save, b_no):
-            whole.addWidget(b)
+        whole.addSpacing(12)
+        whole.addLayout(row)
         self.format.currentIndexChanged.connect(lambda _n: self._change())
         self.each.valueChanged.connect(lambda _v: self._change())
         self.size_.currentIndexChanged.connect(lambda _n: self._change())
         self._change()
-        self.resize(380, 460)
+        self.setMinimumWidth(config.ANIM_WIDTH)
 
     def _change(self) -> None:
         self.look = Look(gif=bool(self.format.currentData()), each=self.each.value() / 10, size=self.size_.currentData())

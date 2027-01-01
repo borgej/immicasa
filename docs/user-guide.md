@@ -283,7 +283,7 @@ the three-dot button (*More choices*) and follow the wizard:
      press Enter to approve it, and the arrow keys to move to the next one. **Turn left** and
      **Turn right** (or Ctrl+Left and Ctrl+Right) turn the selected picture, and **Flip** mirrors it.
    - **Include the white frame** keeps the white edge around a photo; without it the picture is cut
-     at its own edge. **Bring back the colors** makes faded colours stronger - in the copy, never in
+     at its own edge. **Bring back the colours** makes faded colours stronger - in the copy, never in
      the scan itself. The preview shows how the selected picture will be saved with the choices.
    - Choose the folder, the name and the date for the whole pile, and press **Save all**. Every
      picture becomes its own file, with the date in it, and the scan you started from is kept as it

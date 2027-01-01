@@ -382,7 +382,7 @@ class PeoplePage(QWidget):
         self.hidden = Check("")
         self.hidden.toggled.connect(self._show_hidden)
         self.hidden.hide()
-        self.note, self.act = QLabel(), QPushButton()
+        self.note, self.act = QLabel(wordWrap=True), QPushButton()
         self.note.setProperty("muted", True)
         self.act.clicked.connect(self.pressed)
         self.invite = _Invite(self)
