@@ -419,6 +419,7 @@ class ScanDialog(Dialog):
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
         card = QWidget()
         card.setFixedWidth(620)
         body = QVBoxLayout(card)
@@ -470,7 +471,7 @@ class ScanDialog(Dialog):
         outer.addStretch(1)
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
-        body.addLayout(foot)
+        outer.addLayout(foot)
         return page
 
     def _find_scanners(self, again: bool = False) -> None:
@@ -545,6 +546,7 @@ class ScanDialog(Dialog):
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
         card = QWidget()
         card.setFixedWidth(620)
         body = QVBoxLayout(card)
@@ -602,7 +604,7 @@ class ScanDialog(Dialog):
         outer.addStretch(1)
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
-        body.addLayout(foot)
+        outer.addLayout(foot)
         return page
 
     def _next_from_settings(self) -> None:
@@ -615,6 +617,7 @@ class ScanDialog(Dialog):
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(8)
         card = QWidget()
         card.setFixedWidth(620)
         body = QVBoxLayout(card)
@@ -668,7 +671,7 @@ class ScanDialog(Dialog):
         outer.addStretch(1)
         outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
-        body.addLayout(foot)
+        outer.addLayout(foot)
         return page
 
     def _show_summary(self) -> None:
