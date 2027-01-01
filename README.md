@@ -37,7 +37,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 - Light, colour and 41 effects, with before and after side by side, for one picture or many at once. Rotate straight from the right-click menu. The original is kept.
 - Collages of up to a hundred pictures as a mosaic, grid, pile or contact sheet, to save, print or use as wallpaper.
 - Movies from your pictures: a GIF that plays everywhere, or a smaller MP4, with your own delay and size.
-- Scans of old paper photos: every picture on the glass is found, straightened and cut out, suggested the right way up, and saved as its own file. The scan itself is kept as it is.
+- Scans of old paper photos: a wizard picks the scanner, resolution and colour mode, scans the glass, finds every picture, straightens and cuts it out, turns it the right way up, and lets you look over the ones it was unsure about before saving each as its own file. The scan itself is kept as it is.
 - Printing, with one to sixteen pictures on each page and a preview of every page.
 - Face films: one person through the years, with the face in the same place while the pictures glide into each other. Saved as MP4.
 
@@ -153,10 +153,15 @@ Choose several pictures to put them together:
 Make a movie from them too: a GIF that plays everywhere, or a smaller MP4. You choose how long each
 picture shows and the size, and the movie is saved as a new file — the originals are never touched.
 
-Old paper photos are scanned the same way: put them on the glass, open **Paper scanning** from the
-*More* menu, and look each picture over — drag its corners, turn it the right way up, draw a frame
-for one that was missed — then save them all as files of their own, with a folder, a name and a date
-of your choice, and bring back colours that have faded, in a copy.
+Old paper photos are scanned in a wizard: open **Scan paper photos** from the *More* menu, choose
+the scanner and its settings, put the photos on the glass and press **Scan**. ImmiCasa finds every
+picture, straightens and cuts it out, and turns it the right way up. Look over the pictures it was
+unsure about - drag the corners, turn the picture with the buttons under the preview (or Ctrl+Left
+and Ctrl+Right), flip it, draw a frame for one that was missed - then save them all as files of
+their own, with a folder, a name and a date of your choice, and bring back colours that have faded,
+in a copy. A sheet you scanned earlier can be opened instead.
+
+![Reviewing the pictures found on the scanner glass](docs/skann.jpg)
 
 Print pictures and collages, and see every page first:
 

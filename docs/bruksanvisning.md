@@ -258,18 +258,29 @@ En film kan ha høyst 40 bilder.
 
 ## Skanning av papirbilder
 
-Skann gamle papirbilder — flere ad gangen — på en flatskanner, og åpne **Papirskanning** via
-tre prikkene («Flere valg») og velg skanningen. ImmiCasa finner alle bildene på flaten, også de som
-ligger skrått, retter hvert opp og klipper det ut ved kanten.
+Skann gamle papirbilder — flere ad gangen — på en flatskanner. Åpne **Skann papirbilder** via
+tre prikkene («Flere valg») og følg veiviseren:
 
-- Hvert bilde får en ramme du kan dra i hjørnene, snu med haken over den, eller flytte til et annet
-  sted. Tegn en ny ramme på tom flat for et bilde som ikke ble fanget opp, og trykk Delete for å fjerne ett.
-- ImmiCasa foreslår hvilken vei som er opp. Rammer den er usikker på, tegnes med stiplet linje:
-  trykk Enter for å godkjenne, og piltastene for å gå til neste.
-- «Ta med den hvite rammen» beholder den hvite kanten rundt bildet; uten den klippes bildet ved
-  kanten selv. «Gjenopprett farger» gjør falmede farger sterkere — i kopien, aldri i skanningen selv.
-- Velg mappe, filnavn og dato for hele bunken, og trykk «Lagre alle». Hvert bilde blir sin egen fil
-  med datoen i, og skanningen du startet fra beholdes som den er.
+1. **Skanner.** Velg skanneren i listen, og trykk **Finn skannere** igjen hvis den ble slått på etter
+   at vinduet ble åpnet. Skanneren må være slått på og koblet til PC-en. Et ark du skannet tidligere
+   med et annet program, kan åpnes i stedet.
+2. **Innstillinger.** Velg oppløsning (150, 200, 300 eller 600 dpi; 300 dpi passer til de fleste
+   papirbilder) og fargemodus (farger, gråtoner eller svart-hvitt). Valgene huskes til neste gang.
+3. **Skann.** Legg papirbildene på glasset med litt luft mellom seg, lukk lokket og trykk **Skann**.
+   Skanningen kan avbrytes mens den pågår.
+4. **Se over og lagre.** ImmiCasa finner alle bildene på flaten, også de som ligger skrått, retter
+   hvert opp og klipper det ut ved kanten. Veiviseren begynner på det første bildet den er usikker
+   på.
+   - Hvert bilde får en ramme du kan dra i hjørnene, snu med haken over den, eller flytte til et
+     annet sted. Tegn en ny ramme på tom flat for et bilde som ikke ble fanget opp, og trykk Delete
+     for å fjerne ett.
+   - ImmiCasa foreslår hvilken vei som er opp. Rammer den er usikker på, tegnes med stiplet linje:
+     trykk Enter for å godkjenne, og piltastene for å gå til neste. **Snu venstre** og **Snu høyre**
+     (eller Ctrl+venstre og Ctrl+høyre) snur det valgte bildet, og **Speilvend** speiler det.
+   - «Ta med den hvite rammen» beholder den hvite kanten rundt bildet; uten den klippes bildet ved
+     kanten selv. «Gjenopprett farger» gjør falmede farger sterkere — i kopien, aldri i skanningen selv.
+   - Velg mappe, filnavn og dato for hele bunken, og trykk «Lagre alle». Hvert bilde blir sin egen
+     fil med datoen i, og skanningen du startet fra beholdes som den er.
 
 Kopiene er vanlige bilder: du kan legge dem i en mappe ImmiCasa holder oppdatert, eller laste dem opp
 til Immich, som ethvert annet bilde.

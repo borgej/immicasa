@@ -92,7 +92,8 @@ def test_no_norwegian_text_goes_past_the_dictionary():
 def test_the_letters_and_dialogs_hold_in_english_too():
     """In a program of its own, because the texts are read when the modules are loaded."""
     here = Path(__file__).parent
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.english", "tests/test_ui.py", "tests/test_batch.py",
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.english",
+                           "tests/test_ui.py", "tests/test_batch.py", "tests/test_paperscan_ui.py",
                            "-k", "same_letter or letter_for_each or cancel_cancels or letter_for_each_answer"], cwd=here.parent, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0 and " passed" in done.stdout and "skipped" not in done.stdout, done.stdout[-2000:]
 

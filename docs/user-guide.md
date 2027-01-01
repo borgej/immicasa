@@ -260,20 +260,32 @@ A movie can have up to 40 pictures.
 
 ## Scanning paper photos
 
-Scan old paper photos — several at a time — on a flatbed scanner, then open **Paper scanning** from
-the three-dot button (*More choices*) and choose the scan. ImmiCasa finds every picture on the glass,
-even the ones placed at an angle, straightens each one and cuts it out at its edge.
+Scan old paper photos - several at a time - on a flatbed scanner. Open **Scan paper photos** from
+the three-dot button (*More choices*) and follow the wizard:
 
-- Each picture gets a frame you can drag by its corners, turn with the handle above it, or move to
-  another place. Draw a new frame on the empty glass for a picture that was missed, and press Delete
-  to throw one away.
-- ImmiCasa suggests which way is up. A frame it is not sure about is drawn with a dashed line: press
-  Enter to approve it, and the arrow keys to move to the next one.
-- **Include the white frame** keeps the white edge around a photo; without it the picture is cut at
-  its own edge. **Bring back the colors** makes faded colours stronger — in the copy, never in the
-  scan itself.
-- Choose the folder, the name and the date for the whole pile, and press **Save all**. Every picture
-  becomes its own file, with the date in it, and the scan you started from is kept as it is.
+1. **Scanner.** Choose the scanner from the list, and press **Find scanners** again if it was
+   switched on after the window opened. The scanner must be switched on and connected to the PC.
+   A sheet you scanned earlier with another program can be opened instead.
+2. **Settings.** Choose the resolution (150, 200, 300 or 600 dpi; 300 dpi suits most paper photos)
+   and the colour mode (colour, grayscale or black and white). Your choices are kept for the next
+   time.
+3. **Scan.** Put the paper photos on the glass with some space between them, close the lid and press
+   **Scan**. The scan can be cancelled while it runs.
+4. **Review and save.** ImmiCasa finds every picture on the glass, even the ones placed at an
+   angle, straightens each one and cuts it out at its edge. The wizard starts with the first picture
+   it is unsure about.
+   - Each picture gets a frame you can drag by its corners, turn with the handle above it, or move
+     to another place. Draw a new frame on the empty glass for a picture that was missed, and press
+     Delete to throw one away.
+   - ImmiCasa suggests which way is up. A frame it is not sure about is drawn with a dashed line:
+     press Enter to approve it, and the arrow keys to move to the next one. **Turn left** and
+     **Turn right** (or Ctrl+Left and Ctrl+Right) turn the selected picture, and **Flip** mirrors it.
+   - **Include the white frame** keeps the white edge around a photo; without it the picture is cut
+     at its own edge. **Bring back the colors** makes faded colours stronger - in the copy, never in
+     the scan itself.
+   - Choose the folder, the name and the date for the whole pile, and press **Save all**. Every
+     picture becomes its own file, with the date in it, and the scan you started from is kept as it
+     is.
 
 The copies are ordinary pictures: you can put them in a folder ImmiCasa watches, or upload them to
 Immich, like any other.

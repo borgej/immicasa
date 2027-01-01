@@ -1,39 +1,54 @@
-"""Old paper photos on the scanner glass: find them all, straighten and cut each one out, and save every
-picture as its own file. The scan itself is never changed; only copies are written."""
+"""Old paper photos on the scanner glass: choose the scanner and its settings, scan, then find them all,
+straighten and cut each one out, and save every picture as its own file. The scan itself is never changed;
+only copies are written."""
 
 from __future__ import annotations
 
 import math
+import shutil
+import tempfile
+import threading
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QDate, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSplitter,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
-from core import config, paperscan
+from core import config, flatbed, paperscan
 from core.language import tr
+from ui import render
 from ui.day import DayField
 from ui.dialogs import buttons
 from ui.glass import Dialog, Message
 from ui.tasks import Tasks
-from ui.theme import Button, Check, theme
+from ui.theme import Button, Check, Choice, signed, theme
 
 
 @dataclass
 class Look:
-    """What the whole batch should be like: where, what to call them, when, and how."""
+    """What the whole batch should be like: where, what to call them, when, and how. The scanner and its
+    settings for the next scan are kept here too."""
     folder: str = ""                                        # where the copies go
     prefix: str = tr("Papirbilde")                          # every file name begins with it
     day: str = ""                                           # yyyy-MM-dd; empty means today
     frame: bool = False                                     # the white frame around the photo comes along
     revive: bool = False                                    # faded colors are brought back in the copy
+    scanner: str = ""                                       # which scanner was chosen
+    dpi: int = config.SCAN_DPI_USUAL                        # how finely it scans
+    colour: str = config.SCAN_COLOUR_USUAL                  # "color", "gray" or "bw"
 
     @classmethod
     def kept(cls, stored: dict) -> Look:
         """From the settings, where anything may stand."""
         usual, known = cls(), {f.name for f in fields(cls)}
-        return replace(usual, **{k: v for k, v in stored.items() if k in known and type(v) is type(getattr(usual, k))})
+        out = replace(usual, **{k: v for k, v in stored.items() if k in known and type(v) is type(getattr(usual, k))})
+        if out.dpi not in config.SCAN_DPI:
+            out.dpi = config.SCAN_DPI_USUAL
+        if out.colour not in flatbed.COLOURS:
+            out.colour = config.SCAN_COLOUR_USUAL
+        return out
 
     @property
     def stored(self) -> dict:
@@ -73,6 +88,21 @@ class ScanView(QWidget):
         self.selected = 0 if frames else -1
         self.update()
         self.changed.emit()
+
+    def turn_selected(self, step: int) -> None:
+        """A quarter turn clockwise (1) or counter-clockwise (-1) on the selected picture."""
+        if 0 <= self.selected < len(self.frames):
+            self.frames[self.selected].turn = (self.frames[self.selected].turn + step) % 4
+            self.changed.emit()
+            self.update()
+
+    def flip_selected(self) -> None:
+        """Mirror the selected picture left to right."""
+        if 0 <= self.selected < len(self.frames):
+            frame = self.frames[self.selected]
+            frame.mirror = (not frame.mirror[0], frame.mirror[1])
+            self.changed.emit()
+            self.update()
 
     # ---- mapping between the widget and the scan
     def _fit(self) -> tuple[float, float, float]:
@@ -273,6 +303,8 @@ class ScanView(QWidget):
                 self.selected = min(self.selected, len(self.frames) - 1)
                 self.changed.emit()
                 self.update()
+        elif key in (Qt.Key.Key_Left, Qt.Key.Key_Right) and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.turn_selected(-1 if key == Qt.Key.Key_Left else 1)
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_Up):
             self.selected = (self.selected - 1) % len(self.frames)
             self.changed.emit()
@@ -286,32 +318,440 @@ class ScanView(QWidget):
 
 
 class ScanDialog(Dialog):
-    """All the paper photos on the scanner glass, each cut out and saved as its own file. The settings
+    """The wizard for paper photos: choose the scanner and its settings, scan the glass, review the
+    pictures (starting with the ones ImmiCasa is unsure about), and save each as its own file.
+    With an `image` already at hand the review and save page is shown straight away. The settings
     for the next batch are in `look`, and how many were saved in `saved`."""
 
-    def __init__(self, parent, image: QImage, last: Look = Look()):
+    STEPS = 4
+
+    def __init__(self, parent, image: QImage | None = None, last: Look | None = None):
         super().__init__(parent)
         self.setWindowTitle(tr("Papirskanning"))
-        self.image, self.look = image, replace(last)
-        cap = 1600                                      # the preview never needs more than this
-        if max(image.width(), image.height()) <= cap:
-            self._small, self._scale = image, 1.0
-        else:
-            self._small = image.scaled(cap, cap, Qt.AspectRatioMode.KeepAspectRatio,
-                                       Qt.TransformationMode.FastTransformation)
-            self._scale = self._small.width() / image.width()
+        self.look = replace(last) if last is not None else Look()
+        self.image = QImage()
+        self._small = QImage()
+        self._scale = 1.0
+        self.frames: list[paperscan.Frame] = []
         self.saved = 0
         self._saving = False
+        self._scanning = False
+        self._listing = False
+        self._started = False
+        self._closed = False
+        self._closing = False
+        self._stop = None
+        self._temp_dir: Path | None = None
+        self.device: flatbed.Device | None = None
         self.tasks = Tasks(self)
-        self.frames = [paperscan.Frame(f.corners, f.angle, turn=2 if f.upright is False else 0, sure=f.sure)
-                       for f in paperscan.find(image)]
-        title = QLabel(tr("Papirskanning"))
+
+        self._wizard = image is None
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(24, 20, 20, 20)
+        whole.setSpacing(8)
+        self.steps = self._make_steps()
+        self.steps.setVisible(self._wizard)
+        whole.addWidget(self.steps)
+        self.pages = QStackedWidget()
+        whole.addWidget(self.pages, 1)
+        self.pages.addWidget(self._make_pick_page())
+        self.pages.addWidget(self._make_settings_page())
+        self.pages.addWidget(self._make_scan_page())
+        self.pages.addWidget(self._make_sheet_page())
+        self.resize(980, 640)
+
+        if image is not None:
+            self._set_image(image)
+            self._go(3)
+        else:
+            self._go(0)
+
+    # ---- the step line across the top
+    def _make_steps(self) -> QWidget:
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(0, 0, 0, 4)
+        row.setSpacing(8)
+        self._step_labels: list[QLabel] = []
+        names = (tr("Skanner"), tr("Innstillinger"), tr("Skann"), tr("Se over og lagre"))
+        for i, name in enumerate(names):
+            if i:
+                arrow = QLabel("›")
+                arrow.setProperty("muted", True)
+                row.addWidget(arrow)
+            label = QLabel(f"{i + 1}  {name}")
+            label.setProperty("muted", True)
+            row.addWidget(label)
+            self._step_labels.append(label)
+        row.addStretch()
+        return bar
+
+    def _go(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        for i, label in enumerate(self._step_labels):
+            label.setProperty("heading" if i == index else "muted", i == index)
+            label.setProperty("muted", i != index)
+            label.style().unpolish(label)
+            label.style().polish(label)
+        defaults = [(self.pick_next, 0), (self.settings_next, 1), (self.scan_go, 2)]
+        for button, page in defaults:
+            button.setDefault(page == index)
+        if index == 2:
+            self._show_summary()
+        if index == 3:
+            self.view.setFocus()
+        elif index == 0:
+            self.pick_next.setFocus()
+        else:
+            self.pages.currentWidget().setFocus()
+
+    # ---- page 1: which scanner
+    def _make_pick_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        card = QWidget()
+        card.setFixedWidth(620)
+        body = QVBoxLayout(card)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(10)
+        title = QLabel(tr("Velg skanner"))
         title.setProperty("title", True)
-        hint = QLabel(tr("Dra i hjørnene for å rette, Enter godkjenner det valgte, Delete fjerner det. "
-                         "Du kan også tegne en ny ramme."), wordWrap=True)
+        intro = QLabel(tr("ImmiCasa bruker skanneren du velger her. Den må være slått på og koblet til PC-en."), wordWrap=True)
+        intro.setProperty("muted", True)
+        label = QLabel(tr("S&kanner"))
+        self.scanner_choice = Choice()
+        label.setBuddy(self.scanner_choice)
+        self.refresh = Button("refresh", tr("Finn skanne&re"), tip=tr("Finn skannere på nytt"),
+                              slot=lambda: self._find_scanners(again=True), kind="plain")
+        self.refresh.setAutoDefault(False)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(label)
+        row.addWidget(self.scanner_choice, 1)
+        row.addWidget(self.refresh)
+        self.scanner_note = QLabel()
+        self.scanner_note.setProperty("muted", True)
+        self.scanner_note.setWordWrap(True)
+        body.addWidget(title)
+        body.addWidget(intro)
+        body.addSpacing(6)
+        body.addLayout(row)
+        body.addWidget(self.scanner_note)
+        body.addStretch()
+        self.open_file = QPushButton(tr("&Åpne en ferdig skannet fil …"))
+        self.open_file.setAutoDefault(False)
+        signed(self.open_file, "folder")
+        self.open_file.clicked.connect(self._choose_file)
+        cancel = QPushButton(tr("&Avbryt"))
+        cancel.setAutoDefault(False)
+        signed(cancel, "close")
+        cancel.clicked.connect(self.reject)
+        self.pick_next = QPushButton(tr("&Neste"))
+        self.pick_next.setProperty("kind", "primary")
+        self.pick_next.setAutoDefault(False)
+        signed(self.pick_next, "right")
+        self.pick_next.clicked.connect(self._next_from_scanner)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        foot.addWidget(self.open_file)
+        foot.addStretch()
+        foot.addWidget(cancel)
+        foot.addWidget(self.pick_next)
+        outer.addStretch(1)
+        outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(1)
+        body.addLayout(foot)
+        return page
+
+    def _find_scanners(self, again: bool = False) -> None:
+        if self._closed or self._listing:
+            return
+        self._listing = True
+        self.scanner_note.setText(tr("Leter etter skannere …"))
+        self.refresh.setEnabled(False)
+        self.pick_next.setEnabled(False)
+        if again:
+            self.scanner_choice.clear()
+        self.tasks.run(flatbed.available, self._found_scanners, self._scanners_failed)
+
+    def _found_scanners(self, devices) -> None:
+        self._listing = False
+        if self._closed:
+            return
+        self.refresh.setEnabled(True)
+        self.scanner_choice.clear()
+        for device in devices:
+            self.scanner_choice.addItem(device.name, device.id)
+        if not devices:
+            self.scanner_note.setText(tr("Fant ingen skanner. Kontroller at den er slått på og tilkoblet."))
+            self.pick_next.setEnabled(False)
+            return
+        wanted = self.look.scanner
+        at = self.scanner_choice.findData(wanted)
+        self.scanner_choice.setCurrentIndex(at if at >= 0 else 0)
+        self.scanner_note.setText("")
+        self.pick_next.setEnabled(True)
+        if self.pages.currentIndex() == 0 and self.isVisible():
+            self.pick_next.setFocus()
+
+    def _scanners_failed(self, exc) -> None:
+        self._listing = False
+        if self._closed:
+            return
+        self.refresh.setEnabled(True)
+        self.scanner_choice.clear()
+        self.scanner_note.setText(str(exc))
+        self.pick_next.setEnabled(False)
+
+    def _next_from_scanner(self) -> None:
+        if not self.scanner_choice.count():
+            return
+        self.look.scanner = self.scanner_choice.currentData()
+        self.device = flatbed.Device(self.look.scanner, self.scanner_choice.currentText())
+        at = self.dpi.findData(self.look.dpi)
+        self.dpi.setCurrentIndex(at if at >= 0 else 0)
+        at = self.colour.findData(self.look.colour)
+        self.colour.setCurrentIndex(at if at >= 0 else 0)
+        self._go(1)
+
+    def _choose_file(self) -> None:
+        where = QFileDialog.getOpenFileName(self, tr("Velg et skannet ark"), "",
+                                            tr("Bilder (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)"))[0]
+        if not where:
+            return
+        image = render.in_file(where)
+        if image.isNull():
+            return Message.warning(self, tr("Papirskanning"), tr("Det skannede arket kunne ikke leses."))
+        self._set_image(image)
+        self._go(3)
+
+    # ---- page 2: scanner settings
+    def _make_settings_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        card = QWidget()
+        card.setFixedWidth(620)
+        body = QVBoxLayout(card)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(10)
+        title = QLabel(tr("Skanninnstillinger"))
+        title.setProperty("title", True)
+        self.dpi = Choice()
+        for value in config.SCAN_DPI:
+            self.dpi.addItem(f"{value} dpi", value)
+        self.dpi.setCurrentIndex(max(0, self.dpi.findData(self.look.dpi)))
+        label_dpi = QLabel(tr("&Oppløsning"))
+        label_dpi.setBuddy(self.dpi)
+        dpi_hint = QLabel(tr("300 dpi passer til de fleste papirbilder."))
+        dpi_hint.setProperty("muted", True)
+        self.colour = Choice()
+        for text, value in ((tr("Farger"), "color"), (tr("Gråtoner"), "gray"), (tr("Svart-hvitt"), "bw")):
+            self.colour.addItem(text, value)
+        self.colour.setCurrentIndex(max(0, self.colour.findData(self.look.colour)))
+        label_colour = QLabel(tr("Farge&valg"))
+        label_colour.setBuddy(self.colour)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(4)
+        grid.addWidget(label_dpi, 0, 0)
+        grid.addWidget(label_colour, 0, 1)
+        grid.addWidget(self.dpi, 1, 0)
+        grid.addWidget(self.colour, 1, 1)
+        grid.addWidget(dpi_hint, 2, 0)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        body.addWidget(title)
+        body.addSpacing(6)
+        body.addLayout(grid)
+        body.addStretch()
+        back = QPushButton(tr("&Tilbake"))
+        back.setAutoDefault(False)
+        signed(back, "back")
+        back.clicked.connect(lambda: self._go(0))
+        cancel = QPushButton(tr("&Avbryt"))
+        cancel.setAutoDefault(False)
+        signed(cancel, "close")
+        cancel.clicked.connect(self.reject)
+        self.settings_next = QPushButton(tr("&Neste"))
+        self.settings_next.setProperty("kind", "primary")
+        self.settings_next.setAutoDefault(False)
+        signed(self.settings_next, "right")
+        self.settings_next.clicked.connect(self._next_from_settings)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        foot.addWidget(back)
+        foot.addStretch()
+        foot.addWidget(cancel)
+        foot.addWidget(self.settings_next)
+        outer.addStretch(1)
+        outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(1)
+        body.addLayout(foot)
+        return page
+
+    def _next_from_settings(self) -> None:
+        self.look.dpi = int(self.dpi.currentData())
+        self.look.colour = self.colour.currentData()
+        self._go(2)
+
+    # ---- page 3: put the photos on the glass and scan
+    def _make_scan_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        card = QWidget()
+        card.setFixedWidth(620)
+        body = QVBoxLayout(card)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(10)
+        title = QLabel(tr("Legg bildene på glasset"))
+        title.setProperty("title", True)
+        how = QLabel(tr("Legg papirbildene på glasset med litt luft mellom seg, og lukk lokket. Trykk Skann."), wordWrap=True)
+        how.setProperty("muted", True)
+        self.scan_summary = QLabel()
+        self.scan_summary.setProperty("muted", True)
+        self.scan_go = QPushButton(tr("&Skann"))
+        self.scan_go.setProperty("kind", "primary")
+        self.scan_go.setAutoDefault(False)
+        self.scan_go.setMinimumWidth(180)
+        self.scan_go.setMinimumHeight(38)
+        signed(self.scan_go, "crop")
+        self.scan_go.clicked.connect(self._start_scan)
+        self.busy = QProgressBar()
+        self.busy.setRange(0, 0)
+        self.busy.setTextVisible(False)
+        self.busy.setFixedWidth(220)
+        self.busy.hide()
+        self.scan_note = QLabel()
+        self.scan_note.setProperty("muted", True)
+        self.scan_note.setWordWrap(True)
+        go_row = QHBoxLayout()
+        go_row.addWidget(self.scan_go)
+        go_row.addWidget(self.busy)
+        go_row.addStretch()
+        body.addWidget(title)
+        body.addWidget(how)
+        body.addWidget(self.scan_summary)
+        body.addSpacing(8)
+        body.addLayout(go_row)
+        body.addWidget(self.scan_note)
+        body.addStretch()
+        self.scan_back = QPushButton(tr("&Tilbake"))
+        self.scan_back.setAutoDefault(False)
+        signed(self.scan_back, "back")
+        self.scan_back.clicked.connect(lambda: self._go(1))
+        self.scan_cancel = QPushButton(tr("&Avbryt"))
+        self.scan_cancel.setAutoDefault(False)
+        signed(self.scan_cancel, "close")
+        self.scan_cancel.clicked.connect(self._cancel_pressed)
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        foot.addWidget(self.scan_back)
+        foot.addStretch()
+        foot.addWidget(self.scan_cancel)
+        outer.addStretch(1)
+        outer.addWidget(card, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(1)
+        body.addLayout(foot)
+        return page
+
+    def _show_summary(self) -> None:
+        colour = self.colour.currentText() if hasattr(self, "colour") else ""
+        self.scan_summary.setText(f"{self.look.dpi} dpi · {colour}")
+        self.scan_note.setText("")
+
+    def _cancel_pressed(self) -> None:
+        if self._scanning:
+            if self._stop is not None:
+                self._stop.set()
+            self.scan_cancel.setEnabled(False)
+            return
+        self.reject()
+
+    def _start_scan(self) -> None:
+        if self._scanning or self.device is None:
+            return
+        self._scanning = True
+        self._stop = threading.Event()
+        self._clean_temp()
+        self._temp_dir = Path(tempfile.mkdtemp(prefix="immicasa-scan-"))
+        target = self._temp_dir / "sheet.png"
+        self._show_scanning(True)
+        self.scan_note.setText(tr("Skanner …"))
+        device, look, stop = self.device, replace(self.look), self._stop
+
+        def work():
+            path = flatbed.acquire(device, look.dpi, look.colour, target, stop=stop)
+            if stop.is_set():
+                raise flatbed.Cancelled(tr("Skanningen ble avbrutt."))
+            image = render.in_file(str(path))
+            finds = paperscan.find(image) if not image.isNull() else []
+            return image, finds
+
+        self.tasks.run(work, self._scan_done, self._scan_failed)
+
+    def _show_scanning(self, on: bool) -> None:
+        self.scan_go.setEnabled(not on)
+        self.scan_go.setVisible(not on)
+        self.busy.setVisible(on)
+        self.scan_back.setEnabled(not on)
+        self.scan_cancel.setEnabled(True)
+
+    def _scan_done(self, result) -> None:
+        self._scanning = False
+        self._stop = None
+        self._show_scanning(False)
+        image, finds = result
+        self._clean_temp()
+        if self._closing:
+            self._closing = False
+            self._shutdown()
+            return super().reject()
+        if image.isNull():
+            self.scan_note.setText(tr("Det skannede arket kunne ikke leses."))
+            return
+        if not finds:
+            self.scan_note.setText(tr("Fant ingen bilder på glasset. Legg bildene på glasset og prøv igjen."))
+            return
+        self.scan_note.setText("")
+        self._set_image(image, finds)
+        self._go(3)
+
+    def _scan_failed(self, exc) -> None:
+        self._scanning = False
+        self._stop = None
+        self._show_scanning(False)
+        self._clean_temp()
+        if self._closing:
+            self._closing = False
+            self._shutdown()
+            return super().reject()
+        if isinstance(exc, flatbed.Cancelled):
+            self.scan_note.setText(str(exc))
+        elif isinstance(exc, flatbed.ScannerError):
+            self.scan_note.setText(str(exc))
+        else:
+            self.scan_note.setText(tr("Kunne ikke skanne: {why}", why=exc))
+
+    def _clean_temp(self) -> None:
+        if self._temp_dir is not None:
+            shutil.rmtree(self._temp_dir, ignore_errors=True)
+            self._temp_dir = None
+
+    # ---- page 4: review and save
+    def _make_sheet_page(self) -> QWidget:
+        page = QWidget()
+        whole = QVBoxLayout(page)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(8)
+        title = QLabel(tr("Se over og lagre"))
+        title.setProperty("title", True)
+        hint = QLabel(tr("Dra i hjørnene for å rette, Enter godkjenner det valgte, Delete fjerner det. Du kan også tegne "
+                         "en ny ramme. Roter og speilvend med knappene under forhåndsvisningen."), wordWrap=True)
         hint.setProperty("muted", True)
         self.view = ScanView()
-        self.view.set_image(image)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(240, 180)
@@ -319,8 +759,21 @@ class ScanDialog(Dialog):
         seen.setProperty("muted", True)
         self.count = QLabel()
         self.count.setProperty("muted", True)
+        self.turn_left = Button("turn_left", tr("Snu venstre"), tip=tr("Snu det valgte bildet 90° mot klokka (Ctrl+venstre)"),
+                                slot=lambda: self._turn(-1), kind="plain")
+        self.turn_right = Button("turn", tr("Snu høyre"), tip=tr("Snu det valgte bildet 90° med klokka (Ctrl+høyre)"),
+                                 slot=lambda: self._turn(1), kind="plain")
+        self.mirror = Button("flip_h", tr("Speilvend"), tip=tr("Speilvend det valgte bildet"),
+                             slot=self._flip, kind="plain")
+        turns = QHBoxLayout()
+        turns.setSpacing(4)
+        for b in (self.turn_left, self.turn_right, self.mirror):
+            b.setAutoDefault(False)
+            turns.addWidget(b)
+        turns.addStretch()
         self.where = QLineEdit(self.look.folder)
         b_where = Button("folder", tip=tr("Velg mappe å lagre i"), slot=self._choose_folder, kind="plain")
+        b_where.setAutoDefault(False)
         label_where = QLabel(tr("&Mappe"))
         label_where.setBuddy(self.where)
         self.name = QLineEdit(self.look.prefix)
@@ -334,14 +787,11 @@ class ScanDialog(Dialog):
         self.white.setChecked(self.look.frame)
         self.colours = Check(tr("&Gjenopprett farger"))
         self.colours.setChecked(self.look.revive)
-        self.colours.setToolTip(tr("Farger som har bleket blir stronger i kopien. Originalen beholdt som den er."))
+        self.colours.setToolTip(tr("Farger som har bleket blir sterkere i kopien. Originalen beholdes som den er."))
         self.yes, row = buttons(self, tr("&Lagre alle"), glyph="save")
         self.yes.setDefault(False)                # Enter approves the selected frame, it does not save
         self.yes.clicked.disconnect()
         self.yes.clicked.connect(self._save)
-        whole = QVBoxLayout(self)
-        whole.setContentsMargins(24, 20, 20, 20)
-        whole.setSpacing(8)
         whole.addWidget(title)
         whole.addWidget(hint)
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -351,6 +801,7 @@ class ScanDialog(Dialog):
         sides.setContentsMargins(8, 0, 0, 0)
         sides.addWidget(seen)
         sides.addWidget(self.preview, 1)
+        sides.addLayout(turns)
         sides.addWidget(self.count)
         split.addWidget(side)
         split.setStretchFactor(0, 3)
@@ -375,21 +826,76 @@ class ScanDialog(Dialog):
         bottom.addStretch()
         whole.addLayout(bottom)
         whole.addLayout(row)
-        self.resize(980, 640)
         self.view.changed.connect(self._refresh)
-        self.view.set_frames(self.frames)        # after the preview exists, so the first frame is shown
+        return page
+
+    def _set_image(self, image: QImage, finds=None) -> None:
+        self.image = image
+        cap = 1600                                      # the preview never needs more than this
+        if max(image.width(), image.height()) <= cap:
+            self._small, self._scale = image, 1.0
+        else:
+            self._small = image.scaled(cap, cap, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.FastTransformation)
+            self._scale = self._small.width() / image.width()
+        if finds is None:
+            finds = paperscan.find(image)
+        self.frames = [paperscan.Frame(f.corners, f.angle, turn=2 if f.upright is False else 0, sure=f.sure)
+                       for f in finds]
+        self.view.set_image(image)
+        self.view.set_frames(self.frames)
+        unsure = next((i for i, f in enumerate(self.frames) if not f.sure), 0)
+        if self.frames:
+            self.view.selected = unsure
+        self._refresh()
+        self.view.update()
+
+    def _turn(self, step: int) -> None:
+        self.view.turn_selected(step)
         self.view.setFocus()
+
+    def _flip(self) -> None:
+        self.view.flip_selected()
+        self.view.setFocus()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self._wizard and not self._started:
+            self._started = True
+            QTimer.singleShot(0, self._find_scanners)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         if hasattr(self, "preview"):
             self._show_preview()
 
+    def reject(self) -> None:
+        if self._saving:
+            return
+        if self._scanning:
+            self._closing = True
+            if self._stop is not None:
+                self._stop.set()
+            return
+        self._shutdown()
+        super().reject()
+
     def closeEvent(self, e) -> None:
         if self._saving:
             e.ignore()                       # the batch finishes first; the files are still written
             return
+        if self._scanning:
+            self._closing = True
+            if self._stop is not None:
+                self._stop.set()
+            e.ignore()                       # closes when the scan has stopped
+            return
+        self._shutdown()
         super().closeEvent(e)
+
+    def _shutdown(self) -> None:
+        self._closed = True
+        self._clean_temp()
 
     def _refresh(self) -> None:
         n, unsure = len(self.frames), sum(1 for f in self.frames if not f.sure)
@@ -425,7 +931,8 @@ class ScanDialog(Dialog):
     def _look(self) -> Look:
         return Look(folder=self.where.text().strip(), prefix=self.name.text().strip(),
                     day=self.day.date().toString("yyyy-MM-dd"), frame=self.white.isChecked(),
-                    revive=self.colours.isChecked())
+                    revive=self.colours.isChecked(), scanner=self.look.scanner, dpi=self.look.dpi,
+                    colour=self.look.colour)
 
     def _save(self) -> None:
         if self._saving:

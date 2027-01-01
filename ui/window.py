@@ -453,7 +453,7 @@ class Window(QMainWindow):
             looks.addAction(mark(act, glyph))
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
-        mark(menu.addAction(tr("&Papirskanning …"), self.paper_scan), "crop")
+        mark(menu.addAction(tr("&Skann papirbilder …"), self.paper_scan), "crop")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)
@@ -4631,16 +4631,10 @@ class Window(QMainWindow):
             self.send_files([folder] if folder else [], self._open_album())
 
     def paper_scan(self) -> None:
-        """Old paper photos on the scanner glass: find them, straighten them and save each as its own file.
-        Only copies are written; the scan itself is never changed."""
-        where = QFileDialog.getOpenFileName(self, tr("Velg et skannet ark"), "",
-                                            tr("Bilder (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)"))[0]
-        if not where:
-            return self.box.setFocus()
-        image = render.in_file(where)
-        if image.isNull():
-            return self.toast(tr("Det skannede arket kunne ikke leses."))
-        dialog = paperscan.ScanDialog(self, image, paperscan.Look.kept(self.conf["scan"]))
+        """Old paper photos on the scanner glass: choose the scanner and its settings, scan, find the
+        pictures, straighten them and save each as its own file. Only copies are written; the scan
+        itself is never changed."""
+        dialog = paperscan.ScanDialog(self, None, paperscan.Look.kept(self.conf["scan"]))
         yes, look, saved = dialog.exec(), dialog.look, dialog.saved
         dialog.deleteLater()
         if not yes:
