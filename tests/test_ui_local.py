@@ -692,6 +692,22 @@ def test_long_writing_stays_behind_a_click(app):
     facts.close()
 
 
+def test_the_more_menu_hangs_under_its_button(win):
+    """The menu opens with its right edge in line with the button's, not the left one: the button
+    sits at the right of the window, and a menu from the left edge would run off the screen."""
+    from PySide6.QtWidgets import QMenu
+    from ui.theme import Button
+    more = next(b for b in win.findChildren(Button) if b.accessibleName() == "Flere valg")
+    menu = next(m for m in more.findChildren(QMenu) if not m.title())
+    menu.adjustSize()
+    more.click()                                    # through the wiring, not just the method
+    win.until(menu.isVisible)
+    br = more.mapToGlobal(QPoint(more.width(), more.height()))
+    mr = QPoint(menu.x() + menu.width(), menu.y())
+    assert abs(br.x() - mr.x()) <= 1 and abs(br.y() - mr.y()) <= 1
+    menu.close()
+
+
 # ---- found by the review of sorting and selecting
 def test_what_is_chosen_meanwhile_goes_before_select_all(win, monkeypatch):
     import threading

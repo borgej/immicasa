@@ -439,7 +439,7 @@ class Window(QMainWindow):
         sources.setMinimumWidth(MENU_WIDTH)      # air between the words and the keys
         mark(sources.addAction(tr("&Bilder …\tCtrl+M"), self.import_files), "photos")
         mark(sources.addAction(tr("&Mappe …\tCtrl+Shift+M"), self.import_folder), "folder")
-        self.b_import.setMenu(sources)
+        self.b_import.clicked.connect(lambda: self._drop_menu(sources, self.b_import))
         more = Button("more", tip=tr("Flere valg"))
         menu = Menu(more)
         menu.setMinimumWidth(MENU_WIDTH)
@@ -456,7 +456,7 @@ class Window(QMainWindow):
         mark(menu.addAction(tr("&Fotoskanning …"), self.paper_scan), "crop")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
-        more.setMenu(menu)
+        more.clicked.connect(lambda: self._drop_menu(menu, more))
         self.b_settings = Button("settings", tip=tr("Innstillinger (Ctrl+,)"), slot=self.open_settings)
         self.switch = Switch()                  # the name of the app is in the title bar
         self.switch.setFixedWidth(240)
@@ -4569,6 +4569,12 @@ class Window(QMainWindow):
         self._person_choices(menu)
         menu.exec(at)
         menu.deleteLater()
+
+    def _drop_menu(self, menu: Menu, button: Button) -> None:
+        """The menu under its button with the right edges in line. The buttons sit at the right of the
+        window, and a menu hanging from the left edge would run off the screen."""
+        menu.adjustSize()
+        menu.popup(button.mapToGlobal(QPoint(button.width() - menu.width(), button.height())))
 
     def _person_choices(self, menu: Menu) -> None:
         """The same as for a face among the people."""
