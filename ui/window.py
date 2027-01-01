@@ -453,7 +453,7 @@ class Window(QMainWindow):
             looks.addAction(mark(act, glyph))
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
-        mark(menu.addAction(tr("&Skann papirbilder …"), self.paper_scan), "crop")
+        mark(menu.addAction(tr("&Fotoskanning …"), self.paper_scan), "crop")
         menu.addSeparator()
         mark(menu.addAction(tr("Om Immi&Casa"), self.show_about), "info")
         more.setMenu(menu)

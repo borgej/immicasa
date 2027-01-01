@@ -260,7 +260,7 @@ A movie can have up to 40 pictures.
 
 ## Scanning paper photos
 
-Scan old paper photos - several at a time - on a flatbed scanner. Open **Scan paper photos** from
+Scan old paper photos - several at a time - on a flatbed scanner. Open **Photo scanning** from
 the three-dot button (*More choices*) and follow the wizard:
 
 1. **Scanner.** Choose the scanner from the list, and press **Find scanners** again if it was

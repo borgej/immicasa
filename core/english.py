@@ -1791,7 +1791,7 @@ WORDS: dict[str, str] = {
     "I&kke nå": "&Not now",
     "&Last ned {size} og start": "&Download {size} and start",
     "Datoen er som før.": "The date is as it was.",
-    "&Skann papirbilder …": "&Scan paper photos …",
+    "&Fotoskanning …": "&Photo scanning …",
     "Fotoskanning": "Photo scanning",
     "Velg et skannet ark": "Choose a scanned sheet",
     "Bilder (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)": "Pictures (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)",

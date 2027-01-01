@@ -258,7 +258,7 @@ En film kan ha høyst 40 bilder.
 
 ## Skanning av papirbilder
 
-Skann gamle papirbilder — flere ad gangen — på en flatskanner. Åpne **Skann papirbilder** via
+Skann gamle papirbilder — flere ad gangen — på en flatskanner. Åpne **Fotoskanning** via
 tre prikkene («Flere valg») og følg veiviseren:
 
 1. **Skanner.** Velg skanneren i listen, og trykk **Finn skannere** igjen hvis den ble slått på etter

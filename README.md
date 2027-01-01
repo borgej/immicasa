@@ -154,7 +154,7 @@ Choose several pictures to put them together:
 Make a movie from them too: a GIF that plays everywhere, or a smaller MP4. You choose how long each
 picture shows and the size, and the movie is saved as a new file — the originals are never touched.
 
-Old paper photos are scanned in a wizard: open **Scan paper photos** from the three dots at the
+Old paper photos are scanned in a wizard: open **Photo scanning** from the three dots at the
 top right, choose the scanner and its settings, put the photos on the glass and press **Scan**.
 ImmiCasa finds every picture, straightens and cuts it out, and turns it the right way up. Look over
 the pictures it was unsure about - drag the corners, turn the selected picture with the buttons
