@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from core import inscribe, metadata, tags
 from core.catalog import ALWAYS, Catalog
+from core.config import EXIF_ROW
 from test_local import jpeg, tiff
 from test_ui import app  # noqa: F401
 from test_ui_local import open_local, win  # noqa: F401
@@ -173,6 +174,31 @@ def test_nothing_else_is_forgotten(tmp_path):
     assert info["isFavorite"] and c.labels_of([i]) == {"Ferie": 1} and info["localDateTime"].startswith("2020-01-02")
     assert c.db.execute("SELECT file FROM album_files WHERE album = ?", (album,)).fetchone()[0] == i
     c.close()
+
+
+def test_the_editor_covers_the_old_value(win, monkeypatch):
+    open_local(win)
+    win.box.go_to((0, 0))
+    win._open_viewer()
+    v = win.viewer
+    win.until(lambda: v.b_exif.isEnabled())
+    told = []
+
+    def use(dialog):
+        from PySide6.QtWidgets import QLineEdit
+        editor = QLineEdit(dialog.list.viewport())            # as the view makes it when a row is edited
+        dialog.list.style().polish(editor)
+        told.append((editor.sizeHint().height(), "rgba(" in dialog.list.styleSheet(),
+                     "background: #" in dialog.list.styleSheet()))
+        editor.deleteLater()
+        return 0
+    monkeypatch.setattr(ExifDialog, "exec", use)
+    v.b_exif.click()
+    win.until(lambda: not v._copies and v.info and v.b_exif.isEnabled())
+    assert told, "the dialog never opened"
+    height, see_through, opaque = told[0]
+    # the editor must fit the 28-pixel row and be opaque, or the old value shows through it
+    assert height <= EXIF_ROW + 2 and not see_through and opaque
 
 
 def test_the_window(win, monkeypatch):  # noqa: F811

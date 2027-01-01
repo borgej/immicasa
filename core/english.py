@@ -872,6 +872,8 @@ WORDS: dict[str, str] = {
     "Kamera": "Cameras",
     "Ukjent modell": "Unknown model",
     "Tekst i bildet": "Text in the picture",
+    "Vis hele teksten": "Show the whole text",
+    "Skjul teksten": "Hide the text",
     "Alle videoer": "All videos",
     "Leter etter duplikater …": "Looking for duplicates …",
     "Leter etter duplikater … {n} av {whole}": "Looking for duplicates … {n} of {whole}",

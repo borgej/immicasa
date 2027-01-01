@@ -61,6 +61,9 @@ class ExifDialog(Dialog):
         self.list.setProperty("framed", True)
         self.list.setAccessibleName(tr("EXIF-data"))
         self.list.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
+        # The editor is a QLineEdit inside the tree. The rule for all of them in the app gives a see-through
+        # background and 34 pixels, so the old value shows through and the editor spills over the row.
+        self.restyle()
         self.list.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.list.setColumnWidth(0, EXIF_NAMES)
         self.list.itemChanged.connect(self._edited)
@@ -92,6 +95,14 @@ class ExifDialog(Dialog):
 
     def _over(self) -> None:
         self._gone = True
+
+    def restyle(self) -> None:
+        """The editor keeps its own colours, so it follows the theme when the system theme flips."""
+        t = theme()
+        self.list.setStyleSheet(
+            f"QLineEdit {{ background: {t.canvas.name()}; border: 1px solid {t.edge.name()}; border-radius: 6px; padding: 0 4px; min-height: 0;"
+            f" selection-background-color: {t.accent.name()}; selection-color: {t.on_accent.name()}; }}"
+            f" QLineEdit:focus {{ border: 2px solid {t.accent.name()}; padding: 0 3px; min-height: 0; }}")
 
     def _failed(self, exc: Exception) -> None:
         if not self._gone:

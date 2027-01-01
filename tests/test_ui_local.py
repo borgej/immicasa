@@ -654,6 +654,43 @@ def test_the_place_opens_in_a_map(win, monkeypatch):
     assert "69.649200_N_18.955300_W" in opened[3]
 
 
+def test_long_writing_stays_behind_a_click(app):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication, QLabel
+    from core.language import tr
+    from ui import info
+    from ui.theme import Button
+    facts = info.Facts()
+    facts.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    facts.show()
+    long = "En lang tekst som holder på seg " * 8
+    facts.show_facts([("text", "Tekst i bildet", long, None)])
+    one = facts.findChildren(info.Fold)
+    whole = [w for w in facts.findChildren(QLabel) if w.text() == long and not isinstance(w, info.Fold)]
+    assert len(one) == 1 and one[0].text() == long and not one[0].isHidden() and one[0].toolTip() == long
+    assert len(whole) == 1 and whole[0].isHidden()                                # the rest behind a click
+    QApplication.sendEvent(one[0], QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
+                                               Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert one[0].isHidden() and not whole[0].isHidden()
+    shut = facts.findChildren(Button)
+    assert len(shut) == 1 and shut[0].toolTip() == tr("Skjul teksten")
+    shut[0].click()
+    assert not one[0].isHidden() and whole[0].isHidden() and shut[0].toolTip() == tr("Vis hele teksten")
+    facts.show_facts([("text", "Tekst i bildet", "Kort tekst", None)])
+    row = facts._lay.itemAt(0).widget()                      # the old lines are on their way out
+    assert not row.findChildren(info.Fold) and not row.findChildren(Button)   # too short to fold
+    assert any(w.text() == "Kort tekst" for w in row.findChildren(QLabel))
+    facts.show_facts([("text", "Tekst i bildet", long, None), ("tag", "Ferie/Italia", "", None),
+                      ("place", "Positano", "Contea di Salearno", None)])   # lines after the folded one
+    one = facts.findChildren(info.Fold)
+    whole = [w for w in facts.findChildren(QLabel) if w.text() == long and not isinstance(w, info.Fold)]
+    QApplication.sendEvent(one[0], QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
+                                               Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert one[0].isHidden() and not whole[0].isHidden()     # the toggle works with lines after it too
+    facts.close()
+
+
 # ---- found by the review of sorting and selecting
 def test_what_is_chosen_meanwhile_goes_before_select_all(win, monkeypatch):
     import threading

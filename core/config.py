@@ -44,6 +44,7 @@ READ_FILM_TOLD = 12                     # lines shown beside the video
 WORK_ICON, WORK_ICON_MS, WORK_ICON_ROUND_S = 26, 50, 2.4    # the picture in front of the work: its side, and how it moves
 TASKBAR_MS = 1000                       # between each look at how far the work has come, for the button on the taskbar
 READ_TOLD = 400                         # letters shown beside the picture
+FOLD = 120                             # longer picture writing stays behind a click, as one line
 DAY_CELL = 36                   # pixels for each day in the calendar
 FACE_LEAST = 0.01               # a smaller frame than this is a slip of the mouse
 GAMMA_SHOWN = 0.5, 2.0          # limits of the display gamma

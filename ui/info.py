@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFontMetrics, QGuiApplicatio
 from PySide6.QtWidgets import QAbstractScrollArea, QSizePolicy, QSpacerItem, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.language import decimal, many, tr
-from core.config import FACE, FACT_WIDTH, MAP_DARK, MAP_EXCERPT, MAP_EXCERPT_ZOOM, MAP_TILE, PORTRAIT, READ_FILM_TOLD, READ_TOLD
+from core.config import FACE, FACT_WIDTH, FOLD, MAP_DARK, MAP_EXCERPT, MAP_EXCERPT_ZOOM, MAP_TILE, PORTRAIT, READ_FILM_TOLD, READ_TOLD
 from core.library import day_title, file_size, clock
 from core.places import tiles, to_world
 from ui import prefs
@@ -165,6 +165,29 @@ class Histogram(QWidget):
             p.drawPolygon(QPolygonF(shape))
 
 
+class Fold(ShortLabel):
+    """A long line kept to one line: clicking it opens the whole text behind it."""
+
+    opened = Signal()
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.opened.emit()
+            return
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.opened.emit()
+        else:
+            super().keyPressEvent(e)
+
+
 class Facts(QWidget):
     """An icon and a line or two each. A fact with a link can be clicked."""
     linked = Signal(tuple)                      # (kind, value, title)
@@ -194,6 +217,7 @@ class Facts(QWidget):
             line.addWidget(_Mark(glyph), 0, Qt.AlignmentFlag.AlignTop)
             words = QVBoxLayout()
             words.setSpacing(1)
+            side = None
             if link and link[0] == "map":
                 button = Link(text, lambda at=link[1]: self._maps(at), tr("Åpne stedet i et kart i nettleseren"))
                 button.setObjectName("maps")
@@ -214,6 +238,27 @@ class Facts(QWidget):
                                 Qt.AlignmentFlag.AlignLeft)
             elif glyph == "file":               # one long word cannot wrap
                 words.addWidget(FileName(text))
+            elif glyph == "text" and link is None and extra and len(extra) > FOLD:      # long writing behind a click
+                words.addWidget(self._words(text))
+                one = Fold(extra)
+                one.setProperty("muted", True)
+                whole = self._words(extra)
+                whole.setProperty("muted", True)
+                whole.hide()
+                words.addWidget(one)
+                words.addWidget(whole)
+                side = Button("eye", tip=tr("Vis hele teksten"))
+
+                def swap(*_unused, one=one, whole=whole, side=side):      # bound now: the loop rebinds these for the next line
+                    shut = one.isHidden()
+                    one.setHidden(not shut)
+                    whole.setHidden(shut)
+                    side.set_glyph("hide" if not shut else "eye")
+                    side.setToolTip(tr("Skjul teksten") if not shut else tr("Vis hele teksten"))
+                    side.setAccessibleName(side.toolTip())
+                one.opened.connect(swap)
+                side.clicked.connect(swap)
+                extra = ""                              # it is here already, not in the muted line below
             else:
                 words.addWidget(self._words(text))
             if extra:
@@ -224,6 +269,8 @@ class Facts(QWidget):
                 words.addWidget(PathLink(link[1], self.file_wanted.emit), 0, Qt.AlignmentFlag.AlignLeft)
             line.addLayout(words, 1)
             line.addSpacerItem(QSpacerItem(0, 0, QSizePolicy.Policy.Expanding))     # else narrow lines are centred
+            if side is not None:
+                line.addWidget(side, 0, Qt.AlignmentFlag.AlignTop)
             if link and link[0] == "day":
                 change = Button("edit", tip=tr("Endre dato og klokkeslett"), slot=lambda: self.linked.emit(("moment", None, "")))
                 change.setFocusPolicy(Qt.FocusPolicy.TabFocus)
