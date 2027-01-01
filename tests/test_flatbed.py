@@ -1,5 +1,7 @@
 """Flatbed scanners through Windows' WIA: listing, settings and errors, with a fake PowerShell."""
 
+import base64
+import subprocess
 import threading
 from pathlib import Path
 
@@ -59,10 +61,18 @@ def test_a_colour_mode_or_resolution_the_scanner_refuses_is_explained(monkeypatc
     with pytest.raises(flatbed.ScannerError) as exc:
         flatbed.acquire("dev-1", 300, "color", tmp_path / "ark.png")
     assert str(exc.value) == tr("Skanneren godtok ikke fargemodusen. Prøv en annen.")
+    monkeypatch.setattr(flatbed, "_call", lambda *a, **k: (1, "ERR\tNOITEM\n"))
+    with pytest.raises(flatbed.ScannerError) as exc:
+        flatbed.acquire("dev-1", 300, "color", tmp_path / "ark.png")
+    assert str(exc.value) == tr("Fant ingen skanneflate på skanneren.")
     monkeypatch.setattr(flatbed, "_call", lambda *a, **k: (1, "ERR\tNoe gikk galt\n"))
     with pytest.raises(flatbed.ScannerError) as exc:
         flatbed.acquire("dev-1", 300, "color", tmp_path / "ark.png")
     assert str(exc.value) == tr("Kunne ikke skanne: {why}", why="Noe gikk galt")
+    monkeypatch.setattr(flatbed, "_call", lambda *a, **k: (1, "ingen feillinje\n"))
+    with pytest.raises(flatbed.ScannerError) as exc:
+        flatbed.acquire("dev-1", 300, "color", tmp_path / "ark.png")
+    assert str(exc.value) == tr("Kunne ikke skanne.")
 
 
 def test_a_scan_without_a_file_is_an_error(monkeypatch, tmp_path):
@@ -85,6 +95,75 @@ def test_a_listing_that_fails_is_explained(monkeypatch):
     with pytest.raises(flatbed.ScannerError) as exc:
         flatbed.available()
     assert "WIA-tjenesten svarer ikke" in str(exc.value)
+
+
+class FakeProc:
+    """A PowerShell process that takes longer than allowed, or is killed while it runs."""
+
+    def __init__(self, on_timeout=None):
+        self.returncode = 0
+        self.killed = False
+        self.calls = 0
+        self.on_timeout = on_timeout
+
+    def communicate(self, timeout=None):
+        self.calls += 1
+        if self.calls == 1:
+            if self.on_timeout:
+                self.on_timeout()
+            raise subprocess.TimeoutExpired("powershell", timeout)
+        return "", None
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+
+def test_a_scan_that_never_answers_gives_up(monkeypatch):
+    proc = FakeProc()
+    monkeypatch.setattr(flatbed.subprocess, "Popen", lambda *a, **k: proc)
+    with pytest.raises(flatbed.ScannerError) as exc:
+        flatbed._call("list", timeout=1e-6)
+    assert proc.killed and str(exc.value) == tr("Skanneren svarte ikke i tide.")
+
+
+def test_a_running_scan_is_killed_when_it_is_stopped(monkeypatch):
+    stop = threading.Event()
+    proc = FakeProc(on_timeout=stop.set)
+    monkeypatch.setattr(flatbed.subprocess, "Popen", lambda *a, **k: proc)
+    with pytest.raises(flatbed.Cancelled):
+        flatbed._call("scan", stop=stop, timeout=10)
+    assert proc.killed
+
+
+def test_a_powershell_that_cannot_start_is_explained(monkeypatch):
+    def broken(*_a, **_k):
+        raise OSError("ikke tilgjengelig")
+    monkeypatch.setattr(flatbed.subprocess, "Popen", broken)
+    with pytest.raises(flatbed.ScannerError) as exc:
+        flatbed._call("list")
+    assert "ikke tilgjengelig" in str(exc.value)
+
+
+def test_the_script_is_encoded_and_the_settings_go_in_the_environment(monkeypatch):
+    seen = {}
+
+    class Done(FakeProc):
+        def communicate(self, timeout=None):
+            return "DONE\n", None
+
+    def fake_popen(args, **kw):
+        seen["args"], seen["env"], seen["flags"] = args, kw["env"], kw.get("creationflags")
+        return Done()
+
+    monkeypatch.setattr(flatbed.subprocess, "Popen", fake_popen)
+    assert flatbed._call("list", {"IMMICHASA_WIA_DPI": "300"}, timeout=5) == (0, "DONE\n")
+    args = seen["args"]
+    assert "-NoProfile" in args and "-STA" in args and "-EncodedCommand" in args
+    script = base64.b64decode(args[args.index("-EncodedCommand") + 1]).decode("utf-16-le")
+    assert "WIA.DeviceManager" in script and "$ProgressPreference" in script
+    assert seen["env"]["IMMICHASA_WIA_MODE"] == "list" and seen["env"]["IMMICHASA_WIA_DPI"] == "300"
+    assert seen["flags"] & 0x08000000
 
 
 def test_an_unknown_colour_falls_back_to_colour(monkeypatch, tmp_path):

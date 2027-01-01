@@ -341,6 +341,10 @@ class ScanDialog(Dialog):
         self._closed = False
         self._closing = False
         self._stop = None
+        self._list_stop = threading.Event()
+        stops = [self._list_stop, None]             # the background work hears about it if the dialog is destroyed
+        self._stops = stops
+        self.destroyed.connect(lambda *_: [e.set() for e in stops if e is not None])
         self._temp_dir: Path | None = None
         self.device: flatbed.Device | None = None
         self.tasks = Tasks(self)
@@ -401,9 +405,11 @@ class ScanDialog(Dialog):
         if index == 3:
             self.view.setFocus()
         elif index == 0:
-            self.pick_next.setFocus()
+            (self.pick_next if self.pick_next.isEnabled() else self.open_file).setFocus()
+        elif index == 1:
+            self.dpi.setFocus()
         else:
-            self.pages.currentWidget().setFocus()
+            (self.scan_go if self.scan_go.isEnabled() else self.scan_back).setFocus()
 
     # ---- page 1: which scanner
     def _make_pick_page(self) -> QWidget:
@@ -473,7 +479,10 @@ class ScanDialog(Dialog):
         self.pick_next.setEnabled(False)
         if again:
             self.scanner_choice.clear()
-        self.tasks.run(flatbed.available, self._found_scanners, self._scanners_failed)
+        self._list_stop = threading.Event()
+        self._stops[0] = self._list_stop
+        stop = self._list_stop
+        self.tasks.run(lambda: flatbed.available(stop=stop), self._found_scanners, self._scanners_failed)
 
     def _found_scanners(self, devices) -> None:
         self._listing = False
@@ -486,6 +495,8 @@ class ScanDialog(Dialog):
         if not devices:
             self.scanner_note.setText(tr("Fant ingen skanner. Kontroller at den er slått på og tilkoblet."))
             self.pick_next.setEnabled(False)
+            if self.pages.currentIndex() == 0 and self.isVisible():
+                self.open_file.setFocus()
             return
         wanted = self.look.scanner
         at = self.scanner_choice.findData(wanted)
@@ -673,10 +684,15 @@ class ScanDialog(Dialog):
     def _start_scan(self) -> None:
         if self._scanning or self.device is None:
             return
+        self._clean_temp()
+        try:
+            self._temp_dir = Path(tempfile.mkdtemp(prefix="immicasa-scan-"))
+        except OSError as exc:
+            self.scan_note.setText(tr("Kunne ikke skanne: {why}", why=exc))
+            return
         self._scanning = True
         self._stop = threading.Event()
-        self._clean_temp()
-        self._temp_dir = Path(tempfile.mkdtemp(prefix="immicasa-scan-"))
+        self._stops[1] = self._stop
         target = self._temp_dir / "sheet.png"
         self._show_scanning(True)
         self.scan_note.setText(tr("Skanner …"))
@@ -687,7 +703,11 @@ class ScanDialog(Dialog):
             if stop.is_set():
                 raise flatbed.Cancelled(tr("Skanningen ble avbrutt."))
             image = render.in_file(str(path))
+            if stop.is_set():
+                raise flatbed.Cancelled(tr("Skanningen ble avbrutt."))
             finds = paperscan.find(image) if not image.isNull() else []
+            if stop.is_set():
+                raise flatbed.Cancelled(tr("Skanningen ble avbrutt."))
             return image, finds
 
         self.tasks.run(work, self._scan_done, self._scan_failed)
@@ -788,7 +808,7 @@ class ScanDialog(Dialog):
         self.colours = Check(tr("&Gjenopprett farger"))
         self.colours.setChecked(self.look.revive)
         self.colours.setToolTip(tr("Farger som har bleket blir sterkere i kopien. Originalen beholdes som den er."))
-        self.yes, row = buttons(self, tr("&Lagre alle"), glyph="save")
+        self.yes, row = buttons(self, tr("&Lagre alle"), glyph="save", cancel_auto=False)
         self.yes.setDefault(False)                # Enter approves the selected frame, it does not save
         self.yes.clicked.disconnect()
         self.yes.clicked.connect(self._save)
@@ -827,6 +847,8 @@ class ScanDialog(Dialog):
         whole.addLayout(bottom)
         whole.addLayout(row)
         self.view.changed.connect(self._refresh)
+        self.white.toggled.connect(self._show_preview)
+        self.colours.toggled.connect(self._show_preview)
         return page
 
     def _set_image(self, image: QImage, finds=None) -> None:
@@ -895,6 +917,7 @@ class ScanDialog(Dialog):
 
     def _shutdown(self) -> None:
         self._closed = True
+        self._list_stop.set()
         self._clean_temp()
 
     def _refresh(self) -> None:
@@ -913,10 +936,14 @@ class ScanDialog(Dialog):
             return
         frame = self.frames[self.view.selected]
         corners = [(x * self._scale, y * self._scale) for x, y in frame.corners]
+        if self.white.isChecked():
+            corners = paperscan.share_grown(corners, config.SCAN_FRAME)
         piece = paperscan.cut(self._small, corners, frame.angle, frame.turn, frame.mirror)
         if piece is None:
             self.preview.clear()
             return
+        if self.colours.isChecked():
+            piece = paperscan.revive(piece)
         room = self.preview.size()
         self.preview.setPixmap(QPixmap.fromImage(piece).scaled(room.width() - 8, room.height() - 8,
                                                                Qt.AspectRatioMode.KeepAspectRatio,

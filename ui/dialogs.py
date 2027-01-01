@@ -229,8 +229,11 @@ def show_keys(parent) -> None:
     dialog.deleteLater()
 
 
-def buttons(dialog: Dialog, ok: str, glyph: str = "save") -> tuple[QPushButton, QHBoxLayout]:
+def buttons(dialog: Dialog, ok: str, glyph: str = "save", cancel_auto: bool = True) -> tuple[QPushButton, QHBoxLayout]:
     yes, no, row = QPushButton(ok, autoDefault=False), QPushButton(tr("&Avbryt")), QHBoxLayout()    # Enter on "Avbryt" cancels
+    if not cancel_auto:
+        no.setAutoDefault(False)
+        no.setDefault(False)
     yes.setProperty("kind", "primary")
     signed(yes, glyph)
     signed(no, "close")

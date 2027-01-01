@@ -39,6 +39,7 @@ COLOURS = {"color": 3, "gray": 2, "bw": 0}       # WIA_IPA_DATATYPE: WIA_DATA_CO
 
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $mode = $env:IMMICHASA_WIA_MODE
 

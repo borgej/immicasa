@@ -2,6 +2,7 @@
 and saves every picture as its own file. Synthetic sheets only, nothing real is ever written."""
 
 import re
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -135,6 +136,34 @@ def test_the_preview_shows_the_selected_picture(dlg):
     dlg.view.selected = 1
     dlg._show_preview()
     assert not dlg.preview.pixmap().isNull()
+
+
+def test_the_preview_follows_the_frame_and_colour_choices(dlg):
+    plain = dlg.preview.pixmap().toImage()
+    dlg.white.setChecked(True)
+    wait(20)
+    framed = dlg.preview.pixmap().toImage()
+    assert (framed.width(), framed.height()) != (plain.width(), plain.height())
+    spread = lambda im: sum(max(c) - min(c) for c in
+                            (im.pixelColor(im.width() * i // 4, im.height() * j // 4).getRgb()[:3]
+                             for i in range(1, 4) for j in range(1, 4)))
+    dlg.colours.setChecked(True)
+    wait(20)
+    lively = dlg.preview.pixmap().toImage()
+    assert spread(lively) > spread(framed)
+
+
+def test_enter_in_the_fields_keeps_the_review_open(dlg):
+    for field in (dlg.where, dlg.name, dlg.day):
+        field.setFocus()
+        QTest.keyClick(field, Qt.Key.Key_Return)
+        wait(30)
+        assert dlg.isVisible() and not dlg._closed
+    dlg.frames[0].sure = False
+    dlg.view.selected = 0
+    dlg.view.setFocus()
+    QTest.keyClick(dlg.view, Qt.Key.Key_Return)
+    assert dlg.frames[0].sure and dlg.isVisible()
 
 
 def test_saving_writes_a_copy_of_each_picture(dlg, tmp_path):
@@ -370,6 +399,76 @@ def test_a_scan_can_be_cancelled(app, fake_scanner, monkeypatch):
     d.reject()
 
 
+def test_a_failed_temp_folder_does_not_lock_the_wizard(app, fake_scanner, monkeypatch):
+    def no_temp(*_a, **_k):
+        raise OSError("disken er full")
+    monkeypatch.setattr(scan_ui.tempfile, "mkdtemp", no_temp)
+    d = wizard()
+    QTest.mouseClick(d.pick_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.settings_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.scan_go, Qt.MouseButton.LeftButton)
+    assert not d._scanning and d.scan_go.isVisible() and d.scan_go.isEnabled()
+    assert d.scan_note.text() == tr("Kunne ikke skanne: {why}", why="disken er full")
+    d.reject()
+    assert d._closed and d.result() == QDialog.DialogCode.Rejected
+
+
+def test_closing_while_looking_for_scanners_stops_the_search(app, monkeypatch):
+    started, finished, seen = threading.Event(), threading.Event(), {}
+
+    def slow(stop=None, timeout=None):
+        seen["stop"] = stop
+        started.set()
+        end = time.monotonic() + 5
+        while stop is not None and not stop.is_set() and time.monotonic() < end:
+            time.sleep(0.01)
+        finished.set()
+        return []
+
+    monkeypatch.setattr(flatbed, "available", slow)
+    d = ScanDialog(None, None)
+    d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    d.show()
+    try:
+        assert until(lambda: started.is_set())
+        d.reject()
+        assert d._closed and seen["stop"] is not None and seen["stop"].is_set()
+        assert finished.wait(2)
+    finally:
+        d.deleteLater()
+
+
+def test_cancelling_while_the_scan_is_read_stops_it(app, fake_scanner, tmp_path, monkeypatch):
+    data = glass_file(tmp_path, scanned())
+    box, entered = {}, threading.Event()
+
+    def acquire(device, dpi, colour, target, stop=None, timeout=None):
+        box["stop"] = stop
+        Path(target).write_bytes(data)
+        return target
+
+    real_find = paperscan.find
+
+    def slow_find(image):
+        entered.set()
+        end = time.monotonic() + 5
+        while not box["stop"].is_set() and time.monotonic() < end:
+            time.sleep(0.01)
+        return real_find(image)
+
+    monkeypatch.setattr(flatbed, "acquire", acquire)
+    monkeypatch.setattr(scan_ui.paperscan, "find", slow_find)
+    d = wizard()
+    QTest.mouseClick(d.pick_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.settings_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.scan_go, Qt.MouseButton.LeftButton)
+    assert entered.wait(3)
+    QTest.mouseClick(d.scan_cancel, Qt.MouseButton.LeftButton)
+    assert until(lambda: not d._scanning and d.scan_go.isVisible())
+    assert d.pages.currentIndex() == 2 and d.scan_note.text() == tr("Skanningen ble avbrutt.")
+    d.reject()
+
+
 def test_closing_during_a_scan_waits_for_it_to_stop(app, fake_scanner, monkeypatch):
     monkeypatch.setattr(flatbed, "acquire", slow_scan)
     d = wizard()
@@ -382,6 +481,28 @@ def test_closing_during_a_scan_waits_for_it_to_stop(app, fake_scanner, monkeypat
     assert until(lambda: d._closed)
     assert d.result() == QDialog.DialogCode.Rejected
     assert d._temp_dir is None
+
+
+def test_destroying_the_wizard_stops_a_running_scan(app, fake_scanner, monkeypatch):
+    finished, seen = threading.Event(), {}
+
+    def slow(device, dpi, colour, target, stop=None, timeout=None):
+        seen["stop"] = stop
+        end = time.monotonic() + 2
+        while stop is not None and not stop.is_set() and time.monotonic() < end:
+            time.sleep(0.01)
+        finished.set()
+        raise flatbed.Cancelled(tr("Skanningen ble avbrutt."))
+
+    monkeypatch.setattr(flatbed, "acquire", slow)
+    d = wizard()
+    QTest.mouseClick(d.pick_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.settings_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.scan_go, Qt.MouseButton.LeftButton)
+    assert d._scanning and until(lambda: seen.get("stop") is not None)
+    d.deleteLater()
+    assert until(finished.is_set)
+    assert seen["stop"].is_set()
 
 
 def test_a_sheet_scanned_earlier_can_be_opened_instead(app, tmp_path, monkeypatch):
