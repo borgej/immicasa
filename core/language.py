@@ -51,3 +51,11 @@ def number(n: int) -> str:
 def decimal(number: str) -> str:
     """'1.5' as it is written in the language."""
     return number if english else number.replace(".", ",")
+
+
+def speed(per_second: float) -> str:
+    """How fast: '12,4 MiB/s'. The same units as room(), with per second on top."""
+    for limit, unit in ((2**30, "GiB"), (2**20, "MiB"), (2**10, "KiB")):
+        if per_second >= limit:
+            return decimal(f"{per_second / limit:.1f} {unit}/s")
+    return decimal(f"{per_second:.0f} B/s")

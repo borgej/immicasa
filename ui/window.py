@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
 
 from shiboken6 import isValid
 
-from core.language import many, tr, number
+from core.language import many, tr, number, speed
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
 from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
@@ -294,7 +294,7 @@ class BackButton(QObject):
 class Window(QMainWindow):
     root = bar = None                           # before they are made, `eventFilter` is asked about others
 
-    _progress = Signal(object, float, int, str)
+    _progress = Signal(object, float, int, str, float)
     _compared = Signal(object, int, int)
 
     def __init__(self, icon: QIcon):
@@ -4228,7 +4228,7 @@ class Window(QMainWindow):
         def failed(exc):
             finish(None)
             self._failed(exc)
-        self.tasks.run(lambda: work(lambda n, total, name: self._progress.emit(dlg, n, total, name), cancel),
+        self.tasks.run(lambda: work(lambda n, total, name, rate=0.0: self._progress.emit(dlg, n, total, name, rate), cancel),
                        finish, failed, quiet=True)
 
     def _part_done(self) -> float | None:
@@ -4249,7 +4249,7 @@ class Window(QMainWindow):
                 return part_done(work)
         return None
 
-    def _show_progress(self, dlg, n: float, total: int, name: str) -> None:
+    def _show_progress(self, dlg, n: float, total: int, name: str, rate: float = 0.0) -> None:
         self._moving = dlg, n, total
         if dlg.isVisible():
             dlg.setMaximum(total * STEPS)          # fine enough to move within one file
@@ -4257,6 +4257,8 @@ class Window(QMainWindow):
             story = getattr(dlg, "_story", "")
             text = f"{story}<br>" if story else ""
             text += tr("{now} av {total}", now=int(n) + 1, total=total) + (f": {name}" if name else "")
+            if rate > 0:
+                text += f" · {speed(rate)}"        # how fast the bytes are coming, while a file is on its way
             if hint := getattr(dlg, "_hint", ""):
                 text += f"<br><small>{hint}</small>"
             dlg.setLabelText(text)

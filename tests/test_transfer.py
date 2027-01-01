@@ -1,3 +1,4 @@
+import time
 import urllib.error
 import urllib.request
 from threading import Event
@@ -56,10 +57,33 @@ def test_one_big_file_moves_the_bar_while_it_comes(tmp_path):
         return httpx.Response(200, json={"originalFileName": "big.mp4", "fileCreatedAt": "2020-01-02T03:04:05Z"})
     seen = []
     done, errors = transfer.export(client(handler), ["a"], tmp_path,
-                                   lambda n, total, name: seen.append(n), Event())
+                                   lambda n, total, name, rate=0.0: seen.append(n), Event())
     assert done == 1 and not errors and (tmp_path / "big.mp4").read_bytes() == big
     assert seen[0] == 0 and seen[-1] == 1               # it starts at the top and ends whole
     assert len(seen) > 2 and any(n != int(n) for n in seen)   # and it moved within the file, not just at the end
+
+
+def test_a_download_says_how_fast_it_goes(tmp_path):
+    """The reports along the way carry the speed, so the dialog can say how fast the file comes."""
+    big = b"x" * (1 << 20)
+    chunks = [big[i:i + 64 * 1024] for i in range(0, len(big), 64 * 1024)]
+
+    class Slow(httpx.SyncByteStream):
+        def __iter__(self):
+            for chunk in chunks:
+                time.sleep(0.005)
+                yield chunk
+
+    def handler(req):
+        if req.url.path.endswith("/original"):
+            return httpx.Response(200, stream=Slow(), headers={"content-length": str(len(big))})
+        return httpx.Response(200, json={"originalFileName": "big.mp4", "fileCreatedAt": "2020-01-02T03:04:05Z"})
+    seen = []
+    done, errors = transfer.export(client(handler), ["a"], tmp_path,
+                                   lambda n, total, name, rate=0.0: seen.append(rate), Event())
+    assert done == 1 and not errors
+    assert seen[0] == 0.0                              # nothing to compare the first report against
+    assert max(seen[1:]) > 0                          # and after that it says how fast it goes
 
 
 def test_a_chunked_download_without_a_length_still_ends_whole(tmp_path):

@@ -98,7 +98,7 @@ Klikk **Låst mappe** i sidelisten for å se dem. Immich lar ikke en API-nøkkel
 
 ## Eksportere
 
-**Dra ut:** velg ett eller flere bilder i rutenettet og dra dem til en mappe i Utforsker, til skrivebordet eller til et annet program. Der du slipper dem, lagres kopier av originalfilene. Originalene blir liggende. Bilder i Immich lastes ned idet du slipper dem, bak en dialog som viser hvor langt det har kommet. Slipp dem i en mappe: noen programmer tar ikke imot filer som må lastes ned først.
+**Dra ut:** velg ett eller flere bilder i rutenettet og dra dem til en mappe i Utforsker, til skrivebordet eller til et annet program. Der du slipper dem, lagres kopier av originalfilene. Originalene blir liggende. Bilder i Immich lastes ned idet du slipper dem, bak en dialog som viser hvor langt det har kommet og hvor fort bytesene kommer. Slipp dem i en mappe: noen programmer tar ikke imot filer som må lastes ned først.
 
 **Eksporter** (Ctrl+Shift+S) lagrer kopier i en mappe du velger. Originalene er urørt. Velg filtype (som originalen, JPEG, PNG, WebP eller TIFF),
 hvor stort bildet skal være, og kvaliteten. I stedet for kvalitet kan du velge hvor stor hver fil får være, for eksempel under 2 MB. ImmiCasa

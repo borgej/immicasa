@@ -7,6 +7,7 @@ import hashlib
 import mimetypes
 import os
 import re
+import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,22 @@ from core.labels import sidecar
 from core.problems import explain
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)       # fromtimestamp() fails before 1970 on Windows
-Progress = Callable[[float, int, str], None]     # done (a file may be half done), total, file name
+Progress = Callable[..., None]         # done (a file may be half done), total, file name — and bytes per second when they are known
+
+
+class Speed:
+    """Bytes per second, measured on the reports along the way: 0.0 until there are two to compare,
+    and again at the start of a new file, where the count starts over."""
+
+    def __init__(self):
+        self._last: tuple[float, str, int] | None = None
+
+    def __call__(self, name: str, done: int) -> float:
+        now, last = time.monotonic(), self._last
+        self._last = (now, name, done)
+        if last is None or last[1] != name or done <= last[2] or now <= last[0]:
+            return 0.0
+        return (done - last[2]) / (now - last[0])
 
 
 def safe_name(name: str) -> str:
@@ -44,6 +60,7 @@ def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Eve
     notes: gets what there is to say about those that were not tried."""
     done, errors, silent = 0, [], 0
     pool, ahead = ThreadPoolExecutor(config.BATCH_WORKERS) if make else None, deque()
+    speed = Speed()
     if make:
         make.stopped = cancel.is_set
 
@@ -65,7 +82,7 @@ def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Eve
                 ahead.append(pool.submit(prepared, ids[n + len(ahead)]))
             got, why, answer = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel,
                                     ahead.popleft() if pool else None,
-                                    lambda name, d, t, n=n: progress(n + (d / t if t else 0.0), len(ids), name),
+                                    lambda name, d, t, n=n: progress(n + (d / t if t else 0.0), len(ids), name, speed(name, d)),
                                     lambda name, n=n: progress(n + 1, len(ids), name))
             done += got
             errors += why

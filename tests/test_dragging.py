@@ -113,6 +113,33 @@ def test_a_dialog_with_falling_pictures_shows_while_they_come(cloud, runs, monke
     assert seen and isinstance(seen[0], real) and seen[0].isVisible() is False   # gone again once the files are there
 
 
+def test_the_dialog_says_how_fast_the_pictures_come(cloud, runs, monkeypatch):  # noqa: F811
+    """While the pictures are on their way, the dialog says how fast they arrive."""
+    from ui.busy import JobDialog
+    seen = []
+    real = JobDialog
+
+    class Seen(real):
+        def __init__(self, title, folder=True, parent=None):
+            super().__init__(title, folder=folder, parent=parent)
+            seen.append(self)
+
+    monkeypatch.setattr("ui.window.JobDialog", Seen)
+    monkeypatch.setattr(dragging, "_holds", lambda: False)
+
+    def coming(_client, _ids, _folder, progress, cancel, _make=None, _notes=None):
+        progress(0.5, 1, "big.mp4", 12 * 2**20)
+        cancel.wait(0.2)                          # let the dialog show it before the files are there
+        return (1, [])
+
+    monkeypatch.setattr("ui.window.transfer.export", coming)
+    win = cloud
+    win.until(lambda: win.box.loaded_assets() and win.box._asset(0, 0))
+    pull(win.box, 0)
+    runs.pop()[0].urls()                         # let go: the fetch runs behind the dialog, and ends
+    assert seen and "MiB/s" in seen[0]._label.text()
+
+
 def test_files_that_are_gone_are_left_out(win, runs):  # noqa: F811
     open_local(win)
     QTest.mouseClick(win.box.viewport(), LEFT, pos=middle(win.box, 0))

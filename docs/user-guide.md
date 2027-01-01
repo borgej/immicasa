@@ -98,7 +98,7 @@ Click **Locked folder** in the side list to see them. Immich does not let an API
 
 ## Exporting
 
-**Drag out:** choose one or more pictures in the grid and drag them to a folder in File Explorer, to the desktop or to another program. Copies of the original files are saved where you let go. The originals stay where they are. Pictures in Immich are downloaded when you let go, behind a dialog that shows how far it has come. Drop them in a folder: some programs do not accept files that have to be downloaded first.
+**Drag out:** choose one or more pictures in the grid and drag them to a folder in File Explorer, to the desktop or to another program. Copies of the original files are saved where you let go. The originals stay where they are. Pictures in Immich are downloaded when you let go, behind a dialog that shows how far it has come and how fast the bytes are coming. Drop them in a folder: some programs do not accept files that have to be downloaded first.
 
 **Export** (Ctrl+Shift+S) saves copies in a folder you choose. The originals are untouched. Choose the file type (same as the original, JPEG,
 PNG, WebP or TIFF), how large the picture is to be, and the quality. Instead of the quality you can choose how large each file may be, for

@@ -24,6 +24,14 @@ def test_the_language_follows_the_choice_or_windows(monkeypatch, windows, choice
     assert language.english is english and language.decimal("1.5") == ("1.5" if english else "1,5")
 
 
+def test_speed_is_written_the_way_the_language_writes_numbers():
+    language.use("no")
+    assert language.speed(12.5 * 2**20) == "12,5 MiB/s" and language.speed(1.5 * 2**30) == "1,5 GiB/s"
+    assert language.speed(512) == "512 B/s" and language.speed(12.5 * 2**10) == "12,5 KiB/s"
+    language.use("en")
+    assert language.speed(12.5 * 2**20) == "12.5 MiB/s" and language.speed(512) == "512 B/s"
+
+
 def test_parts_are_put_in_as_they_are(monkeypatch):
     import core.english
     monkeypatch.setitem(core.english.WORDS, "Søk: {what}", "Search: {what}")
