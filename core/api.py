@@ -268,18 +268,28 @@ class ImmichClient:
             kind = r.headers.get("content-type", "").split(";")[0]
         return {"image/jpeg": ".jpg", "image/webp": ".webp", "image/png": ".png"}.get(kind, "")
 
-    def download(self, asset_id: str, path, cancel) -> bool:
-        """Stream the full picture to `path`. False if cancelled."""
+    def download(self, asset_id: str, path, cancel, got=None) -> bool:
+        """Stream the full picture to `path`. False if cancelled.
+        got(here, whole) tells how much has come while it comes, so a single big file can move the bar too."""
         try:
             with self._http.stream("GET", f"/assets/{asset_id}/original", params={"edited": "true"}) as r:
                 if not r.is_success:
                     raise _refused(r.status_code)
+                whole = int(r.headers.get("content-length") or 0)
+                step = whole // 64 or 512 * 1024          # about 64 reports over the whole file, not one per chunk
+                here, nxt = 0, step
                 with open(path, "wb") as out:
                     for chunk in r.iter_bytes(512 * 1024):
                         if cancel.is_set():
                             return False
                         out.write(chunk)
-            return True
+                        here += len(chunk)
+                        if got and whole and here >= nxt:
+                            got(here, whole)
+                            nxt = here + step
+                if got and whole and here >= whole:
+                    got(whole, whole)
+                return True
         except httpx.HTTPError as exc:
             raise _unreachable(exc) from exc
 

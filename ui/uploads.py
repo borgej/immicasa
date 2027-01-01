@@ -25,6 +25,7 @@ from ui.theme import CAPTION, Button, ShortLabel, font, icon, theme
 
 FILE = Qt.ItemDataRole.UserRole
 WAITING, SENDING, NEW, KNOWN, TRASHED, FAILED, STOPPED = "waiting", "sending", "new", "known", "trashed", "failed", "stopped"
+STEPS = 64                              # the bar is divided this finely within each file, so one big file is no standstill
 TEXTS = {WAITING: tr("Venter"), SENDING: tr("Laster opp …"), NEW: tr("Lastet opp"), KNOWN: tr("Finnes fra før"),
          TRASHED: tr("Finnes fra før, i papirkurven"), STOPPED: tr("Ikke lastet opp")}
 GLYPH = {NEW: "check", KNOWN: "photos", TRASHED: "trash", FAILED: "close", STOPPED: "close"}
@@ -42,6 +43,7 @@ class File:
     row: QListWidgetItem | None = None
     here: tuple[Catalog, str] | None = None     # a picture in the library on this PC, which may get a new name while it waits
     extra: tuple[list[str], str | None] | None = None       # its labels and caption, should it leave the library meanwhile
+    part: float = 0.0                           # how much of this file has been sent, while it is being sent
 
     @property
     def text(self) -> str:
@@ -176,6 +178,8 @@ class Uploads(QFrame):
         self.setFixedWidth(config.UPLOAD_WIDTH)
         self._away = QTimer(self, singleShot=True, interval=config.UPLOAD_SHOWN_MS)
         self._away.timeout.connect(self._leave)
+        self._tick = QTimer(self, interval=300)          # while one file is being sent, the bar must still move
+        self._tick.timeout.connect(self._moving)
         self.hide()
 
     @property
@@ -253,10 +257,18 @@ class Uploads(QFrame):
     def _pump(self) -> None:
         while self._waiting and self._sending < config.UPLOADS_AT_ONCE:
             self._send(self._waiting.popleft())
+        if not self._sending:
+            self._tick.stop()
         self._refresh()
+
+    def _moving(self) -> None:
+        if self._sending:
+            self._refresh()
 
     def _send(self, f: File) -> None:
         self._sending += 1
+        f.part = 0.0
+        self._tick.start()
         self._set(f, SENDING)
         if not self.list.underMouse():
             self.list.scrollToItem(f.row)
@@ -277,7 +289,8 @@ class Uploads(QFrame):
                         file, extra = open(path, "rb"), f.extra
                 if f.picture is None and path.suffix.lower() in config.READABLE:
                     picture = square(path, side)
-                return path, picture, *transfer.send(c, path, album, self._quit, extra, file), ""
+                return path, picture, *transfer.send(c, path, album, self._quit, extra, file,
+                                                     got=lambda d, t: setattr(f, "part", min(1.0, d / t))), ""
             except ReadOnlyError:               # locked while the file was being read
                 return path, picture, STOPPED, "", ""
             except transfer.NotInAlbum as exc:
@@ -307,8 +320,9 @@ class Uploads(QFrame):
 
     def _refresh(self) -> None:
         total, left = len(self.files), self.left
-        self.bar.setMaximum(total)
-        self.bar.setValue(total - left)
+        done = (total - left) + sum(f.part for f in self.files if f.state == SENDING)   # a file may be half sent
+        self.bar.setMaximum(total * STEPS)
+        self.bar.setValue(round(done * STEPS))
         self.bar.setVisible(bool(left))
         self.title.setText(tr("Laster opp {now} av {total}", now=number(total - left + 1), total=number(total)) if left else summary(self.files))
         albums = {f.album[1] for f in self.files if f.album}

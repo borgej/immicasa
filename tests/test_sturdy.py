@@ -100,7 +100,7 @@ def test_an_export_that_is_stopped_in_a_file_is_no_mistake(tmp_path):
         def asset(self, i):
             return {"originalFileName": "a.mp4", "fileCreatedAt": "2024-05-17T12:00:00Z"}
 
-        def download(self, _i, _path, cancel):
+        def download(self, _i, _path, cancel, got=None):
             cancel.set()
             return False
     assert transfer.export(Slow(), ["a", "b"], tmp_path, lambda *_a: None, stop) == (0, []) and not list(tmp_path.iterdir())

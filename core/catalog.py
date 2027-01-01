@@ -1031,12 +1031,22 @@ class Catalog(Faces):
 
     def edited_suffix(self, asset_id: str) -> str: return ""
 
-    def download(self, asset_id: str, path, cancel) -> bool:
+    def download(self, asset_id: str, path, cancel, got=None) -> bool:
         with self.hold(asset_id) as source, open(path, "wb") as out:
+            whole = os.fstat(source.fileno()).st_size if got else 0
+            step = whole // 64 or 1 << 20
+            here, nxt = 0, step
             while chunk := source.read(1 << 20):
                 if cancel.is_set():
                     return False
                 out.write(chunk)
+                if got:
+                    here += len(chunk)
+                    if whole and here >= nxt:
+                        got(here, whole)
+                        nxt = here + step
+            if got and whole:
+                got(whole, whole)
         return True
 
     def url(self, asset_id: str) -> str:

@@ -12,6 +12,14 @@ from core.video import VideoRelay
 UID = "00000000-0000-0000-0000-000000000001"
 
 
+def _chunked(chunks: list[bytes]) -> httpx.SyncByteStream:
+    """A response with no content-length, like a chunked one from a real server."""
+    class Stream(httpx.SyncByteStream):
+        def __iter__(self):
+            yield from chunks
+    return Stream()
+
+
 def client(handler, read_only=False):
     return ImmichClient("http://immich.test", "secret", read_only, httpx.MockTransport(handler))
 
@@ -37,6 +45,50 @@ def test_export_reports_failure_and_leaves_no_partial_file(tmp_path):
         return httpx.Response(200, json={"originalFileName": "a.jpg", "fileCreatedAt": "2020-01-02T03:04:05Z"})
     done, errors = transfer.export(client(handler), ["a"], tmp_path, lambda *a: None, Event())
     assert done == 0 and len(errors) == 1 and not list(tmp_path.iterdir())
+
+
+def test_one_big_file_moves_the_bar_while_it_comes(tmp_path):
+    big = b"x" * (2 * 1024 * 1024)
+
+    def handler(req):
+        if req.url.path.endswith("/original"):
+            return httpx.Response(200, content=big, headers={"content-length": str(len(big))})
+        return httpx.Response(200, json={"originalFileName": "big.mp4", "fileCreatedAt": "2020-01-02T03:04:05Z"})
+    seen = []
+    done, errors = transfer.export(client(handler), ["a"], tmp_path,
+                                   lambda n, total, name: seen.append(n), Event())
+    assert done == 1 and not errors and (tmp_path / "big.mp4").read_bytes() == big
+    assert seen[0] == 0 and seen[-1] == 1               # it starts at the top and ends whole
+    assert len(seen) > 2 and any(n != int(n) for n in seen)   # and it moved within the file, not just at the end
+
+
+def test_a_chunked_download_without_a_length_still_ends_whole(tmp_path):
+    big = b"x" * (2 * 1024 * 1024)
+
+    def handler(req):
+        if req.url.path.endswith("/original"):
+            chunks = [big[i:i + 4096] for i in range(0, len(big), 4096)]
+            return httpx.Response(200, stream=_chunked(chunks))
+        return httpx.Response(200, json={"originalFileName": "big.mp4", "fileCreatedAt": "2020-01-02T03:04:05Z"})
+    seen = []
+    done, errors = transfer.export(client(handler), ["a"], tmp_path,
+                                   lambda n, total, name: seen.append(n), Event())
+    assert done == 1 and not errors and (tmp_path / "big.mp4").read_bytes() == big
+    assert seen == [0, 1]                              # no size: the bar jumps straight to the end, never past it
+
+
+def test_one_big_upload_moves_the_bar_while_it_goes(tmp_path):
+    big = b"x" * (2 * 1024 * 1024)
+    f = tmp_path / "big.mp4"
+    f.write_bytes(big)
+    seen = []
+
+    def handler(req):
+        req.read()
+        return httpx.Response(200, json={"id": "x", "status": "created"})
+    assert transfer.send(client(handler), f, got=lambda d, t: seen.append((d, t))) == ("new", "x")
+    assert seen[-1] == (len(big), len(big)) and len(seen) > 2   # whole at the end, and reports along the way
+    assert any(d != t for d, t in seen)
 
 
 def test_upload(tmp_path):

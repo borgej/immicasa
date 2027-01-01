@@ -22,7 +22,7 @@ from core.labels import sidecar
 from core.problems import explain
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)       # fromtimestamp() fails before 1970 on Windows
-Progress = Callable[[int, int, str], None]      # done, total, file name
+Progress = Callable[[float, int, str], None]     # done (a file may be half done), total, file name
 
 
 def safe_name(name: str) -> str:
@@ -63,7 +63,10 @@ def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Eve
                 break
             while pool and len(ahead) < min(config.BATCH_WORKERS + 1, len(ids) - n):
                 ahead.append(pool.submit(prepared, ids[n + len(ahead)]))
-            got, why, answer = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel, ahead.popleft() if pool else None)
+            got, why, answer = _one(client, asset_id, folder, lambda name, n=n: progress(n, len(ids), name), cancel,
+                                    ahead.popleft() if pool else None,
+                                    lambda name, d, t, n=n: progress(n + (d / t if t else 0.0), len(ids), name),
+                                    lambda name, n=n: progress(n + 1, len(ids), name))
             done += got
             errors += why
             silent = 0 if answer else silent + 1
@@ -77,7 +80,7 @@ def export(client, ids: list[str], folder: Path, progress: Progress, cancel: Eve
     return done, errors
 
 
-def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tuple[bool, list[str], bool]:
+def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made, bytes_got=None, done=None) -> tuple[bool, list[str], bool]:
     """Whether it is there, what went wrong, and whether the server answered."""
     name = asset_id
     try:
@@ -95,11 +98,15 @@ def _one(client, asset_id: str, folder: Path, tell, cancel: Event, made) -> tupl
         path = free_path(folder, name)
         tmp = path.with_name(path.name + ".part")
         try:
-            if tmp.write_bytes(new[0]) if new else client.download(asset_id, tmp, cancel):
+            written = tmp.write_bytes(new[0]) if new else client.download(
+                asset_id, tmp, cancel, (lambda d, t: bytes_got(name, d, t)) if bytes_got else None)
+            if written:
                 os.replace(tmp, path)
                 with contextlib.suppress(OSError, ValueError, OverflowError):   # Windows refuses some very old dates
                     taken = datetime.fromisoformat(info["fileCreatedAt"].replace("Z", "+00:00")).timestamp()
                     os.utime(path, (taken, taken))
+                if done:
+                    done(name)
                 return True, [], True
         finally:
             tmp.unlink(missing_ok=True)
@@ -125,30 +132,46 @@ class NotInAlbum(ValueError):
 
 
 class Stoppable:
-    """An open file that can be cut off, so that closing the app need not wait for a long video."""
+    """An open file that can be cut off, so that closing the app need not wait for a long video.
+    got(here, whole) tells how much has been read while it is read, so one big file can move the bar too."""
 
-    def __init__(self, fh, cancel: Event):
-        self._fh, self._cancel = fh, cancel
+    def __init__(self, fh, cancel: Event, got=None, whole: int = 0):
+        self._fh, self._cancel, self._got, self._whole = fh, cancel, got, whole
+        self._here, self._nxt = 0, whole // 64 or 1 << 20
 
     def read(self, size: int = -1) -> bytes:
         if self._cancel.is_set():
             raise OSError(tr("avbrutt"))
-        return self._fh.read(size)
+        data = self._fh.read(size)
+        if self._got and data and self._whole:
+            self._here += len(data)
+            if self._here >= self._nxt or self._here >= self._whole:
+                self._got(self._here, self._whole)
+                self._nxt = self._here + (self._whole // 64 or 1 << 20)
+        return data
 
     def __getattr__(self, name):
         return getattr(self._fh, name)
 
 
 def send(client, path: Path, album_id: str | None = None, cancel: Event | None = None,
-         extra: tuple | None = None, fh: BinaryIO | None = None) -> tuple[str, str]:
+         extra: tuple | None = None, fh: BinaryIO | None = None, got=None) -> tuple[str, str]:
     """Upload one file, which is only read. extra: its labels, caption, place and time, for a sidecar.
-    fh: the file, if it is open already; it is closed here. Returns "new", "known" or "trashed", and the picture's id in Immich."""
+    fh: the file, if it is open already; it is closed here. got(here, whole) while it is sent, for the bar.
+    Returns "new", "known" or "trashed", and the picture's id in Immich."""
     with fh or path.open("rb") as fh:
         sha = hashlib.file_digest(fh, "sha1").hexdigest()
         fh.seek(0)
         stamp = (EPOCH + timedelta(seconds=os.fstat(fh.fileno()).st_mtime)).isoformat()
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        asset = client.upload_asset(path.name, Stoppable(fh, cancel or Event()), mime, stamp, sha, sidecar(*extra) if extra else None)
+        whole = 0
+        if got:
+            try:
+                whole = os.fstat(fh.fileno()).st_size
+            except (AttributeError, OSError, ValueError):   # not a file on disk: no size to count against
+                got = None
+        asset = client.upload_asset(path.name, Stoppable(fh, cancel or Event(), got, whole), mime, stamp, sha,
+                                    sidecar(*extra) if extra else None)
     known = asset["status"] == "duplicate"
     there = client.asset(asset["id"]) if known else {}
     if there.get("isTrashed"):

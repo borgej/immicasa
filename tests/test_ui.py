@@ -1468,6 +1468,26 @@ def test_single_files_are_sent_without_a_question(win, tmp_path, monkeypatch):
     assert not win.uploads._away.isActive()     # worth reading, so it stays
 
 
+def test_one_big_upload_moves_the_bar_while_it_goes(win, tmp_path, monkeypatch):
+    from core import transfer
+    big = tmp_path / "stor.mp4"
+    big.write_bytes(b"x" * (4 * 1024 * 1024))
+    win.conf["read_only"] = win.client.read_only = False
+    parts, real = [], transfer.send
+
+    def watched(*a, **kw):
+        got = kw.get("got")
+        if got:
+            kw["got"] = lambda d, t: (parts.append(d / t), got(d, t))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(transfer, "send", watched)
+    win.send_files([str(big)])
+    win.until(lambda: parts and not win.uploads.left)
+    assert parts[0] > 0 and parts[-1] == 1 and len(parts) > 3   # it moved within the file, not just at the end
+    assert all(0 < p <= 1 for p in parts)
+
+
 def test_a_folder_asks_first(win, tmp_path, monkeypatch):
     pictures(tmp_path, 2)
     win.conf["read_only"] = win.client.read_only = False

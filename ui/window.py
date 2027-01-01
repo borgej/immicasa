@@ -74,7 +74,7 @@ from ui.suggest import Known, Suggestions, legal, without
 from core.locked import Locked
 from ui.locked import Door, LockedWindow
 from ui.updates import FETCHING as UPDATE_FETCHING, READY, UpdateDialog, Updates
-from ui.uploads import Uploads
+from ui.uploads import SENDING, STEPS, Uploads
 from ui.viewer import Viewer, trash_tip
 from version import __version__
 
@@ -294,7 +294,7 @@ class BackButton(QObject):
 class Window(QMainWindow):
     root = bar = None                           # before they are made, `eventFilter` is asked about others
 
-    _progress = Signal(object, int, int, str)
+    _progress = Signal(object, float, int, str)
     _compared = Signal(object, int, int)
 
     def __init__(self, icon: QIcon):
@@ -4237,7 +4237,8 @@ class Window(QMainWindow):
         if dialog is not None and isValid(dialog) and dialog.isVisible() and total:
             return n / total
         if self.uploads.left:
-            return 1 - self.uploads.left / len(self.uploads.files)
+            files = self.uploads.files
+            return (len(files) - self.uploads.left + sum(f.part for f in files if f.state == SENDING)) / len(files)
         for page in self.twins.values():
             if page.part is not None:
                 return page.part
@@ -4248,14 +4249,14 @@ class Window(QMainWindow):
                 return part_done(work)
         return None
 
-    def _show_progress(self, dlg, n: int, total: int, name: str) -> None:
+    def _show_progress(self, dlg, n: float, total: int, name: str) -> None:
         self._moving = dlg, n, total
         if dlg.isVisible():
-            dlg.setMaximum(total)
-            dlg.setValue(n)
+            dlg.setMaximum(total * STEPS)          # fine enough to move within one file
+            dlg.setValue(round(n * STEPS))
             story = getattr(dlg, "_story", "")
             text = f"{story}<br>" if story else ""
-            text += tr("{now} av {total}", now=n + 1, total=total) + (f": {name}" if name else "")
+            text += tr("{now} av {total}", now=int(n) + 1, total=total) + (f": {name}" if name else "")
             if hint := getattr(dlg, "_hint", ""):
                 text += f"<br><small>{hint}</small>"
             dlg.setLabelText(text)
