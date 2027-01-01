@@ -664,12 +664,13 @@ def test_long_writing_stays_behind_a_click(app):
     facts = info.Facts()
     facts.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     facts.show()
-    long = "En lang tekst som holder på seg " * 8
+    long = "En lang tekst som holder på seg\n" * 8          # real picture writing has its own lines
     facts.show_facts([("text", "Tekst i bildet", long, None)])
     one = facts.findChildren(info.Fold)
     whole = [w for w in facts.findChildren(QLabel) if w.text() == long and not isinstance(w, info.Fold)]
     assert len(one) == 1 and one[0].text() == long and not one[0].isHidden() and one[0].toolTip() == long
     assert len(whole) == 1 and whole[0].isHidden()                                # the rest behind a click
+    assert one[0].sizeHint().height() <= one[0].fontMetrics().height()           # one line, not every line of the text
     QApplication.sendEvent(one[0], QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(5, 5), QPointF(5, 5),
                                                Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
     assert one[0].isHidden() and not whole[0].isHidden()

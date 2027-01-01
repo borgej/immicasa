@@ -256,8 +256,12 @@ class ShortLabel(QLabel):
         super().setText(text)
         self.setToolTip(text)
 
+    def sizeHint(self) -> QSize:
+        one = self.fontMetrics().height() + self.contentsMargins().top() + self.contentsMargins().bottom()
+        return QSize(super().sizeHint().width(), one)   # it draws one line, so it takes one line
+
     def minimumSizeHint(self) -> QSize:
-        return QSize(40, super().minimumSizeHint().height())
+        return QSize(40, self.fontMetrics().height())
 
     def paintEvent(self, _e) -> None:
         p, room = QPainter(self), self.contentsRect()
