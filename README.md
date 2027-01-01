@@ -65,6 +65,7 @@ In English and Norwegian. Read the [user guide](docs/user-guide.md) ([på norsk]
 
 - Works just as well without Immich: then there is nothing about Immich to see. Add a server in the settings when you want one.
 - Finding faces, text and content goes on in the background, one after the other. You see how far it has come in the side list and on the button in the taskbar, and can pause it.
+- A search field in the settings finds a setting while you type.
 - A glass look in light and dark, with the colours of the pictures behind it. It can be turned off.
 - The words follow the Windows text size, so everything grows when you make text bigger in Windows.
 - English and Norwegian, and shortcuts for nearly everything.
@@ -153,13 +154,16 @@ Choose several pictures to put them together:
 Make a movie from them too: a GIF that plays everywhere, or a smaller MP4. You choose how long each
 picture shows and the size, and the movie is saved as a new file — the originals are never touched.
 
-Old paper photos are scanned in a wizard: open **Scan paper photos** from the *More* menu, choose
-the scanner and its settings, put the photos on the glass and press **Scan**. ImmiCasa finds every
-picture, straightens and cuts it out, and turns it the right way up. Look over the pictures it was
-unsure about - drag the corners, turn the picture with the buttons under the preview (or Ctrl+Left
-and Ctrl+Right), flip it, draw a frame for one that was missed - then save them all as files of
-their own, with a folder, a name and a date of your choice, and bring back colours that have faded,
-in a copy. A sheet you scanned earlier can be opened instead.
+Old paper photos are scanned in a wizard: open **Scan paper photos** from the three dots at the
+top right, choose the scanner and its settings, put the photos on the glass and press **Scan**.
+ImmiCasa finds every picture, straightens and cuts it out, and turns it the right way up. Look over
+the pictures it was unsure about - drag the corners, turn the selected picture with the buttons
+under the preview (or Ctrl+Left and Ctrl+Right), flip it, draw a frame for one that was missed -
+and the preview follows **Include the white frame** and **Bring back the colors**, which makes
+faded colours stronger in the copy, never in the scan. Then save them all as files of their own,
+with a folder, a name and a date of your choice. A sheet you scanned earlier can be opened
+instead. The scanner is reached through the scanner support built into Windows, so no other
+program is needed.
 
 ![Reviewing the pictures found on the scanner glass](docs/skann.jpg)
 
@@ -212,10 +216,6 @@ The last one makes `dist\ImmiCasa.exe`, one file that runs without Python. The t
 ## Planned
 
 The order may change, and there are no dates.
-
-**Next**
-
-- **Text size** that follows the setting in Windows.
 
 **Later**
 

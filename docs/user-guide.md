@@ -264,8 +264,10 @@ Scan old paper photos - several at a time - on a flatbed scanner. Open **Scan pa
 the three-dot button (*More choices*) and follow the wizard:
 
 1. **Scanner.** Choose the scanner from the list, and press **Find scanners** again if it was
-   switched on after the window opened. The scanner must be switched on and connected to the PC.
-   A sheet you scanned earlier with another program can be opened instead.
+   switched on after the window opened. The scanner must be switched on and connected to the PC,
+   and Windows must see it. ImmiCasa uses the scanner support built into Windows (WIA), so no
+   other program is needed. A sheet you scanned earlier with another program can be opened
+   instead.
 2. **Settings.** Choose the resolution (150, 200, 300 or 600 dpi; 300 dpi suits most paper photos)
    and the colour mode (colour, grayscale or black and white). Your choices are kept for the next
    time.
@@ -282,7 +284,7 @@ the three-dot button (*More choices*) and follow the wizard:
      **Turn right** (or Ctrl+Left and Ctrl+Right) turn the selected picture, and **Flip** mirrors it.
    - **Include the white frame** keeps the white edge around a photo; without it the picture is cut
      at its own edge. **Bring back the colors** makes faded colours stronger - in the copy, never in
-     the scan itself.
+     the scan itself. The preview shows how the selected picture will be saved with the choices.
    - Choose the folder, the name and the date for the whole pile, and press **Save all**. Every
      picture becomes its own file, with the date in it, and the scan you started from is kept as it
      is.
@@ -324,7 +326,7 @@ place and caption in the app. Fields about how the file is laid out, and the cam
 
 ## Settings
 
-The settings (Ctrl+, or the cogwheel at the top right) have nine pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer**, **Local data** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size and whether their names are shown under them, how large pictures are shown,
+The settings (Ctrl+, or the cogwheel at the top right) have ten pages: **General**, **Viewing**, **People**, **Smart search**, **Text in pictures**, **Screenshots**, **Files and Explorer**, **Local data**, **Backup** and **Immich**. There you choose extra keys for the next and previous picture, whether all thumbnails are the same size and whether their names are shown under them, how large pictures are shown,
 how you zoom to an area, video, full screen on the second display, the order of people, face recognition, and the default gamma. The default gamma only changes the view, never the pictures.
 
 A search field above the list on the left filters the pages while you type. The entries that do not match are hidden, the first match is shown, and its page heading is marked with the accent colour. Press Esc to clear the field; press it once more to close the settings.

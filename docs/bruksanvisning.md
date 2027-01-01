@@ -262,8 +262,9 @@ Skann gamle papirbilder — flere ad gangen — på en flatskanner. Åpne **Skan
 tre prikkene («Flere valg») og følg veiviseren:
 
 1. **Skanner.** Velg skanneren i listen, og trykk **Finn skannere** igjen hvis den ble slått på etter
-   at vinduet ble åpnet. Skanneren må være slått på og koblet til PC-en. Et ark du skannet tidligere
-   med et annet program, kan åpnes i stedet.
+   at vinduet ble åpnet. Skanneren må være slått på og koblet til PC-en, og Windows må se den.
+   ImmiCasa bruker skannerstøtten som er innebygd i Windows (WIA), så du trenger ikke noe annet
+   program. Et ark du skannet tidligere med et annet program, kan åpnes i stedet.
 2. **Innstillinger.** Velg oppløsning (150, 200, 300 eller 600 dpi; 300 dpi passer til de fleste
    papirbilder) og fargemodus (farger, gråtoner eller svart-hvitt). Valgene huskes til neste gang.
 3. **Skann.** Legg papirbildene på glasset med litt luft mellom seg, lukk lokket og trykk **Skann**.
@@ -278,7 +279,8 @@ tre prikkene («Flere valg») og følg veiviseren:
      trykk Enter for å godkjenne, og piltastene for å gå til neste. **Snu venstre** og **Snu høyre**
      (eller Ctrl+venstre og Ctrl+høyre) snur det valgte bildet, og **Speilvend** speiler det.
    - «Ta med den hvite rammen» beholder den hvite kanten rundt bildet; uten den klippes bildet ved
-     kanten selv. «Gjenopprett farger» gjør falmede farger sterkere — i kopien, aldri i skanningen selv.
+     kanten selv. «Gjenopprett farger» gjør falmede farger sterkere — i kopien, aldri i skanningen
+     selv. Forhåndsvisningen viser hvordan det valgte bildet blir lagret med valgene.
    - Velg mappe, filnavn og dato for hele bunken, og trykk «Lagre alle». Hvert bilde blir sin egen
      fil med datoen i, og skanningen du startet fra beholdes som den er.
 
@@ -319,7 +321,7 @@ bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne n
 
 ## Innstillinger
 
-Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har ni sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker**, **Lokale data** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store og om navnene skal vises under dem, hvor store bildene vises,
+Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har ti sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker**, **Lokale data**, **Sikkerhetskopi** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store og om navnene skal vises under dem, hvor store bildene vises,
 hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
 
 Et søkefelt over listen til venstre filtrerer sidene mens du skriver. Oppføringer som ikke matcher, blir skjult, det første treffet vises, og sidens overskrift merkes med farge. Trykk Esc for å tømme feltet; trykker du en gang til, lukkes innstillingene.
