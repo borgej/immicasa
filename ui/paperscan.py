@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QFileDialog, QGridLayout, QHBoxLayout, QLabel, QL
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from core import config, flatbed, paperscan
-from core.language import tr
+from core.language import many, tr
 from ui import render
 from ui.day import DayField
 from ui.dialogs import buttons
@@ -320,8 +320,10 @@ class ScanView(QWidget):
 class ScanDialog(Dialog):
     """The wizard for paper photos: choose the scanner and its settings, scan the glass, review the
     pictures (starting with the ones ImmiCasa is unsure about), and save each as its own file.
-    With an `image` already at hand the review and save page is shown straight away. The settings
-    for the next batch are in `look`, and how many were saved in `saved`."""
+    With an `image` already at hand the review and save page is shown straight away. A saved batch
+    is followed by the next: the wizard stays open and goes back to the glass, so batch after batch
+    can be scanned. The settings for the next batch are in `look`, and the running total of the
+    copies saved in `saved`."""
 
     STEPS = 4
 
@@ -347,6 +349,7 @@ class ScanDialog(Dialog):
         self.destroyed.connect(lambda *_: [e.set() for e in stops if e is not None])
         self._temp_dir: Path | None = None
         self.device: flatbed.Device | None = None
+        self._scanned = False                     # the batch came from the glass, so the next one follows
         self.tasks = Tasks(self)
 
         self._wizard = image is None
@@ -697,6 +700,7 @@ class ScanDialog(Dialog):
         self._show_scanning(True)
         self.scan_note.setText(tr("Skanner …"))
         device, look, stop = self.device, replace(self.look), self._stop
+        self._scanned = True
 
         def work():
             path = flatbed.acquire(device, look.dpi, look.colour, target, stop=stop)
@@ -984,10 +988,13 @@ class ScanDialog(Dialog):
             self._saving = False
             self.yes.setEnabled(True)
             self.view.setEnabled(True)
-            self.saved, errors = result
+            saved, errors = result
+            self.saved += saved
             if not errors:
-                return self.accept()
-            text = (tr("{saved} av {total} ble lagret.", saved=self.saved, total=total) if self.saved
+                if self._scanned:
+                    return self._next_batch()        # the glass is ready for the next batch
+                return self.accept()                 # a sheet reviewed on its own: one and done
+            text = (tr("{saved} av {total} ble lagret.", saved=saved, total=total) if saved
                     else tr("Ingen av bildene ble lagret."))
             return Message.warning(self, tr("Fotoskanning"), text + "\n" + "\n".join(errors))
 
@@ -998,3 +1005,15 @@ class ScanDialog(Dialog):
             Message.warning(self, tr("Fotoskanning"), tr("Kunne ikke lagre: {why}", why=exc))
 
         self.tasks.run(work, done, failed)
+
+    def _next_batch(self) -> None:
+        """The copies are written and the glass is empty again: back to the scan page with the same
+        scanner and settings, ready for the next batch. The wizard closes only through Avbryt."""
+        self.image = QImage()
+        self._small = QImage()
+        self._scale = 1.0
+        self.frames = []
+        self.view.set_image(QImage())
+        self.view.set_frames([])
+        self._go(2)
+        self.scan_note.setText(many(self.saved, "1 kopi er lagret.", "{n} kopier er lagret."))

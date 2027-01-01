@@ -340,10 +340,40 @@ def test_the_wizard_scans_reviews_and_saves(app, fake_scanner, tmp_path, monkeyp
     out = tmp_path / "ut"
     d.where.setText(str(out))
     QTest.mouseClick(d.yes, Qt.MouseButton.LeftButton)
-    assert settled(d)
-    assert d.saved == 2 and d.result() == QDialog.DialogCode.Accepted
+    assert until(lambda: d.saved == 2 and d.pages.currentIndex() == 2)
+    assert d.isVisible() and not d._closed              # the wizard stays open for the next batch
+    assert d.scan_note.text() == tr("{n} kopier er lagret.", n=2)
     assert len(list(out.glob("*.jpg"))) == 2
     assert d.look.scanner == "canon-2" and d.look.dpi == 600 and d.look.colour == "color"
+    d.reject()
+
+
+def test_a_second_batch_can_be_scanned_after_saving(app, fake_scanner, tmp_path, monkeypatch):
+    """Batch after batch without starting the wizard over: every save goes back to the glass."""
+    img = sheet(700, 500)
+    photo(img, 420, 250, 280, 200)
+    data = glass_file(tmp_path, img)
+
+    def acquire(device, dpi, colour, target, stop=None, timeout=None):
+        Path(target).write_bytes(data)
+        return target
+
+    monkeypatch.setattr(flatbed, "acquire", acquire)
+    d = wizard()
+    QTest.mouseClick(d.pick_next, Qt.MouseButton.LeftButton)
+    QTest.mouseClick(d.settings_next, Qt.MouseButton.LeftButton)
+    out = tmp_path / "ut"
+    for batch in (1, 2):
+        QTest.mouseClick(d.scan_go, Qt.MouseButton.LeftButton)
+        assert until(lambda: d.pages.currentIndex() == 3 and len(d.frames) == 1)
+        d.where.setText(str(out))
+        QTest.mouseClick(d.yes, Qt.MouseButton.LeftButton)
+        assert until(lambda: d.saved == batch and d.pages.currentIndex() == 2)
+    assert d.isVisible() and not d._closed
+    assert d.scan_note.text() == tr("{n} kopier er lagret.", n=2)
+    assert len(list(out.glob("*.jpg"))) == 2            # the second batch gets names of its own
+    assert d.look.folder == str(out) and d.look.scanner == "epson-1"
+    d.reject()
 
 
 def test_an_empty_glass_is_told_in_the_window(app, fake_scanner, tmp_path, monkeypatch):
@@ -525,7 +555,23 @@ def test_a_sheet_scanned_earlier_can_be_opened_instead(app, tmp_path, monkeypatc
     assert d.saved == 2
 
 
-def test_an_unreadable_file_opened_instead_is_explained(app, tmp_path, monkeypatch):
+def test_opening_a_sheet_after_picking_a_scanner_is_one_and_done(app, tmp_path, monkeypatch):
+    """A scanner was chosen first, but the sheet opened by hand is still a single review: it closes."""
+    monkeypatch.setattr(flatbed, "available", lambda stop=None, timeout=None: [flatbed.Device("epson-1", "Epson")])
+    src = tmp_path / "ark.png"
+    scanned().save(str(src), "PNG")
+    monkeypatch.setattr(scan_ui.QFileDialog, "getOpenFileName", lambda *_a, **_k: (str(src), ""))
+    d = wizard()
+    QTest.mouseClick(d.pick_next, Qt.MouseButton.LeftButton)      # a scanner is chosen: device is set
+    assert d.device is not None
+    QTest.mouseClick(d.open_file, Qt.MouseButton.LeftButton)
+    assert until(lambda: d.pages.currentIndex() == 3 and len(d.frames) == 2)
+    assert not d._scanned                                         # an opened sheet is not a scan of the glass
+    out = tmp_path / "ut"
+    d.where.setText(str(out))
+    QTest.mouseClick(d.yes, Qt.MouseButton.LeftButton)
+    assert settled(d)
+    assert d.saved == 2 and d.result() == QDialog.DialogCode.Accepted
     said = []
     monkeypatch.setattr(flatbed, "available", lambda stop=None, timeout=None: [])
     monkeypatch.setattr(scan_ui.Message, "warning", lambda parent, title, text: said.append(text))

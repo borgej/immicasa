@@ -4633,16 +4633,16 @@ class Window(QMainWindow):
     def paper_scan(self) -> None:
         """Old paper photos on the scanner glass: choose the scanner and its settings, scan, find the
         pictures, straighten them and save each as its own file. Only copies are written; the scan
-        itself is never changed."""
+        itself is never changed. Batch follows batch until the wizard is closed."""
         dialog = paperscan.ScanDialog(self, None, paperscan.Look.kept(self.conf["scan"]))
-        yes, look, saved = dialog.exec(), dialog.look, dialog.saved
+        dialog.exec()
+        saved, look = dialog.saved, dialog.look
         dialog.deleteLater()
-        if not yes:
+        if not saved:
             return self.box.setFocus()
         self.conf["scan"] = look.stored
         self._save_soon.start()
-        if saved:
-            self.toast(many(saved, "1 kopi er lagret.", "{n} kopier er lagret."))
+        self.toast(many(saved, "1 kopi er lagret.", "{n} kopier er lagret."))
 
     def paste(self) -> None:
         paths = self._paths(QApplication.clipboard().mimeData())

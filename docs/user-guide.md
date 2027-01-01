@@ -288,6 +288,10 @@ the three-dot button (*More choices*) and follow the wizard:
    - Choose the folder, the name and the date for the whole pile, and press **Save all**. Every
      picture becomes its own file, with the date in it, and the scan you started from is kept as it
      is.
+   - After a save the wizard returns to the **Scan** page with the same scanner and settings, so you
+     can put the next photos on the glass and scan batch after batch. It closes only with **Cancel**
+     or by closing the window, and the note on the scan page keeps a running total of the copies
+     saved.
 
 The copies are ordinary pictures: you can put them in a folder ImmiCasa watches, or upload them to
 Immich, like any other.

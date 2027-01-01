@@ -283,6 +283,10 @@ tre prikkene («Flere valg») og følg veiviseren:
      selv. Forhåndsvisningen viser hvordan det valgte bildet blir lagret med valgene.
    - Velg mappe, filnavn og dato for hele bunken, og trykk «Lagre alle». Hvert bilde blir sin egen
      fil med datoen i, og skanningen du startet fra beholdes som den er.
+   - Etter en lagring går veiviseren tilbake til **Skann**-siden med samme skanner og innstillinger,
+     slik at du kan legge de neste bildene på glasset og skanne bunt for bunt. Den lukkes bare med
+     «Avbryt» eller når du lukker vinduet, og notaten på skann-siden viser hvor mange kopier som er
+     lagret til sammen.
 
 Kopiene er vanlige bilder: du kan legge dem i en mappe ImmiCasa holder oppdatert, eller laste dem opp
 til Immich, som ethvert annet bilde.

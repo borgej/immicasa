@@ -161,9 +161,10 @@ the pictures it was unsure about - drag the corners, turn the selected picture w
 under the preview (or Ctrl+Left and Ctrl+Right), flip it, draw a frame for one that was missed -
 and the preview follows **Include the white frame** and **Bring back the colors**, which makes
 faded colours stronger in the copy, never in the scan. Then save them all as files of their own,
-with a folder, a name and a date of your choice. A sheet you scanned earlier can be opened
-instead. The scanner is reached through the scanner support built into Windows, so no other
-program is needed.
+with a folder, a name and a date of your choice. The wizard then goes back to the glass with the
+same scanner and settings, so you can scan batch after batch; it closes only when you cancel. A
+sheet you scanned earlier can be opened instead. The scanner is reached through the scanner
+support built into Windows, so no other program is needed.
 
 ![Reviewing the pictures found on the scanner glass](docs/skann.jpg)
 
