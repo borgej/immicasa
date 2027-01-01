@@ -1792,7 +1792,7 @@ WORDS: dict[str, str] = {
     "&Last ned {size} og start": "&Download {size} and start",
     "Datoen er som før.": "The date is as it was.",
     "&Skann papirbilder …": "&Scan paper photos …",
-    "Papirskanning": "Paper scanning",
+    "Fotoskanning": "Photo scanning",
     "Velg et skannet ark": "Choose a scanned sheet",
     "Bilder (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)": "Pictures (*.jpg *.jpeg *.png *.bmp *.tif *.tiff *.webp)",
     "Det skannede arket kunne ikke leses.": "The scanned sheet could not be read.",

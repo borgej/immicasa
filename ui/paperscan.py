@@ -327,7 +327,7 @@ class ScanDialog(Dialog):
 
     def __init__(self, parent, image: QImage | None = None, last: Look | None = None):
         super().__init__(parent)
-        self.setWindowTitle(tr("Papirskanning"))
+        self.setWindowTitle(tr("Fotoskanning"))
         self.look = replace(last) if last is not None else Look()
         self.image = QImage()
         self._small = QImage()
@@ -533,7 +533,7 @@ class ScanDialog(Dialog):
             return
         image = render.in_file(where)
         if image.isNull():
-            return Message.warning(self, tr("Papirskanning"), tr("Det skannede arket kunne ikke leses."))
+            return Message.warning(self, tr("Fotoskanning"), tr("Det skannede arket kunne ikke leses."))
         self._set_image(image)
         self._go(3)
 
@@ -965,9 +965,9 @@ class ScanDialog(Dialog):
         if self._saving:
             return
         if not self.frames:
-            return Message.warning(self, tr("Papirskanning"), tr("Ingen rammer å lagre."))
+            return Message.warning(self, tr("Fotoskanning"), tr("Ingen rammer å lagre."))
         if not self.where.text().strip():
-            return Message.warning(self, tr("Papirskanning"), tr("Velg en mappe å lagre i."))
+            return Message.warning(self, tr("Fotoskanning"), tr("Velg en mappe å lagre i."))
         self.look = self._look()
         moment = self.day.date().toString("yyyy-MM-dd") + "T12:00:00"     # ISO 8601, the way the rest of the app writes it
         frames = [paperscan.Frame(list(f.corners), f.angle, f.turn, f.mirror, f.sure) for f in self.frames]
@@ -989,12 +989,12 @@ class ScanDialog(Dialog):
                 return self.accept()
             text = (tr("{saved} av {total} ble lagret.", saved=self.saved, total=total) if self.saved
                     else tr("Ingen av bildene ble lagret."))
-            return Message.warning(self, tr("Papirskanning"), text + "\n" + "\n".join(errors))
+            return Message.warning(self, tr("Fotoskanning"), text + "\n" + "\n".join(errors))
 
         def failed(exc):
             self._saving = False
             self.yes.setEnabled(True)
             self.view.setEnabled(True)
-            Message.warning(self, tr("Papirskanning"), tr("Kunne ikke lagre: {why}", why=exc))
+            Message.warning(self, tr("Fotoskanning"), tr("Kunne ikke lagre: {why}", why=exc))
 
         self.tasks.run(work, done, failed)

@@ -62,6 +62,10 @@ def settled(d, ms=5000):
     return False
 
 
+def test_the_window_is_called_photo_scanning(dlg):
+    assert dlg.windowTitle() == tr("Fotoskanning")
+
+
 def test_it_finds_the_photos_on_the_glass(dlg):
     assert len(dlg.frames) == 2
     assert all(f.sure for f in dlg.frames)          # both lie with room to spare: no second look needed
