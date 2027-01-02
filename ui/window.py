@@ -107,6 +107,9 @@ class Comparing:
         return lambda: self._make(cancel), cancel
 
 
+SEARCHES = "searches", "searches_immich"        # what was searched for lately, in the settings
+
+
 class Hits:
     """What fetches the hits on the PC, and the words they were found with."""
 
@@ -762,6 +765,7 @@ class Window(QMainWindow):
         self.suggestions.again.connect(self._search_again)
         self.suggestions.opened.connect(self._open_named)
         self.suggestions.dropped.connect(self._forget_search)
+        self.suggestions.emptied.connect(self._forget_searches)
         self.suggestions.passed.connect(self.box.setFocus)
         self.search.installEventFilter(self)
         self.viewer.caption.setAcceptDrops(False)       # and what is inside it, see there
@@ -1763,6 +1767,8 @@ class Window(QMainWindow):
             was = dict(self.conf)
             self.conf.update(dialog.values())
             settings.save(self.conf)
+            if not self.conf["keep_searches"]:
+                self._empty_searches()
             prefs.use(self.conf)
             if (self.conf["glass"], self.conf["theme"], glass.on()) != before_glass:
                 set_mode(self.conf["theme"])
@@ -3061,7 +3067,7 @@ class Window(QMainWindow):
         self.suggestions.offer(every=True)      # the words that are there go when the user types
 
     def _searches(self) -> list[list]:
-        return legal(self.conf[self._searches_key])[:SEARCHES_KEPT] if self.client else []
+        return legal(self.conf[self._searches_key])[:SEARCHES_KEPT] if self.client and self.conf["keep_searches"] else []
 
     def _said_where(self, where) -> str:
         """Nothing for the ordinary place."""
@@ -3076,12 +3082,15 @@ class Window(QMainWindow):
     def _store_searches(self, make) -> None:
         """Another window may have searched for something since this one started."""
         key = self._searches_key
+        if not settings.stored_choice("keep_searches"):         # turned off in another window
+            self.conf.update({"keep_searches": False} | {k: [] for k in SEARCHES})
+            return
         self.conf[key] = make(legal(settings.stored_list(key)))[:SEARCHES_KEPT]
         settings.save(self.conf)
 
     def _keep_search(self, words: str) -> None:
         where = self.where.currentData() if self.local else self.mode.currentIndex()
-        if words and self._searches()[:1] != [[words, where]]:
+        if words and self.conf["keep_searches"] and self._searches()[:1] != [[words, where]]:
             self._store_searches(lambda stored: [[words, where], *without(stored, words, where)])
 
     def _hits_used(self) -> None:
@@ -3093,6 +3102,27 @@ class Window(QMainWindow):
 
     def _forget_search(self, words: str, where) -> None:
         self._store_searches(lambda stored: without(stored, words, where))
+
+    def _forget_searches(self) -> None:
+        """All of them, both for the PC and for Immich."""
+        kept = {key: legal(settings.stored_list(key)) for key in SEARCHES}
+        before = None if self._regret_ends else self._regret        # a change to many files can still be undone after this
+
+        def back() -> None:
+            self._regret = before
+            if not self.conf["keep_searches"] or not settings.stored_choice("keep_searches"):
+                return
+            for key, old in kept.items():       # below what was searched for meanwhile
+                now = legal(settings.stored_list(key))
+                there = {(words.casefold(), where) for words, where in now}
+                self.conf[key] = [*now, *(o for o in old if (o[0].casefold(), o[1]) not in there)][:SEARCHES_KEPT]
+            settings.save(self.conf, SEARCHES)
+        self._empty_searches()
+        self.toast(tr("Alle tidligere søk er fjernet."), back)
+
+    def _empty_searches(self) -> None:
+        self.conf.update({key: [] for key in SEARCHES})
+        settings.save(self.conf, SEARCHES)
 
     def _search_again(self, words: str, where) -> None:
         self._pause.stop()

@@ -13,7 +13,7 @@ DEFAULTS = {"source": "", "offered": False, "server": "", "read_only": True, "ce
             "gamma": 1.0, "key_next": "", "key_previous": "", "zoom_area": "middle", "fit": "whole", "keep_zoom": False, "crisp": False, "autoplay": True, "loop": False, "second_screen": False,
             "volume": 100, "muted": False, "sort": "newest", "colours": False, "in_files": False, "faces": "", "faces_paused": False, "faces_after": "", "faces_immich": True, "faces_model": "buffalo_l", "content": False, "content_paused": False, "content_after": False, "content_model": LOOK_USUAL, "content_near": LOOK_NEAR, "content_most": LOOK_MOST, "content_like": LOOK_LIKE, "content_best": True, "text": False, "text_paused": False, "text_model": "small", "text_sure": READ_SHOW, "text_film": False, "text_film_sure": READ_FILM_SHOW, "text_film_every": READ_FILM_GAP_S, "text_film_most": READ_FILM_MOST, "faces_sure": FACE_SURE, "faces_small": FACE_SMALL, "faces_film_sure": FACE_SURE, "faces_film_small": FACE_SMALL,
             "faces_film_every": FACE_FILM_GAP_S, "faces_film_most": FACE_FILM_MOST, "faces_same": FACE_SAME, "faces_group": FACE_GROUP, "window": "",
-            "shapes": [], "searches": [], "searches_immich": [], "setups": [], "export": {}, "print": {}, "anim": {}, "scan": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_immich": False, "shots": False, "shots_label": "", "shots_folders": [], "hide_names": "Skjermbilde*; Screenshot*"}
+            "shapes": [], "searches": [], "searches_immich": [], "keep_searches": True, "setups": [], "export": {}, "print": {}, "anim": {}, "scan": {}, "map_tiles": "", "map_search": "", "updates": True, "updates_auto": False, "hide": False, "hide_immich": False, "shots": False, "shots_label": "", "shots_folders": [], "hide_names": "Skjermbilde*; Screenshot*"}
 
 
 def data_dir() -> Path:
@@ -69,14 +69,19 @@ def stored_list(key: str) -> list:
     return value if isinstance(value, list) else []
 
 
-def save(values: dict) -> bool:
+def stored_choice(key: str) -> bool:
+    """The same for something that is on or off."""
+    return bool(_stored().get(key, DEFAULTS[key]))
+
+
+def save(values: dict, always: tuple = ()) -> bool:
     """False if they could not be stored. They still hold until the app is closed, so nothing has to stop because of it.
     Only what was changed here is written: an older window that is still open, or an older version of the app, must not put
-    back what was there when it started."""
+    back what was there when it started. always: these too, as another window may have written others there."""
     try:
         path, known = data_dir() / "settings.json", _known.get(str(data_dir()), {})
         stored = _stored()
-        text = json.dumps({**stored, **{k: v for k, v in values.items() if k not in stored or k not in known or known[k] != v}}, indent=2)
+        text = json.dumps({**stored, **{k: v for k, v in values.items() if k in always or k not in stored or k not in known or known[k] != v}}, indent=2)
         _write(path, text)
         _known[str(data_dir())] = {**known, **values}      # merged: a partial save must not make the next one write what it does not hold
         _write(path.with_suffix(".bak"), text)

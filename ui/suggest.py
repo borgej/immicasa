@@ -15,6 +15,7 @@ from ui.theme import CAPTION, font, paint_icon, theme
 
 EDGE, CROSS = 5, 32                             # around the rows, and the width of the cross at the end of one
 WHAT = Qt.ItemDataRole.UserRole
+FORGET = ("forget",)                          # the spec of the last row, which removes all that was searched for lately
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,9 @@ class _Row(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(t.hover)
             p.drawRoundedRect(r, 5, 5)
+        if isinstance(what, Known) and what.spec == FORGET:
+            p.setPen(t.line)
+            p.drawLine(r.left() + 10, r.top(), r.right() - 10, r.top())
         middle, right = r.center().y() + 1, r.right() - 10
         paint_icon(p, what.glyph if isinstance(what, Known) else "history", QRectF(r.left() + 10, middle - 8, 16, 16), t.muted)
         if not isinstance(what, Known):
@@ -97,6 +101,7 @@ class Suggestions(QListWidget):
     """The keyboard stays in the field all the time. Nothing is chosen until the user goes down in the list."""
     again = Signal(str, object)                 # words, and where
     opened = Signal(object)                     # the spec of a Known
+    emptied = Signal()                          # none of them are to be remembered any more
     dropped = Signal(str, object)               # words, and where: not to be remembered any more
     passed = Signal()                           # down, from the last row
 
@@ -127,6 +132,8 @@ class Suggestions(QListWidget):
         words = typed.casefold()
         lately = [s for s in self._lately() if words in s[0].casefold() and words != s[0].casefold()]
         rows = [*(lately[:SUGGEST_LATELY] if typed else lately), *ranked(typed, self._known, SUGGEST_NAMES)]
+        if lately:
+            rows.append(Known(tr("Fjern alle tidligere søk"), "", "trash", FORGET))
         self.clear()
         self.on_cross = -1
         for what in rows:
@@ -157,13 +164,17 @@ class Suggestions(QListWidget):
     def choose(self, item: QListWidgetItem) -> None:
         what = item.data(WHAT)
         self.hide()
+        if isinstance(what, Known) and what.spec == FORGET:
+            return self.emptied.emit()
         self.opened.emit(what.spec) if isinstance(what, Known) else self.again.emit(*what)
 
     def drop(self, item: QListWidgetItem) -> None:
         self.dropped.emit(*item.data(WHAT))
         row = self.row(item)
         self.offer()
-        self.setCurrentRow(min(row, self.count() - 1))
+        while row >= 0 and (row >= self.count() or isinstance(self.item(row).data(WHAT), Known)):
+            row -= 1                            # to another search, and never to what removes them all
+        self.setCurrentRow(row)
 
     # ---- the mouse
     def _at(self, pos: QPoint) -> tuple[QListWidgetItem | None, bool]:

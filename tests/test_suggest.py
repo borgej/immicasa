@@ -1,4 +1,5 @@
 """Below the search field: what was searched for lately, and names in the library that begin the same way."""
+import json
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFocusEvent
@@ -11,6 +12,7 @@ from tests.test_ui import app  # noqa: F401
 from tests.test_ui_local import open_local, win  # noqa: F401
 from ui.suggest import WHAT, Known, legal, ranked, without
 
+CLEAR = "Fjern alle tidligere søk"                            # the last row, when something was searched for
 DOWN, UP, ENTER, ESC, DELETE = Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_Return, Qt.Key.Key_Escape, Qt.Key.Key_Delete
 
 
@@ -33,7 +35,7 @@ def leave(w):
 
 def shown(win):  # noqa: F811
     box = win.suggestions
-    return [] if box.isHidden() else [box.item(i).text() for i in range(box.count())]
+    return [] if box.isHidden() else [box.item(i).text() for i in range(box.count()) if box.item(i).text() != CLEAR]
 
 
 def test_eight_are_remembered_and_each_can_be_removed(some):
@@ -196,3 +198,87 @@ def test_the_first_row_stays_when_the_user_goes_down_in_a_short_list(win):  # no
         QTest.keyClick(win.search, Qt.Key.Key_Down)
     s = win.suggestions
     assert s.currentRow() == 1 and s.verticalScrollBar().maximum() == 0 and s.visualItemRect(s.item(0)).top() == 0
+
+
+def test_all_can_be_removed_at_once_and_brought_back(some):
+    w, box = some, some.suggestions
+    w.conf["searches_immich"] = [["båt", 0]]
+    settings.save(w.conf)
+    w.search.setFocus()
+    w.search.clear()
+    box.offer()
+    assert box.isHidden()                                       # nothing to remove
+    for words in ("strand", "fjell"):
+        w.search.setText(words)
+        QTest.keyClick(w.search, ENTER)
+    w._to_search()
+    last = box.item(box.count() - 1)
+    assert last.text() == CLEAR and box.count() == 3
+    w.search.setText("zzz")
+    box.offer()
+    assert box.isHidden()                                       # and not when none of them is shown
+    w._to_search()
+    QTest.mouseClick(box.viewport(), Qt.MouseButton.LeftButton, pos=box.visualItemRect(box.item(2)).center())
+    kept = settings.load()
+    assert box.isHidden() and w._searches() == kept["searches"] == kept["searches_immich"] == [] and w.search.text() == "zzz"
+    w._regret()
+    assert [s[0] for s in settings.load()["searches"]] == ["fjell", "strand"] and w.conf["searches_immich"] == [["båt", 0]]
+
+
+def test_searches_need_not_be_remembered(some, monkeypatch):
+    from ui.settings_dialog import SettingsDialog
+    w = some
+    w.search.setText("strand")
+    QTest.keyClick(w.search, ENTER)
+    assert w._searches()
+
+    def off(dialog):
+        dialog.keep_searches.setChecked(False)
+        return 1
+    monkeypatch.setattr(SettingsDialog, "exec", off)
+    w.open_settings()
+    assert not settings.load()["searches"] and not settings.load()["keep_searches"]
+    w.search.setText("fjell")
+    QTest.keyClick(w.search, ENTER)
+    w._to_search()
+    assert w._searches() == [] and not settings.load()["searches"] and CLEAR not in [w.suggestions.item(i).text() for i in range(w.suggestions.count())]
+
+
+def test_another_window_does_not_keep_what_is_removed(some):
+    w, box = some, some.suggestions
+    def elsewhere(**values):                                    # another window writes, and this one does not know
+        path = settings.data_dir() / "settings.json"
+        path.write_text(json.dumps(json.loads(path.read_text(encoding="utf-8")) | values), encoding="utf-8")
+    w.search.setText("strand")
+    QTest.keyClick(w.search, ENTER)
+    elsewhere(searches_immich=[["båt", 0]])
+    files = []
+    w.toast("Rotert", lambda: files.append(1))
+    w._forget_searches()
+    assert settings.stored_list("searches") == settings.stored_list("searches_immich") == []
+    w.search.setText("hund")
+    QTest.keyClick(w.search, ENTER)
+    w.regret()
+    assert settings.stored_list("searches") == [["hund", ""], ["strand", ""]] and settings.stored_list("searches_immich") == [["båt", 0]] and not files
+    w.regret()
+    assert files == [1]                                         # and the change to the files before it
+    w._forget_searches()
+    elsewhere(keep_searches=False)
+    w.regret()
+    w.search.setText("katt")
+    QTest.keyClick(w.search, ENTER)
+    assert settings.stored_list("searches") == [] and w._searches() == []
+
+
+def test_removing_the_last_one_does_not_point_at_removing_all(some):
+    w, box = some, some.suggestions
+    for words in ("a1", "b2"):
+        w.search.setText(words)
+        QTest.keyClick(w.search, ENTER)
+    w.search.clear()
+    w._to_search()
+    box.setCurrentRow(1)
+    QTest.keyClick(w.search, DELETE)
+    assert shown(w) == ["b2"] and box.currentRow() == 0
+    QTest.keyClick(w.search, DELETE)
+    assert box.isHidden() and w._searches() == []

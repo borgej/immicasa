@@ -291,6 +291,7 @@ class SettingsDialog(Dialog):
         self.theme = self._choice(zip(MODES, (tr("Som Windows"), tr("Lyst"), tr("Mørkt"))), conf["theme"])
         self.theme.set_glyphs("pc", "sun", "moon")
         self.theme.setAccessibleName(tr("Farger"))
+        self.keep_searches = Check(tr("&Husk tidligere søk"), checked=conf["keep_searches"])
         self.second_screen = Check(tr("Bruk den an&dre skjermen"), checked=conf["second_screen"])
         self.area.set_glyphs("zoom_in", "zoom_in", "close")
         self.area.setAccessibleName(tr("Zoom til område"))
@@ -369,6 +370,7 @@ class SettingsDialog(Dialog):
                  ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area))),
                 ("general", tr("Utseende"), tr("Med glass skimtes bildene gjennom knappene og panelene oppå dem."), ((tr("Fa&rger"), self.theme), (tr("&Glass"), self.glass))),
                 ("general", tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
+                ("general", tr("Søk"), tr("De siste søkene vises når du klikker i søkefeltet. Slår du det av, fjernes også de som er lagret."), (("", self.keep_searches),)),
                 ("general", tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
                 ("people", tr("Ansiktsgjenkjenning"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
                  ((None, self.faces), (None, self.faces_state), (None, self.faces_immich), (tr("Rekkef&ølge"), self.people_by))),
@@ -600,7 +602,7 @@ class SettingsDialog(Dialog):
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(), "even": self.even.isChecked(), "thumb_text": self.thumb_text.isChecked(),
-                "glass": self.glass.currentData(), "theme": self.theme.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
+                "glass": self.glass.currentData(), "theme": self.theme.currentData(), "keep_searches": self.keep_searches.isChecked(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "content_model": self.eye.currentData() if self.content.isChecked() else self._eye, **{n: t.value for n, t in self.search_tuned.items()},
                 "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "text_film": self.text_film.isChecked(), **{n: t.value for n, t in self.read_tuned.items()}, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}
