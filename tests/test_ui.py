@@ -526,6 +526,7 @@ def test_layout_settles_at_every_height(win):
 
 
 def test_no_stars_in_the_trash(win):
+    win.resize(win._tray_needs(), 800)                  # room for the words
     win._toggle_read_only(False)
     c = win.client
     win._fetch_view(lambda: window_module.timeline_view(c, "Papirkurv", trash=True), "Papirkurv")
@@ -1278,7 +1279,7 @@ def test_the_search_field_filters_the_pages(win):
     assert [w.text() for w in heads if w.property("found")] == ["Visning og zoom"]
     d.find.setText("modell")
     shown = [d.index.item(i).text() for i in range(d.index.count()) if not d.index.item(i).isHidden()]
-    assert shown == ["Personer", "Smart søk", "Tekst i bilder"]
+    assert shown == ["Personer", "Innhold i bilder", "Tekst i bilder"]
     d.find.setText("slikket")                         # nothing fits: the whole list goes
     assert all(d.index.item(i).isHidden() for i in range(d.index.count()))
     d.find.setText("")
@@ -2105,6 +2106,7 @@ def assert_unlike(found, least):
 
 
 def test_no_two_buttons_answer_to_the_same_letter(win):
+    win.resize(win._tray_needs(), 800)                  # room for the words, which have the letters
     win.box.selected.update({a.id: a for a in win.box.loaded_assets()[:2]})
     win._selection()
     win._show_tray()
@@ -2127,7 +2129,7 @@ def test_menus_have_a_letter_for_each_choice(win):
     from PySide6.QtGui import QKeySequence as Q
     from PySide6.QtWidgets import QMenu
     menus = [m for m in win.findChildren(QMenu) if m.actions()]
-    assert len(menus) >= 3
+    assert len(menus) >= 2
     for m in menus:
         keys = [Q.mnemonic(a.text()).toString() for a in m.actions() if not a.isSeparator()]
         assert all(keys) and len(set(keys)) == len(keys), [a.text() for a in m.actions()]
@@ -2686,6 +2688,12 @@ def test_the_words_under_the_thumbnails(win):
     assert box._hit(r.center() - QPoint(0, scroll)) == (0, 0)
     assert box._hit(QPoint(r.center().x(), r.bottom() + 6 - scroll)) == (0, 0)        # the words belong to the picture
     assert box._hit(QPoint(r.center().x(), r.bottom() + TEXT_H + 2 - scroll)) == (None, None)
+    box.loaded_assets()[0].name = "a.jpg"                  # short enough to see where it stands
+    shot = QImage(box.viewport().size(), QImage.Format.Format_RGB32)
+    box.viewport().render(shot)
+    empty = shot.pixel(r.left(), r.bottom() + 3 - scroll)
+    ink = [x for x in range(r.left(), r.right() + 1) if any(shot.pixel(x, y - scroll) != empty for y in range(r.bottom() + 3, r.bottom() + TEXT_H))]
+    assert ink and ink[-1] - ink[0] < r.width() / 2 and abs((ink[0] + ink[-1]) / 2 - r.center().x()) <= 2      # in the middle
     dialog = window_module.SettingsDialog(win, win.conf)
     assert not dialog.thumb_text.isChecked()
     dialog.thumb_text.setChecked(True)

@@ -18,7 +18,7 @@ from ui.theme import Button, icon, theme
 ROWS = {
     "thumbs": ("photos", tr("Miniatyrer"), tr("Små bilder til rutenettet. Lages på nytt ved behov.")),
     "library": ("album", tr("Bibliotek"), tr("Album, etiketter, bildetekster, personer og søkeord.")),
-    "content": ("search", tr("Smart søk"), tr("Modellen som er lastet ned.")),
+    "content": ("search", tr("Innhold i bilder"), tr("Modellen som er lastet ned.")),
     "faces": ("people", tr("Ansiktsgjenkjenning"), tr("Modellen som er lastet ned.")),
     "text": ("text", tr("Tekst i bilder"), tr("Modellen som er lastet ned.")),
     "map": ("globe", tr("Kart"), tr("Kartet for stedene du har sett på.")),

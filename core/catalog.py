@@ -538,6 +538,12 @@ class Catalog(Faces):
             elif name == "tagId":
                 sql.append("id IN (SELECT file FROM tags WHERE tag = ? OR (tag > ? AND tag < ?))")
                 values += [value, value + "/", value + "0"]     # 0 comes after /
+            elif name == "tagIds":              # all of them
+                for label in value:
+                    sql.append("id IN (SELECT file FROM tags WHERE tag = ? OR (tag > ? AND tag < ?))")
+                    values += [label, label + "/", label + "0"]
+            elif name == "no_label" and value:
+                sql.append("id NOT IN (SELECT file FROM tags)")
             elif name == "folder":
                 part, more = inside(value)
                 sql.append(part)

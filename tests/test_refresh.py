@@ -337,7 +337,7 @@ def test_immich_that_is_being_connected_to_is_not_this_pc(win, slow):  # noqa: F
     w = win
     w.open_source("local")
     w.connect_to("http://immich.test", "k")
-    assert not w.b_folders.isVisibleTo(w) and w.b_lock.isVisibleTo(w)
+    assert w.b_lock.isVisibleTo(w)
     slow.append(1)
     w.until(lambda: w.client)
 

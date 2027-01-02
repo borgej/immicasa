@@ -1,4 +1,4 @@
-"""All that can be searched in, in one window: one for Immich, and one for the PC."""
+"""The filters beside the search field: one window for Immich, and one for the PC."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ class Pick(QWidget):
         self.names: dict[str, str] = {}
         self._moved = False                     # with the arrow keys: Enter is about the row, and not the whole window
         self.chosen = dict(chosen)
+        self._hint = hint
         self.field = QLineEdit(placeholderText=hint, clearButtonEnabled=True)
         self.field.setAccessibleName(name)
         self.list = QListWidget()
@@ -49,6 +50,9 @@ class Pick(QWidget):
 
     def offer(self, names: dict[str, str]) -> None:
         self.names = names
+        some = bool(names or self.chosen)
+        self.field.setEnabled(some)
+        self.field.setPlaceholderText(self._hint if some else tr("Ingen ennå"))
         self._fill()
 
     def _fill(self) -> None:
@@ -119,105 +123,79 @@ def chosen_span(days: list[tuple[Check, DayField]]) -> list[str]:
     return sorted(said) if all(said) else said  # the other way round is only a slip
 
 
-class LocalSearch(Dialog):
-    """The same for the pictures on the PC. The answer is in `words`, `mode`, `kind` and `wanted`. hides: screenshots are out of sight."""
+def scope_line(about: str) -> QLabel:
+    """What the filters are about: what was shown when they were opened."""
+    line = QLabel(tr("Gjelder bildene i «{name}».", name=about) if about else tr("Gjelder alle bildene."), wordWrap=True)
+    line.setTextFormat(Qt.TextFormat.PlainText)
+    line.setProperty("muted", True)
+    return line
 
-    def __init__(self, parent, words: str, modes: list[str], mode: int, kind: str, wanted: dict, hides: bool = False):
+
+class LocalSearch(Dialog):
+    """Filters for the pictures on the PC. The answer is in `wanted`. hides: screenshots are out of sight. about: where the pictures are, if not everywhere."""
+
+    def __init__(self, parent, client, tasks, wanted: dict, people: list[dict], hides: bool = False, about: str = ""):
         super().__init__(parent)
-        self.setWindowTitle(tr("Søk i lokale filer"))
+        self.setWindowTitle(tr("Filtre"))
         self.setMinimumWidth(LOCAL_SEARCH_WIDTH)
-        title = QLabel(tr("Søk i lokale filer"))
+        title = QLabel(tr("Filtre"))
         title.setProperty("title", True)
-        self.field = QLineEdit(words, clearButtonEnabled=True, placeholderText=tr("Kan stå tomt"))
-        self.field.setAccessibleName(tr("Søk etter"))
-        self.modes = Choice()
-        self.modes.addItems(modes)
-        self.modes.setCurrentIndex(mode)
-        self.modes.setAccessibleName(tr("Søk i"))
-        note = QLabel(tr("* står for hva som helst, og ? for ett tegn, som i IMG_2024*. Da må hele navnet passe."), wordWrap=True)
-        note.setProperty("muted", True)
+        self.people, self.labels, self.no_label = SearchDialog._picks(wanted, people)
         self.taken = span(wanted.get("from", ""), wanted.get("to", ""), tr("Tatt"))
         self.changed = span(wanted.get("changed_from", ""), wanted.get("changed_to", ""), tr("Filen er endret"))
-        self.kinds = SearchDialog._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
-        self.star = Check(tr("Bare med stjerne"), checked=bool(wanted.get("favorite")))
+        self.star = Check(tr("Med stjerne"), checked=bool(wanted.get("favorite")))
         self.shots = Check(tr("Ta med skjermbilder"), checked=bool(wanted.get("shots"))) if hides else None
-        self.ok, row = buttons(self, tr("&Søk"), "search")
+        self.ok, row = buttons(self, tr("&Bruk"), "filter")
         reset = signed(QPushButton(tr("&Nullstill"), autoDefault=False), "reset")
         reset.clicked.connect(self._reset)
         row.insertWidget(0, reset)
-        first = QHBoxLayout()
-        first.setSpacing(8)
-        first.addWidget(self.field, 1)
-        first.addWidget(self.modes)
+        both = SearchDialog._columns(
+            ((tr("Personer"), [self.people]), (tr("Etiketter"), [self.labels, self.no_label])),
+            ((tr("Tatt"), [SearchDialog._row(*(w for pair in self.taken for w in pair))]), (tr("Filen er endret"), [SearchDialog._row(*(w for pair in self.changed for w in pair))]),
+             (tr("Vis bare"), [self.star]), *([(tr("Skjult"), [self.shots])] if self.shots else [])))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(6)
         lay.addWidget(title)
-        lay.addSpacing(6)
-        lay.addLayout(first)
-        lay.addWidget(note)
-        for name, w in ((tr("Tatt"), SearchDialog._row(*(w for pair in self.taken for w in pair))),
-                        (tr("Filen er endret"), SearchDialog._row(*(w for pair in self.changed for w in pair))),
-                        (tr("Vis bare"), SearchDialog._row(self.kinds, self.star)),
-                        *([(tr("Skjult"), self.shots)] if self.shots else [])):
-            head = QLabel(name)
-            head.setProperty("heading", True)
-            lay.addSpacing(10)
-            lay.addWidget(head)
-            lay.addWidget(w)
-        lay.addSpacing(14)
+        lay.addWidget(scope_line(about))
+        lay.addSpacing(10)
+        lay.addLayout(both)
         lay.addLayout(row)
-        self.field.setFocus()
+        self.people.field.setFocus()
+        tasks.run(client.tags, lambda tags: self._gone or self.labels.offer({t["id"]: t["value"] for t in tags}), lambda _e: None, quiet=True)
+
+    _gone = False
+
+    def done(self, answer: int) -> None:
+        self._gone = True                       # what is read now has nobody to tell
+        super().done(answer)
 
     def _reset(self) -> None:
-        self.field.clear()
-        for on in (*(d[0] for d in self.taken + self.changed), self.star, *([self.shots] if self.shots else [])):
+        self.people.reset()
+        self.labels.reset()
+        for on in (self.no_label, *(d[0] for d in self.taken + self.changed), self.star, *([self.shots] if self.shots else [])):
             on.setChecked(False)
-        for box in (self.modes, self.kinds):
-            box.setCurrentIndex(0)
-
-    @property
-    def words(self) -> str:
-        return self.field.text().strip()
-
-    @property
-    def mode(self) -> int:
-        return self.modes.currentIndex()
-
-    @property
-    def kind(self) -> str:
-        return self.kinds.currentData()
 
     @property
     def wanted(self) -> dict:
         (first, last), (since, until) = chosen_span(self.taken), chosen_span(self.changed)
-        said = {"from": first, "to": last, "changed_from": since, "changed_to": until, "favorite": self.star.isChecked(),
+        said = {"people": self.people.chosen, "labels": {} if self.no_label.isChecked() else self.labels.chosen, "no_label": self.no_label.isChecked(),
+                "from": first, "to": last, "changed_from": since, "changed_to": until, "favorite": self.star.isChecked(),
                 "shots": bool(self.shots and self.shots.isChecked())}
         return {k: v for k, v in said.items() if v}
 
 
 class SearchDialog(Dialog):
-    """The answer is in `words`, `mode`, `kind` and `wanted`."""
+    """Filters for Immich. The answer is in `wanted`. about: where the pictures are, if not everywhere."""
 
-    def __init__(self, parent, client, tasks, words: str, modes: list[str], mode: int, kind: str, wanted: dict, people: list[dict]):
+    def __init__(self, parent, client, tasks, wanted: dict, people: list[dict], about: str = ""):
         super().__init__(parent)
         self.client, self.tasks, self._asked = client, tasks, 0
-        self.setWindowTitle(tr("Søk i Immich"))
+        self.setWindowTitle(tr("Filtre"))
         self.setMinimumWidth(SEARCH_WIDTH)
-        title = QLabel(tr("Søk i Immich"))
+        title = QLabel(tr("Filtre"))
         title.setProperty("title", True)
-        self.field = QLineEdit(words, clearButtonEnabled=True, placeholderText=tr("Kan stå tomt"))
-        self.field.setAccessibleName(tr("Søk etter"))
-        self.modes = Choice()
-        self.modes.addItems(modes)
-        self.modes.setCurrentIndex(mode)
-        self.modes.setAccessibleName(tr("Søk i"))
-        self.people = Pick(tr("Skriv et navn"), tr("Personer"), wanted.get("people") or {})
-        self.people.offer({p["id"]: p["name"] for p in people if p["name"] and not p.get("isHidden")})
-        self.labels = Pick(tr("Skriv en etikett"), tr("Etiketter"), wanted.get("labels") or {})
-        self.no_label = Check(tr("Bare bilder uten etiketter"), checked=bool(wanted.get("no_label")))
-        self.no_label.toggled.connect(lambda on: self.labels.setEnabled(not on))
-        self.labels.setEnabled(not self.no_label.isChecked())
+        self.people, self.labels, self.no_label = self._picks(wanted, people)
         self.lists: dict[str, Choice] = {}
         for name, said in zip((*PLACES, *CAMERA), (tr("Land"), tr("Fylke"), tr("By"), tr("Merke"), tr("Modell"), tr("Objektiv"))):
             box = self.lists[name] = Choice()
@@ -226,50 +204,29 @@ class SearchDialog(Dialog):
             box.said = said
             self._offer(name, [], wanted.get(name, ""))
             box.activated.connect(lambda _i, n=name: self._narrow(n))
-        self.days = span(wanted.get("from", ""), wanted.get("to", ""), tr("Dato"))
-        self.stars = self._choice(((tr("Alle"), 0), (tr("Uten stjerner"), NO_STARS), *(("★" * n, n) for n in range(1, 6))), wanted.get("stars", 0),
-                                  tr("Stjerner"))
-        self.kinds = self._choice(((tr("Alle typer"), ""), (tr("Bare bilder"), "image"), (tr("Bare video"), "video")), kind, tr("Type"))
+        self.days = span(wanted.get("from", ""), wanted.get("to", ""), tr("Tatt"))
+        self.stars = self._choice(((tr("Alle"), 0), (tr("Uten vurdering"), NO_STARS), *(("★" * n, n) for n in range(1, 6))), wanted.get("stars", 0),
+                                  tr("Vurdering"))
         self.marks = {name: Check(said, checked=bool(wanted.get(name))) for name, said in (
-            ("favorite", tr("Favoritter")), ("no_album", tr("Ikke i noe album")), ("archive", tr("I arkivet")))}
-        self.ok, row = buttons(self, tr("&Søk"), "search")
+            ("favorite", tr("Med stjerne")), ("no_album", tr("Ikke i noe album")), ("archive", tr("I arkivet")))}
+        self.ok, row = buttons(self, tr("&Bruk"), "filter")
         reset = signed(QPushButton(tr("&Nullstill"), autoDefault=False), "reset")
         reset.clicked.connect(self._reset)
         row.insertWidget(0, reset)
 
-        first = QHBoxLayout()
-        first.setSpacing(8)
-        first.addWidget(self.field, 1)
-        first.addWidget(self.modes)
-        left, right = QVBoxLayout(), QVBoxLayout()
-        for side, parts in ((left, ((tr("Personer"), [self.people]), (tr("Etiketter"), [self.labels, self.no_label]))),
-                            (right, ((tr("Sted"), [self._row(*(self.lists[n] for n in PLACES))]),
-                                     (tr("Kamera"), [self._row(*(self.lists[n] for n in CAMERA))]),
-                                     (tr("Dato"), [self._row(*(w for pair in self.days for w in pair))]),
-                                     (tr("Stjerner og type"), [self._row(self.stars, self.kinds)]),
-                                     (tr("Vis bare"), list(self.marks.values()))))):
-            side.setSpacing(6)
-            for name, widgets in parts:
-                head = QLabel(name)
-                head.setProperty("heading", True)
-                side.addWidget(head)
-                for w in widgets:
-                    side.addWidget(w)
-                side.addSpacing(10)
-            side.addStretch()
-        both = QHBoxLayout()
-        both.setSpacing(32)
-        both.addLayout(left, 2)
-        both.addLayout(right, 3)
+        both = self._columns(
+            ((tr("Personer"), [self.people]), (tr("Etiketter"), [self.labels, self.no_label])),
+            ((tr("Sted"), [self._row(*(self.lists[n] for n in PLACES))]), (tr("Kamera"), [self._row(*(self.lists[n] for n in CAMERA))]),
+             (tr("Tatt"), [self._row(*(w for pair in self.days for w in pair))]), (tr("Vurdering"), [self.stars]),
+             (tr("Vis bare"), list(self.marks.values()))))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(*DIALOG_MARGINS)
         lay.setSpacing(12)
         lay.addWidget(title)
-        lay.addLayout(first)
-        lay.addSpacing(4)
+        lay.addWidget(scope_line(about))
         lay.addLayout(both)
         lay.addLayout(row)
-        self.field.setFocus()
+        self.people.field.setFocus()
         self.tasks.run(client.tags, lambda tags: self._alive(lambda: self.labels.offer({t["id"]: t["value"] for t in tags})), lambda _e: None, quiet=True)
         self._ask((*PLACES, *CAMERA))
 
@@ -282,6 +239,34 @@ class SearchDialog(Dialog):
     def done(self, answer: int) -> None:
         self._gone = True                       # what comes from the server now has nobody to tell
         super().done(answer)
+
+    @staticmethod
+    def _picks(wanted: dict, people: list[dict]) -> tuple[Pick, Pick, Check]:
+        who = Pick(tr("Skriv et navn"), tr("Personer"), wanted.get("people") or {})
+        who.offer({p["id"]: p["name"] for p in people if p["name"] and not p.get("isHidden")})
+        labels = Pick(tr("Skriv en etikett"), tr("Etiketter"), wanted.get("labels") or {})
+        none = Check(tr("Bare bilder uten etiketter"), checked=bool(wanted.get("no_label")))
+        none.toggled.connect(lambda on: labels.setEnabled(not on))
+        labels.setEnabled(not none.isChecked())
+        return who, labels, none
+
+    @staticmethod
+    def _columns(first, second) -> QHBoxLayout:
+        both = QHBoxLayout()
+        both.setSpacing(32)
+        for parts, share in ((first, 2), (second, 3)):
+            side = QVBoxLayout()
+            side.setSpacing(6)
+            for name, widgets in parts:
+                head = QLabel(name)
+                head.setProperty("heading", True)
+                side.addWidget(head)
+                for w in widgets:
+                    side.addWidget(w)
+                side.addSpacing(10)
+            side.addStretch()
+            both.addLayout(side, share)
+        return both
 
     @staticmethod
     def _row(*widgets) -> QWidget:
@@ -340,30 +325,16 @@ class SearchDialog(Dialog):
             ask(n)
 
     def _reset(self) -> None:
-        self.field.clear()
         self.people.reset()
         self.labels.reset()
         for on in (self.no_label, *(d[0] for d in self.days), *self.marks.values()):
             on.setChecked(False)
-        for box in (self.stars, self.kinds):
-            box.setCurrentIndex(0)
+        self.stars.setCurrentIndex(0)
         for n in self.lists:
             self._offer(n, [], "")
         self._ask((*PLACES, *CAMERA))
 
     # ---- the answer
-    @property
-    def words(self) -> str:
-        return self.field.text().strip()
-
-    @property
-    def mode(self) -> int:
-        return self.modes.currentIndex()
-
-    @property
-    def kind(self) -> str:
-        return self.kinds.currentData()
-
     @property
     def wanted(self) -> dict:
         days = chosen_span(self.days)

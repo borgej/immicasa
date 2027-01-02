@@ -14,7 +14,7 @@ from functools import wraps
 
 from core import language
 from core.language import decimal, many, tr
-from core.wanted import fields, local_fields, named, told
+from core.wanted import fields, heading, impossible, left_out, local_fields, named
 from core import colours, config
 from core.api import ImmichError
 
@@ -212,7 +212,8 @@ def timeline_view(client, title: str, album_id: str | None = None, trash: bool =
     # What the user has hidden (screenshots) is left out among all the others and in a search on the PC, and not where they were put.
     # shots: the user has asked for them in this search.
     put = album_id or filters.get("folder") or filters.get("tagId") or filters.get("isFavorite") and "where" not in filters
-    hidden = () if filters.pop("shots", False) or trash or put else client.hidden
+    hidden = () if trash or put else client.hidden
+    hidden = left_out(filters, hidden)
     if client.is_local and hidden:
         filters["hidden"] = hidden
     view = _timeline(client, title, album_id, trash, by, kind, filters)
@@ -491,10 +492,10 @@ def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMI
     """written: what is written in the pictures, such as on a sign. Only Immich has read them. described: in the captions.
     wanted: see core/wanted.py. where: only in the names, the folders and so on, for the PC."""
     if client.is_local:                 # every hit, month by month
-        title = tr("Søk: {query}", query=", ".join(filter(None, (query, told(wanted or {})))))
+        title = heading(query, wanted or {})
         return timeline_view(client, title, by=by, kind=kind, query=query, where=where, **filters | local_fields(wanted or {}))
     assets: list[Asset] = []
-    page: int | None = 1
+    page: int | None = None if impossible(wanted or {}) else 1
     while page and len(assets) < limit:
         result = client.search("" if written or described else query, smart, page, config.SEARCH_PAGE,
                                **({"ocr" if written else "description": query} if query and (written or described) else {})
@@ -503,7 +504,7 @@ def search_view(client, query: str, smart: bool, limit: int = config.SEARCH_LIMI
         page = int(result["nextPage"]) if result.get("nextPage") else None
         if smart:                       # ranked by likeness: later pages are mostly noise
             break
-    title = tr("Søk: {query}", query=", ".join(filter(None, (query, told(wanted or {})))) or tr("alt"))
+    title = heading(query, wanted or {}, tr("alt"))
     if page and not smart:
         title += tr(" (de {n} første)", n=len(assets))
     return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=smart)

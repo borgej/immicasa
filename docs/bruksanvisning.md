@@ -20,13 +20,14 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
   Nederst står navn, tid og størrelse for ett valgt bilde, eller antall og samlet størrelse for flere.
 - **Søk:** i Immich på innhold («barn på stranden») eller filnavn. På PC-en kommer treffene mens du skriver, på filnavn, mappe, etikett og bildetekst. Esc tar deg tilbake.
 - **Forslag mens du søker:** klikk i søkefeltet, eller trykk Ctrl+F, for å se de åtte siste søkene dine. Klikk på et for å søke etter det igjen, på samme sted, eller trykk × (eller Delete) for å fjerne det. Mens du skriver, vises personer, album, etiketter, mapper, steder, kameraer og år med et slikt navn under feltet: velg ett for å åpne det. Piltastene flytter i listen, og Enter uten valg søker etter det du har skrevet. Søkene lagres bare på denne PC-en, i én liste for lokale filer og én for Immich.
-- **Søk på PC-en:** velg ved siden av søkefeltet om det skal letes overalt eller bare i filnavn, mappe, etikett, bildetekst eller person. * står for hva som helst og ? for ett tegn: `IMG_2024*`. Da må hele navnet passe. Under **Filtre** velger du når bildet er tatt, når filen er endret, stjerne og type. Det kan brukes uten ord også.
-- **Smart søk på PC-en:** velg **Innhold** ved siden av søkefeltet, skriv det du ser etter, for eksempel strand, fjell eller barn som bader, og trykk Enter. Første gang lastes 1,6 GB ned, og hvert bilde ses på én gang i bakgrunnen: omtrent en halvtime for 10 000 bilder. Nederst til venstre ser du hvor langt det er kommet. Mens ansikter behandles, venter det; trykk ▷ for å ta det først. Du kan søke underveis. Er smart søk på, finner **Alt** det også: treff på navn og tekst kommer først, og under **Med dette i bildet** ligger bildene som har det i seg. Klikk på «… med dette i bildet» øverst for å gå rett dit. Med **Innhold** får du bare dem. Alt skjer på PC-en din. Du kan også slå det på, slå det av og fjerne det i **Innstillinger**, **Smart søk**.
+- **Søk på PC-en:** velg ved siden av søkefeltet om det skal letes overalt eller bare i filnavn, mappe, etikett, bildetekst eller person. * står for hva som helst og ? for ett tegn: `IMG_2024*`. Da må hele navnet passe. Under **Filtre** velger du personer, etiketter, når bildet er tatt, når filen er endret, og stjerne. Det kan brukes uten ord også.
+- **Filtrene gjelder det som vises:** åpne først en mappe, et album, en etikett eller en person, så leter filtrene bare der. Vinduet sier hva de gjelder. Fra **Alle bilder** leter de overalt. Tøm dem med **Nullstill** og **Bruk**, så er du tilbake der du var. Bare bilder eller bare videoer velger du over bildene.
+- **Innhold i bilder på PC-en:** velg **Innhold i bildet** ved siden av søkefeltet, skriv det du ser etter, for eksempel strand, fjell eller barn som bader, og trykk Enter. Første gang lastes 1,6 GB ned, og hvert bilde ses på én gang i bakgrunnen: omtrent en halvtime for 10 000 bilder. Nederst til venstre ser du hvor langt det er kommet. Mens ansikter behandles, venter det; trykk ▷ for å ta det først. Du kan søke underveis. Er innholdssøk på, finner **Alt** det også: treff på navn og tekst kommer først, og under **Med dette i bildet** ligger bildene som har det i seg. Klikk på «… med dette i bildet» øverst for å gå rett dit. Med **Innhold i bildet** får du bare dem. Alt skjer på PC-en din. Du kan også slå det på, slå det av og fjerne det i **Innstillinger**, **Innhold i bilder**.
 - **Tekst i bilder på PC-en:** slå på under **Tekst i bilder** i innstillingene. Hvert bilde leses én gang i bakgrunnen, også håndskrift, men trykt tekst leses best. Etterpå finner vanlig søk bilder ut fra det som står i dem. Velg **Tekst i bildet** ved siden av søkefeltet for å finne ord der en bokstav er lest feil. Teksten som ble lest, står under «Om bildet»; er den lang, ligger den som én linje til du klikker den (eller øyet ved siden av) og får den hele. Første gang lastes 30 til 170 MB ned, etter hvilken modell du velger, og alt skjer på PC-en. Slå på **Se også etter tekst i videoer** for å lese videoene også. Da velger du hvor ofte det ses i videoen, og på høyst hvor mange steder. Klikk på teksten under «Om bildet» for å gå til stedet i videoen.
 - **Modell for ansikter:** i **Innstillinger**, **Personer** kan du velge mellom fire modeller, fra raskest til mest nøyaktig. Bytter du, ses alle bilder gjennom på nytt, og navnene blir stående.
-- **Skjermbilder:** slå på **Sett etikett på skjermbilder** i **Innstillinger**, **Skjermbilder**, så kjennes de på filnavnet eller mappen og får en egen etikett. Du velger navnene og etiketten selv, og kan legge til hele mapper der alt er skjermbilder, uansett filnavn. **Skjermbilder** får da et eget punkt i listen til venstre. Dette gjelder filer på PC-en, og etiketten skrives ikke i filene. Med **Skjul skjermbilder i visningene og i søk** på samme side holdes de utenfor blant de andre bildene, og når du søker i lokale filer. Vil du ha dem med i et søk, åpner du **Filtre** ved siden av søkefeltet og krysser av **Ta med skjermbilder**. De vises fortsatt i mapper og album, og når du velger etiketten. Bilder i Immich kan skjules ut fra filnavnet.
+- **Skjermbilder:** slå på **Sett etikett på skjermbilder** i **Innstillinger**, **Skjermbilder**, så kjennes de på filnavnet eller mappen og får en egen etikett. Du velger navnene og etiketten selv, og kan legge til hele mapper der alt er skjermbilder, uansett filnavn. **Skjermbilder** får da et eget punkt i listen til venstre. Dette gjelder filer på PC-en, og etiketten skrives ikke i filene. Med **Skjul skjermbilder i visningene og i søk** på samme side holdes de utenfor blant de andre bildene, og når du søker i lokale filer. Vil du ha dem med, med eller uten ord i søkefeltet, åpner du **Filtre** ved siden av det og krysser av **Ta med skjermbilder**. De vises fortsatt i mapper og album, og når du velger etiketten. Bilder i Immich kan skjules ut fra filnavnet.
 - **Velge flere:** Ctrl+klikk velger ett til, Shift+klikk velger alle fram dit, og Ctrl+Shift+klikk legger en ny rekke til det du alt har valgt.
-- **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, stjerner og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
+- **Filtre i Immich:** trykk **Filtre** ved siden av søkefeltet for å velge personer, etiketter, land, fylke, by, kamera, objektiv, datoer, vurdering og mer. De kan brukes sammen med ord eller alene, og tallet på knappen viser hvor mange som er i bruk.
 - **Lagring:** nederst i sidelisten for Immich ser du hvor mye som er brukt.
 - **Er serveren der?** Immich-knappen har en grønn hake når serveren svarer, og et oransje utropstegn når den ikke gjør det. Pek på den for å lese hvorfor. Appen ser etter på nytt hvert minutt, og fortsetter av seg selv når serveren er tilbake.
 - **Farger:** åpne listen **Alle farger** over bildene (Ctrl+Shift+F) og velg en farge. Tallet til høyre viser hvor mange bilder som har den. Kan kombineres med mapper, album, etiketter og søk. I søkefeltet kan du også skrive «farge:blå».
@@ -46,7 +47,7 @@ Bytt mellom **Lokale filer** og **Immich** øverst til venstre. Uten en Immich-s
 
 ## Bilder på PC-en
 
-Trykk **Mapper** og velg hva som skal være med. Kryss av en mappe for å ta den med. Undermappene følger med, til du tar
+Trykk **…** øverst til høyre, så **Mapper på PC-en …**, og velg hva som skal være med. Kryss av en mappe for å ta den med. Undermappene følger med, til du tar
 bort krysset på dem. En strek i boksen betyr at bare noe under mappen er med. **Hold oppdatert** til høyre betyr at nye bilder dukker
 opp av seg selv; uten den hentes bildene inn én gang. Vinduet åpner seg der mappene dine er. Med tastaturet: mellomrom krysser av
 mappen, og Shift+Mellomrom holder den oppdatert. Mappene vises som et tre i sidelisten.
@@ -68,7 +69,7 @@ mappen, og Shift+Mellomrom holder den oppdatert. Mappene vises som et tre i side
 ImmiCasa kan finne ansiktene i lokale bilder og samle dem som ligner. Alt skjer på PC-en din, og ingen bilder forlater den. Det er av til du slår det på.
 
 1. Klikk **Personer** i sidelisten og så **Slå på …**. Første gang lastes det ned omtrent 220 MB: modellen InsightFace buffalo_l fra huggingface.co, som er **bare for ikke-kommersiell bruk**, og to biblioteker fra pypi.org.
-2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet. Kjører smart søk også, tas de to etter hverandre: når den ene er ferdig, starter den andre av seg selv. Nye bilder i mappene oppdages når du åpner **Denne PC-en**, og mens appen er åpen, og blir sett på uten at du gjør noe. I en video på PC-en står hver person én gang. Mangler noen, velg **Legg til person** mens videoen vises: den stopper, og du drar en ramme rundt ansiktet.
+2. De første 200 bildene prøves. Så velger du om resten skal tas. Du kan sette på pause under sidelisten, og arbeidet fortsetter der det stoppet. Kjører innholdssøket også, tas de to etter hverandre: når den ene er ferdig, starter den andre av seg selv. Nye bilder i mappene oppdages når du åpner **Denne PC-en**, og mens appen er åpen, og blir sett på uten at du gjør noe. I en video på PC-en står hver person én gang. Mangler noen, velg **Legg til person** mens videoen vises: den stopper, og du drar en ramme rundt ansiktet.
 3. Den som er med på minst tre bilder, dukker opp på siden. Klikk **Legg til navn** under et ansikt. Alle ansiktene som ligner får navnet, og nye bilder av samme person blir funnet av seg selv. Videoer blir gått gjennom til slutt, på opptil 40 steder i hver. Se nedenfor hvordan du endrer dette. Vil du ha et annet bilde av en person, klikker du personen, høyreklikker et bilde der ansiktet er bra og velger **Bruk som hovedbilde for** personen. Det virker også i Immich.
 
 - Høyreklikk et ansikt for å endre navnet (F2) eller skjule noen du ikke vil se. **Vis skjulte** henter dem fram igjen. Velg flere for å skjule alle på en gang.
@@ -162,7 +163,7 @@ Høyreklikk et bilde og velg **Finn like bilder**. Appen viser da, med hver sin 
 - **Samme fil:** nøyaktige kopier i andre mapper. Immich har aldri to av disse, så dette gjelder bare PC-en.
 - **Samme bilde i en annen utgave:** en annen størrelse, kvalitet eller filtype.
 - **Ligner mye:** for eksempel det neste bildet i en serie.
-- **Lignende innhold:** bilder med omtrent det samme i seg, de likeste først. På PC-en krever dette smart søk, som du slår på i innstillingene. I Immich er det serveren som finner dem.
+- **Lignende innhold:** bilder med omtrent det samme i seg, de likeste først. På PC-en krever dette innholdssøk, som du slår på i innstillingene. I Immich er det serveren som finner dem.
 
 Det søkes i det som er åpent: PC-en eller Immich. Det første søket på PC-en tar litt tid når det er mange bilder, og de neste går fort. Beskårne og roterte kopier blir ikke kjent igjen som samme bilde, men dukker ofte opp under lignende innhold. Ingenting slettes.
 
@@ -325,16 +326,16 @@ bildetekst i appen. Felt som sier hvordan filen er bygd opp, og kameraets egne n
 
 ## Innstillinger
 
-Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har ti sider: **Generelt**, **Visning**, **Personer**, **Smart søk**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker**, **Lokale data**, **Sikkerhetskopi** og **Immich**. Der velger du ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store og om navnene skal vises under dem, hvor store bildene vises,
-hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og standardgamma. Standardgamma endrer bare visningen, aldri bildene.
+Innstillingene (Ctrl+, eller tannhjulet øverst til høyre) har ti sider: **Generelt**, **Visning**, **Personer**, **Innhold i bilder**, **Tekst i bilder**, **Skjermbilder**, **Filer og Utforsker**, **Lokale data**, **Sikkerhetskopi** og **Immich**. Der velger du lyst eller mørkt, ekstra taster for neste og forrige bilde, om alle miniatyrene skal være like store og om navnene skal vises under dem, hvor store bildene vises,
+hvordan du zoomer til et område, video, fullskjerm på skjerm nummer to, rekkefølgen på personer, ansiktsgjenkjenning og lysstyrke. Lysstyrken endrer bare visningen, aldri bildene.
 
 Et søkefelt over listen til venstre filtrerer sidene mens du skriver. Oppføringer som ikke matcher, blir skjult, det første treffet vises, og sidens overskrift merkes med farge. Trykk Esc for å tømme feltet; trykker du en gang til, lukkes innstillingene.
 
 Under **Lokale data** ser du hvor mye plass appen bruker, hva det er, og hvor det ligger. **Tøm** sletter miniatyrene. Bildene dine røres ikke, og miniatyrene lages på nytt etter hvert som du ser på bildene.
 
-Under **Smart søk** velger du modell. Den vanlige passer for de fleste. Den største (3,6 GB) er mest treffsikker, men bruker rundt fire ganger så lang tid på bildene og mer minne. Den raskeste bruker under halvparten av tiden og er litt mindre treffsikker. Bytter du, lastes den nye ned, og alle bildene ses på nytt i bakgrunnen; så lenge finner søket bare i dem som er sett. Under **Treff** bestemmer du hvor godt et bilde må passe, hvor mange treff du høyst vil ha, og hvor like «Finn like bilder» skal være. Det virker med en gang.
+Under **Innhold i bilder** velger du modell. Den vanlige passer for de fleste. Den største (3,6 GB) er mest treffsikker, men bruker rundt fire ganger så lang tid på bildene og mer minne. Den raskeste bruker under halvparten av tiden og er litt mindre treffsikker. Bytter du, lastes den nye ned, og alle bildene ses på nytt i bakgrunnen; så lenge finner søket bare i dem som er sett. Under **Treff** bestemmer du hvor godt et bilde må passe, hvor mange treff du høyst vil ha, og hvor like «Finn like bilder» skal være. Det virker med en gang.
 
-Ansiktsgjenkjenning, smart søk og tekst i bilder har hver sin bryter øverst på sin side. Under bryteren står det hvor langt arbeidet er kommet. Knappen på oppgavelinjen i Windows fylles etter hvert som arbeidet går framover, også når du kopierer filer eller laster opp.
+Ansiktsgjenkjenning, innholdssøk og tekst i bilder har hver sin bryter øverst på sin side. Under bryteren står det hvor langt arbeidet er kommet. Knappen på oppgavelinjen i Windows fylles etter hvert som arbeidet går framover, også når du kopierer filer eller laster opp.
 
 Under **Immich** ser du om appen er koblet til serveren, og hva som er galt hvis den ikke er det. Der legger du også til, bytter eller fjerner serveren. Fjerner du den, slettes API-nøkkelen fra denne PC-en, og ingenting endres på serveren.
 
@@ -355,11 +356,11 @@ Filen brukes bare hvis den er nøyaktig den GitHub oppgir. Går noe galt, behold
 
 ## Utseende
 
-Appen følger lyst eller mørkt tema i Windows. Du kan velge fast tema i menyen øverst til høyre.
+Appen følger lyst eller mørkt tema i Windows. Du kan velge fast tema i innstillingene, under **Generelt**, **Farger**.
 
 Orda følger tekststørrelsen i Windows: gjør teksten større i Windows (Innstillinger, Tilgjengelighet), så vokser appen med, opp til 225 %. Den henter den nye størrelsen når du kommer tilbake til vinduet.
 
-Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. I innstillingene står **Gjennomsiktig** på **Som Windows**, og følger da «Gjennomsiktighetseffekter» i Windows. Velg **På** eller **Av** for å bestemme det selv.
+Sidelisten, linjene og vinduene er av glass, med fargene fra bildene bak. Samme sted står **Glass** på **Som Windows**, og følger da «Gjennomsiktighetseffekter» i Windows. Velg **På** eller **Av** for å bestemme det selv.
 
 ## Tastatur
 

@@ -23,7 +23,7 @@ from ui.folders import ContactLine
 from ui.reading import words as text_words
 from ui.seeing import words as content_words
 from ui.storage_page import StoragePage
-from ui.theme import Button, Check, Choice, Slider, Toggle, icon, signed, theme
+from ui.theme import MODES, Button, Check, Choice, Slider, Toggle, icon, signed, theme
 
 AREAS = (("middle", tr("Dra med musehjulet trykket inn")), ("right", tr("Dra med høyre museknapp")), ("off", tr("Av")))
 FITS = (("whole", tr("Hele bildet i vinduet")), ("own", tr("Hele bildet, ikke forstørret")),
@@ -114,7 +114,7 @@ SEARCH_TUNED = {
     "content_near": (tr("Hvor godt det må passe"), tr("Høyere gir færre og sikrere treff. Lavere finner mer, men også bilder som ikke passer så godt."), C.LOOK_NEAR_RANGE, percent, C.LOOK_NEAR),
     "content_most": (tr("Høyst så mange treff"), tr("De som passer best, blir med."), C.LOOK_MOST_RANGE, lambda n: number(n * 100), C.LOOK_MOST),
     "content_like": (tr("Likhet for like bilder"), tr("Gjelder «Finn like bilder». Høyere finner færre, og de ligner mer."), C.LOOK_LIKE_RANGE, percent, C.LOOK_LIKE)}
-PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Smart søk")), ("text", "text", tr("Tekst i bilder")),
+PAGES = (("general", "settings", tr("Generelt")), ("show", "photos", tr("Visning")), ("people", "people", tr("Personer")), ("content", "search", tr("Innhold i bilder")), ("text", "text", tr("Tekst i bilder")),
          ("shots", "crop", tr("Skjermbilder")), ("files", "file", tr("Filer og Utforsker")), ("data", "pc", tr("Lokale data")), ("backup", "save", tr("Sikkerhetskopi")),
          ("immich", "server", "Immich"))
 GLASSES = (("auto", tr("Som Windows")), ("on", tr("På")), ("off", tr("Av")))
@@ -157,7 +157,7 @@ class SettingsDialog(Dialog):
         self.keep_zoom = Check(tr("&Behold zoom og utsnitt når du blar"), checked=conf["keep_zoom"])
         self.even = Check(tr("Alle miniatyrene li&ke store"), checked=conf["even"])
         self.thumb_text = Check(tr("Tekst &under miniatyrene"), checked=conf["thumb_text"])
-        self.thumb_text.setToolTip(tr("Filnavnet under hvert bilde, eller bildeteksten når den finnes"))
+        self.thumb_text.setToolTip(tr("Filnavnet under hvert bilde"))
         self.crisp = Check(tr("Skarpe piksler ved &høy zoom"), checked=conf["crisp"])
         self.crisp.setToolTip(tr("Viser hvert punkt i bildet som en firkant i stedet for å glatte det ut"))
         self.autoplay = Check(tr("&Start videoer automatisk"), checked=conf["autoplay"])
@@ -254,7 +254,7 @@ class SettingsDialog(Dialog):
         self.read_tuned = {name: Tuner(*about, conf[name]) for name, about in READ_TUNED.items()}
         self.films_again = Check(tr("Les videoene på nytt når jeg lagrer"))
         usual_read = Button("reset", tr("Vanlige verdier"), kind="plain")
-        usual_read.clicked.connect(lambda: [t.reset() for t in self.read_tuned.values()])
+        usual_read.clicked.connect(lambda: [t.reset() for t in (self.text_sure, *self.read_tuned.values())])
         films_last = QHBoxLayout()
         films_last.addWidget(self.films_again)
         films_last.addStretch()
@@ -262,7 +262,8 @@ class SettingsDialog(Dialog):
 
         def reads_films() -> None:
             self.text_film.setEnabled(self.text.isChecked())
-            for w in (*self.read_tuned.values(), self.films_again, usual_read):
+            usual_read.setEnabled(self.text.isChecked())        # it is for the whole page
+            for w in (*self.read_tuned.values(), self.films_again):
                 w.setEnabled(self.text.isChecked() and self.text_film.isChecked())
         self.text.toggled.connect(reads_films)
         self.text_film.toggled.connect(reads_films)
@@ -287,13 +288,16 @@ class SettingsDialog(Dialog):
         self.glass = self._choice(GLASSES, conf["glass"])
         self.glass.set_glyphs("pc", "album", "close")
         self.glass.setAccessibleName(tr("Glass"))
-        self.second_screen = Check(tr("Bruk den andre s&kjermen"), checked=conf["second_screen"])
+        self.theme = self._choice(zip(MODES, (tr("Som Windows"), tr("Lyst"), tr("Mørkt"))), conf["theme"])
+        self.theme.set_glyphs("pc", "sun", "moon")
+        self.theme.setAccessibleName(tr("Farger"))
+        self.second_screen = Check(tr("Bruk den an&dre skjermen"), checked=conf["second_screen"])
         self.area.set_glyphs("zoom_in", "zoom_in", "close")
         self.area.setAccessibleName(tr("Zoom til område"))
         least, most = GAMMA_SHOWN
         self.gamma = Slider(Qt.Orientation.Horizontal, minimum=round(least * 100), maximum=round(most * 100))
         self.gamma.setPageStep(10)
-        self.gamma.setAccessibleName(tr("Standardgamma"))
+        self.gamma.setAccessibleName(tr("Lysstyrke på bildene"))
         self.gamma_value = QLabel()
         self.gamma_value.setMinimumWidth(36)
         self.gamma.valueChanged.connect(self._gamma_changed)
@@ -357,15 +361,13 @@ class SettingsDialog(Dialog):
         self.index.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.index.setCurrentRow(0)
         for column, title, note, rows in (
-                ("show", tr("Miniatyrer"), tr("Bildene vises i like store ruter, og det som ikke får plass, skjules. Filene endres ikke. Knappen ved siden av skyveren "
-                 "over bildene gjør det samme."), (("", self.even), ("", self.thumb_text))),
+                ("show", tr("Miniatyrer"), tr("Like store miniatyrer skjuler det som ikke får plass i ruten. Filene endres ikke."), (("", self.even), ("", self.thumb_text))),
                 ("show", tr("Bla mellom bilder"), tr("Piltastene og Page Up/Page Down virker alltid. Her kan du velge én tast til for hver."),
                  ((tr("&Forrige bilde"), self.previous_key), (tr("N&este bilde"), self.next_key))),
                 ("show", tr("Visning og zoom"), tr("Klikk med samme museknapp for å gå tilbake til vanlig størrelse. Ctrl og hjulet "
                  "zoomer alltid."),
                  ((tr("&Vis bildene"), self.fit), ("", self.keep_zoom), ("", self.crisp), (tr("&Zoom til område"), self.area))),
-                ("general", tr("Lysstyrke på skjermen"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
-                 ((tr("S&tandardgamma"), light),)),
+                ("general", tr("Utseende"), tr("Med glass skimtes bildene gjennom knappene og panelene oppå dem."), ((tr("Fa&rger"), self.theme), (tr("&Glass"), self.glass))),
                 ("general", tr("Språk (Language)"), tr("Språket gjelder fra neste gang du åpner appen."), ((tr("S&pråk"), self.language),)),
                 ("general", tr("Oppdateringer"), tr("Hentes fra GitHub, som bare får vite hvilken versjon du har."), (("", self.updates), ("", self.updates_auto))),
                 ("people", tr("Ansiktsgjenkjenning"), tr("Ansiktene i lokale filer finnes på denne PC-en, uten at noe sendes til andre."),
@@ -391,8 +393,10 @@ class SettingsDialog(Dialog):
                  "de ligger i en skjult mappe ved siden av bildet."), ((None, self.storage),)),
                 ("backup", tr("Sikkerhetskopi"), tr("Ta vare på det du har gjort med lokale filer, til du starter på nytt eller får ny PC. Bildene og innstillingene er ikke med. "
                  "Filen viser hvem som er på bildene dine, så legg den et trygt sted."), ((None, self.backup),)),
+                ("show", tr("Lysstyrke"), tr("Gjør alle bilder lysere eller mørkere mens du ser på dem. Selve bildene endres ikke."),
+                 ((tr("Lyss&tyrke på bildene"), light),)),
                 ("show", tr("Video"), "", (("", self.autoplay), ("", self.loop))),
-                ("content", tr("Smart søk i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet. Alt skjer på denne PC-en."),
+                ("content", tr("Innhold i bilder i lokale filer"), tr("Skriv for eksempel strand eller fjell i søkefeltet, eller velg «Innhold i bildet» ved siden av det. Alt skjer på denne PC-en."),
                  ((None, self.content), (None, self.content_state))),
                 ("content", tr("Modell"), tr("Velger du en annen, lastes den ned, og alle bilder ses på nytt. Så lenge det pågår, finner søket bare i dem som er sett. Den største bruker rundt fire ganger så lang tid som den vanlige, den raskeste under halvparten."), (("", self.eye),)),
                 ("content", tr("Treff"), tr("Virker med en gang. Ingen bilder må ses på nytt."),
@@ -403,7 +407,6 @@ class SettingsDialog(Dialog):
                 ("text", tr("Treff i bilder"), "", ((tr("Hvor sikkert det må være"), self.text_sure),)),
                 ("text", tr("Videoer"), tr("Videoene leses etter bildene, og det tar lengre tid. Teksten står under «Om bildet», og et klikk på den går dit i videoen. Hvor ofte det ses gjelder videoer som ikke er lest."),
                  ((None, self.text_film), *((READ_TUNED[n][0], t) for n, t in self.read_tuned.items()), (None, films_last))),
-                ("general", tr("Glass"), tr("Knapper og paneler ligger oppå bildene, som skimtes gjennom dem."), ((tr("&Gjennomsiktig"), self.glass),)),
                 ("files", tr("Utforsker"), tr("Dobbeltklikk viser bildet i et eget vindu, og du kan bla i resten av mappen. Du velger selv i Windows hvilke filtyper det gjelder."),
                  (("", self.opener),)),
                 *([("show", tr("Fullskjerm"), tr("F11 viser bare bildet. Flytt musen til kanten for å få fram knappene."),
@@ -597,7 +600,7 @@ class SettingsDialog(Dialog):
         text = lambda k: k.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
         return {"key_previous": text(self.previous_key), "key_next": text(self.next_key),
                 "zoom_area": self.area.currentData(), "fit": self.fit.currentData(), "in_files": self.in_files.isChecked(), "hide": self.hide_on.isChecked(), "hide_immich": self.hide_immich.isChecked(), "shots": self.shots.isChecked(), "shots_folders": self._folders(), "shots_label": self.shots_label.text().strip().strip("/"), "hide_names": self.hide_names.text().strip(), "keep_zoom": self.keep_zoom.isChecked(), "crisp": self.crisp.isChecked(), "even": self.even.isChecked(), "thumb_text": self.thumb_text.isChecked(),
-                "glass": self.glass.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
+                "glass": self.glass.currentData(), "theme": self.theme.currentData(), "language": self.language.currentData(), "autoplay": self.autoplay.isChecked(), "loop": self.loop.isChecked(),
                 "people_by": self.people_by.currentData(), "faces_immich": self.faces_immich.isChecked(), "faces_model": self.model.currentData() if self.faces.isChecked() else self._model, **{n: t.value for n, t in self.tuned.items()}, "second_screen": self.second_screen.isChecked(),
                 "content_model": self.eye.currentData() if self.content.isChecked() else self._eye, **{n: t.value for n, t in self.search_tuned.items()},
                 "text_model": self.reader.currentData() if self.text.isChecked() else self._reader, "text_sure": self.text_sure.value, "text_film": self.text_film.isChecked(), **{n: t.value for n, t in self.read_tuned.items()}, "gamma": self.gamma.value() / 100, "updates": self.updates.isChecked(), "updates_auto": self.updates_auto.isChecked()}

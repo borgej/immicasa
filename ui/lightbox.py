@@ -709,7 +709,7 @@ class Lightbox(QAbstractScrollArea):
             p.setFont(font(CAPTION))
             p.setPen(t.muted)
             strip = QRect(r.left(), r.bottom() + 1, r.width(), TEXT_H - 1)
-            p.drawText(strip, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            p.drawText(strip, Qt.AlignmentFlag.AlignCenter,
                        p.fontMetrics().elidedText(a.name or a.note, Qt.TextElideMode.ElideRight, strip.width()))
 
     @staticmethod

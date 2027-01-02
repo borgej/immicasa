@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta
 from functools import lru_cache
 from typing import Any
 
-from core.language import many, tr
+from core.language import tr
 
 PLACES, CAMERA = ("country", "state", "city"), ("make", "model", "lensModel")
 NO_STARS = -1
@@ -24,7 +24,9 @@ def fields(wanted: dict[str, Any]) -> dict[str, Any]:
         out["tagIds"] = None                    # that is how Immich asks for those without any
     elif wanted.get("labels"):
         out["tagIds"] = list(wanted["labels"])
-    for name, day, hour in (("takenAfter", wanted.get("from"), time.min), ("takenBefore", wanted.get("to"), time.max)):
+    one = scope(wanted).get("day")              # within that day, whatever else is asked for
+    for name, day, hour in (("takenAfter", max(filter(None, (wanted.get("from"), one)), default=""), time.min),
+                            ("takenBefore", min(filter(None, (wanted.get("to"), one)), default=""), time.max)):
         if day:                                 # the day as it is on this PC
             at = datetime.combine(datetime.fromisoformat(day), hour)
             try:
@@ -39,7 +41,43 @@ def fields(wanted: dict[str, Any]) -> dict[str, Any]:
             out[field] = True
     if wanted.get("archive"):
         out["visibility"] = "archive"
+    for name, value in scope(wanted).items():
+        if many_of := {"albumId": "albumIds", "personId": "personIds", "tagId": "tagIds"}.get(name):
+            if name != "tagId" or not wanted.get("no_label"):
+                out[many_of] = [*(out.get(many_of) or []), value]
+        elif name == "personIds":
+            out[name] = [*out.get(name, []), *value]
+        elif name not in ("kind", "day"):
+            out.setdefault(name, value)
     return out
+
+
+def scope(wanted: dict[str, Any]) -> dict[str, Any]:
+    """What the user looked at when the filters were chosen, as filters. "within" has its name too. Nothing: everywhere."""
+    return wanted["within"][1] if wanted.get("within") else {}
+
+
+def impossible(wanted: dict[str, Any]) -> bool:
+    """Whether nothing can fit, because what is asked for is not where the user looks. Immich can only be asked for one town at a time."""
+    within = scope(wanted)
+    return bool(wanted.get("no_label") and "tagId" in within or any(wanted.get(k) and within.get(k, wanted[k]) != wanted[k] for k in (*PLACES, *CAMERA))
+                or "day" in within and not (wanted.get("from") or within["day"]) <= within["day"] <= (wanted.get("to") or within["day"]))
+
+
+def heading(text: str, wanted: dict[str, Any], everything: str = "") -> str:
+    """Above what was found."""
+    about = told(wanted)
+    if wanted.get("within"):
+        return f"{wanted['within'][0]}: " + ", ".join(filter(None, (text, about)))
+    if not text and not any(v for k, v in wanted.items() if k != "shots") and about:
+        return f"{tr('Alle bilder')}, {about}"
+    return tr("Søk: {query}", query=", ".join(filter(None, (text, about))) or everything)
+
+
+def left_out(said: dict[str, Any], hidden: tuple[str, ...]) -> tuple[str, ...]:
+    """Which of the labels that are out of sight are left out of this search. Takes what is only about that out of `said`."""
+    put, shots = said.pop("put", False), said.pop("shots", False)
+    return () if put or shots else tuple(h for h in hidden if h not in said.get("tagIds", ()))
 
 
 # ---- the pictures on the PC
@@ -133,8 +171,15 @@ def _midnight(day: str, later: int = 0) -> float:
 
 
 def local_fields(wanted: dict[str, Any]) -> dict[str, Any]:
-    """The same as filters for the library on the PC."""
-    out: dict[str, Any] = {k: True for k, name in (("isFavorite", "favorite"), ("shots", "shots")) if wanted.get(name)}
+    """The same as filters for the library on the PC. put: where the user has put them, so screenshots are shown too."""
+    within = {k: v for k, v in scope(wanted).items() if k != "kind"}
+    out: dict[str, Any] = within | ({"put": True} if within.keys() & {"folder", "tagId", "albumId", "isFavorite"} else {}) | {k: True for k, name in (("isFavorite", "favorite"), ("shots", "shots")) if wanted.get(name)}
+    if wanted.get("people"):
+        out["personIds"] = [*within.get("personIds", ()), *wanted["people"]]
+    if wanted.get("no_label"):
+        out["no_label"] = True
+    elif wanted.get("labels"):
+        out["tagIds"] = list(wanted["labels"])
     if wanted.get("from") or wanted.get("to"):
         out["between"] = wanted.get("from") or "", wanted.get("to") or "9999"
     if wanted.get("changed_from") or wanted.get("changed_to"):
@@ -156,15 +201,15 @@ def told(wanted: dict[str, Any]) -> str:
              next((wanted[k] for k in reversed(PLACES) if wanted.get(k)), ""),
              " ".join(wanted[k] for k in ("make", "model") if wanted.get(k)), wanted.get("lensModel", ""),
              _span(wanted.get("from"), wanted.get("to")), tr("endret {when}", when=changed) if changed else "",
-             "" if not stars else tr("uten stjerner") if stars == NO_STARS else many(stars, "1 stjerne", "{n} stjerner"),
-             tr("favoritter") if wanted.get("favorite") else "", tr("ikke i album") if wanted.get("no_album") else "",
+             "" if not stars else tr("uten vurdering") if stars == NO_STARS else "★" * stars,
+             tr("med stjerne") if wanted.get("favorite") else "", tr("ikke i album") if wanted.get("no_album") else "",
              tr("i arkivet") if wanted.get("archive") else "", tr("også skjermbilder") if wanted.get("shots") else ""]
     return ", ".join(p for p in parts if p)
 
 
 def asks(wanted: dict[str, Any]) -> bool:
-    """Whether it is a search without words too. Screenshots are only something to include in one."""
-    return any(v for k, v in wanted.items() if k != "shots")
+    """Whether anything is chosen, so that it is a search without words too."""
+    return any(v for k, v in wanted.items() if k != "within")
 
 
 def count(wanted: dict[str, Any]) -> int:

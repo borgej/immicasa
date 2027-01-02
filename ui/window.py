@@ -16,7 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QByteArray, QEvent, QEventLoop, QMimeData, QObject, QRect, QRectF, QSize, Qt, QStandardPaths, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QWindow
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QWindow
 from PySide6.QtWidgets import (QApplication, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
                                QSplitter, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number, speed
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_ROOMY, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_AIR, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Halted, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -59,12 +59,12 @@ from ui.slideshow import Slideshow
 from ui.tasks import Tasks, Thumbnails
 from ui import glass
 from ui.glass import EDGE, SHADOW, Backdrop, Dialog, Glass, Menu, Message, Over, Under
-from ui.theme import (signed, MODES, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, refresh_scale, set_mode, stylesheet,
+from ui.theme import (signed, Button, Choice, Slider, icon, mark, paint_icon, paint_title_bar, refresh_scale, set_mode, stylesheet,
                       theme)
 from ui.timeline import Timeline
 from ui.busy import JobDialog
 from ui.trashbin import TrashDialog
-from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, patterns, told
+from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, heading, left_out, local_fields, patterns, scope
 from ui.taskbar import TaskbarProgress
 from ui.reading import Reading, TextDialog, words as text_words
 from ui.seeing import ContentDialog, Seeing, and_inside, words as content_words
@@ -353,7 +353,7 @@ class Window(QMainWindow):
         self.seeing.changed.connect(lambda: self.content_strip.tell(self.local))
         self.seeing.first.connect(self._content_first)
         self.seeing.changed.connect(lambda: QTimer.singleShot(0, lambda: self._others_on(self.seeing)))        # not in the middle of what it is doing
-        self.seeing.failed.connect(lambda exc: self.toast(tr("Smart søk stoppet: {why}", why=explain(exc))))
+        self.seeing.failed.connect(lambda exc: self.toast(tr("Innholdssøket stoppet: {why}", why=explain(exc))))
         self.reading = Reading(self.conf, self)
         self.reading.changed.connect(lambda: self.text_strip.tell(self.local))
         self.reading.changed.connect(lambda: QTimer.singleShot(0, lambda: self._others_on(self.reading)))
@@ -419,12 +419,13 @@ class Window(QMainWindow):
         self._inside = QTimer(self, singleShot=True, interval=INSIDE_PAUSE_MS)
         self._inside.timeout.connect(self._look_inside)
         self.mode = Choice()
-        self.mode.addItems([tr("Innhold"), tr("Filnavn"), tr("Bildetekst")])
+        self.mode.addItems([tr("Innhold i bildet"), tr("Filnavn"), tr("Bildetekst")])
         self.mode.set_glyphs(*MODE_GLYPHS[:WRITTEN])
         self.mode.setMinimumWidth(136)
         self.mode.setAccessibleName(tr("Søk etter"))
+        self.mode.currentIndexChanged.connect(lambda _i: hasattr(self, "b_filters") and self._set_hint())
         self.where = Choice()                   # the same for the pictures on the PC
-        for said, place in ((tr("Alt"), ANY), (tr("Innhold"), CONTENT), (tr("Tekst i bildet"), IN_IT), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
+        for said, place in ((tr("Alt"), ANY), (tr("Innhold i bildet"), CONTENT), (tr("Tekst i bildet"), IN_IT), (tr("Filnavn"), NAME_ONLY), (tr("Mappe"), FOLDER), (tr("Etikett"), LABEL), (tr("Bildetekst"), CAPTION), (tr("Person"), PERSON)):
             self.where.addItem(said, place)
         self.where.set_glyphs("search", "photos", "text", "file", "folder", "tag", "letters", "people")
         self.where.setMinimumWidth(136)
@@ -444,13 +445,6 @@ class Window(QMainWindow):
         menu = Menu(more)
         menu.setMinimumWidth(MENU_WIDTH)
         mark(menu.addAction(tr("&Oppdater\tF5"), self.refresh), "refresh")
-        looks = menu.addMenu(tr("&Utseende"))
-        mark(looks.menuAction(), "brush")
-        group = QActionGroup(self)
-        for mode, label, glyph in zip(MODES, (tr("&Som Windows"), tr("&Lyst"), tr("&Mørkt")), ("pc", "sun", "moon")):
-            act = QAction(label, group, checkable=True, checked=self.conf["theme"] == mode)
-            act.triggered.connect(lambda _c=False, m=mode: self._set_theme(m))
-            looks.addAction(mark(act, glyph))
         menu.addSeparator()
         mark(menu.addAction(tr("&Mapper på PC-en …"), self.choose_folders), "folder")
         mark(menu.addAction(tr("&Fotoskanning …"), self.paper_scan), "crop")
@@ -469,11 +463,9 @@ class Window(QMainWindow):
         top.addWidget(self.mode)
         top.addWidget(self.where)
         self.wanted: dict = {}                  # who, where, when and so on, beside the words
-        self.b_filters = Button("filter", tr("Fil&tre"), tr("Søk etter personer, sted, dato og mer"), self.ask_wanted, "plain")
+        self.b_filters = Button("filter", tr("Fil&tre"), "", self.ask_wanted, "plain")
         top.addWidget(self.b_filters)
         top.addStretch(1)
-        self.b_folders = Button("folder", tr("&Mapper"), tr("Velg hvilke mapper på PC-en som er med"), self.choose_folders, "plain")
-        self.b_folders.hide()
         self.b_update = Button("download", tr("Ny &versjon"), slot=self._update, kind="plain")
         self.b_update.hide()
         self.updates = Updates(self)
@@ -485,7 +477,7 @@ class Window(QMainWindow):
         self._key_refused = False
         self.locked_client: Locked | None = None        # the login to the locked folder, until the app is closed
         self.again = self._restart = False      # the app is to start once more when it has closed
-        for w in (self.b_update, self.b_lock, self.b_import, self.b_folders, self.b_settings, more):
+        for w in (self.b_update, self.b_lock, self.b_import, self.b_settings, more):
             top.addWidget(w)
 
         self.tree = Sidebar()
@@ -642,6 +634,9 @@ class Window(QMainWindow):
         self._tray_words = {b: b.text() for b in (
             self.b_hold, self.b_star, self.b_label, self.b_album, self.b_many, self.b_collage, self.b_anim, self.b_place, self.b_export, self.b_print, self.b_upload, self.b_trash)}
         self._tray_tips = {b: b.toolTip() for b in self._tray_words}
+        self._gauge, self._tray_known = Button("star", "x"), {}      # see _tray_needs
+        self._gauge.setParent(self.tray_bar)
+        self._gauge.hide()
         for w in (*self._tray_words, self.b_clear):
             bottom.addWidget(w)
 
@@ -850,12 +845,9 @@ class Window(QMainWindow):
             self._take_colours()
         if hasattr(self, "view_count") and self.box.view_data and "<a" in self.view_count.text():
             self._headline()
-
-    def _set_theme(self, mode: str) -> None:
-        self.conf["theme"] = mode
-        settings.save(self.conf)
-        set_mode(mode)
-        self.restyle()
+        if hasattr(self, "_tray_known"):
+            self._tray_known.clear()                    # the words may have another size now
+            self._fit_tray()
 
     def _clicked_again(self, item: QTreeWidgetItem) -> None:
         """A click on the source already chosen: go back to it if something else is showing."""
@@ -1062,7 +1054,9 @@ class Window(QMainWindow):
     def _open_person(self, ident: str, name: str) -> None:
         c, self._spec = self.client, None
         self._pause.stop()
-        self._fetch_view(lambda: timeline_view(c, self._called(self._now(ident), name), personId=self._now(ident), **self._as_shown), name)
+        make = lambda: timeline_view(c, self._called(self._now(ident), name), personId=self._now(ident), **self._as_shown)
+        make.about = name, {"personId": ident}
+        self._fetch_view(make, name)
         self._back = self._show_people
         self.b_back.show()
 
@@ -1070,7 +1064,9 @@ class Window(QMainWindow):
         """The pictures with all of them."""
         c, self._spec, title = self.client, None, together(names)
         self._pause.stop()
-        self._fetch_view(lambda: timeline_view(c, title, personIds=idents, **self._as_shown), title, tr("Ingen bilder har med alle disse personene."))
+        make = lambda: timeline_view(c, title, personIds=idents, **self._as_shown)
+        make.about = title, {"personIds": idents}
+        self._fetch_view(make, title, tr("Ingen bilder har med alle disse personene."))
         self._back = self._show_people
         self.b_back.show()
 
@@ -1096,6 +1092,7 @@ class Window(QMainWindow):
                 "filter": lambda: filter_view(c, title, of=asset.id, **value, **order())}
         asset, searched = self.viewer.asset, self._on_hits() or bool(self.search.text().strip())
         leaves = kind == "day" and self._make is not None and not searched
+        jobs[kind].about = title, value if kind == "filter" else {{"person": "personId", "tag": "tagId"}.get(kind, kind): value}
         self._visit(title, jobs[kind], asset)
         if leaves:                              # a date is not about the person or the album one came from
             self._back = lambda: self._among_all(asset)
@@ -1103,14 +1100,17 @@ class Window(QMainWindow):
     def same_day(self, opened: Asset | None = None) -> None:
         """The day of the chosen picture, in every year."""
         (asset,), c = [opened] if opened else self.box.selected.values(), self.client
-        self._visit(tr("Samme dag hvert år"), lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], of=asset.id, **self._as_shown), opened or None)
+        make = lambda: yearly_view(c, c.asset(asset.id)["localDateTime"], of=asset.id, **self._as_shown)
+        if c.is_local:                          # Immich cannot look for a day in every year
+            make.about = tr("Samme dag hvert år"), {"yearly": asset.taken[5:10]}
+        self._visit(tr("Samme dag hvert år"), make, opened or None)
 
     def find_alike(self, opened: Asset | None = None) -> None:
         """The same picture elsewhere in what is open: the PC, or Immich."""
         (asset,), c, thumbs = [opened] if opened else self.box.selected.values(), self.client, self.thumbs
         at_hand, catalog = AtHand(c) if c.is_local else c, self.catalog
         none = tr("Fant ingen andre som ligner.") + (
-            tr(" Slå på smart søk i innstillingene for å finne lignende innhold også.") if c is catalog and not self.conf["content"] else "")
+            tr(" Slå på innholdssøk i innstillingene for å finne lignende innhold også.") if c is catalog and not self.conf["content"] else "")
 
         blind: list[int] = []                   # smart search has not come to this picture
 
@@ -1131,7 +1131,7 @@ class Window(QMainWindow):
             return alike.and_content(view, found)
         title = tr("Like bilder")
         self._visit(title, Comparing(make, lambda n, whole: tr("Sammenligner bilder … {n} av {whole}", n=n, whole=whole)), opened or None,
-                    lambda view: None if len(view.sections) > 1 else self.toast(none + (tr(" Smart søk har ikke sett på dette bildet ennå.") if blind else "")))
+                    lambda view: None if len(view.sections) > 1 else self.toast(none + (tr(" Innholdssøket har ikke sett på dette bildet ennå.") if blind else "")))
 
     def _tell_compared(self, cancel: threading.Event, n: int, whole: int) -> None:
         if cancel is self._comparing and self._on_way and not self.box.view_data:       # it stays when it is only fetched again
@@ -1433,14 +1433,14 @@ class Window(QMainWindow):
 
     def start_content(self) -> bool:
         if not parts.usable():
-            self.toast(tr("Smart søk virker bare i den ferdige appen, eller med Python 3.13."))
+            self.toast(tr("Innholdssøk virker bare i den ferdige appen, eller med Python 3.13."))
             return False
         dialog = ContentDialog(self, self.seeing.ready, parts.size(self.seeing.wanted))
         if yes := bool(dialog.exec()):
             self.seeing._catalog, self.seeing._thumbs = self.catalog, self.thumbs
             self.seeing.turn_on()
             if not self.catalog:
-                self.toast(tr("Smart søk starter når du åpner lokale filer."))
+                self.toast(tr("Innholdssøket starter når du åpner lokale filer."))
         dialog.deleteLater()
         return yes
 
@@ -1481,7 +1481,17 @@ class Window(QMainWindow):
         self._set_hint()
         self._look_up()
 
+    def _one_place(self) -> str:
+        """What to type when only one kind of thing is looked in."""
+        if not self.local:
+            return {DESCRIBED: tr("Søk etter bildetekst"), WRITTEN: tr("Søk etter tekst i bildet")}.get(
+                self.mode.currentIndex(), tr("Søk etter filnavn") if self.mode.currentIndex() else "")
+        return {NAME_ONLY: tr("Søk etter filnavn"), FOLDER: tr("Søk etter mappe"), LABEL: tr("Søk etter etikett"), PERSON: tr("Søk etter person"),
+                CAPTION: tr("Søk etter bildetekst"), IN_IT: tr("Søk etter tekst i bildet")}.get(self.where.currentData(), "")
+
     def _hint(self) -> str:
+        if one := self._one_place():
+            return one
         if not self.local or self.where.currentData() == CONTENT:
             return tr("Søk etter motiv, for eksempel barn på stranden")
         if self.where.currentData() == ANY and self._sees():
@@ -1490,6 +1500,8 @@ class Window(QMainWindow):
 
     def _short_hint(self) -> str:
         """The same invitation in fewer words, so it fits the narrowest search field."""
+        if one := self._one_place():
+            return one
         if not self.local or self.where.currentData() == CONTENT:
             return tr("Søk etter motiv")
         if self.where.currentData() == ANY and self._sees():
@@ -1499,7 +1511,7 @@ class Window(QMainWindow):
     def _set_hint(self) -> None:
         """The longest invitation that fits the field, so no words are cut off; the full one stays in the tip."""
         full, short = self._hint(), self._short_hint()
-        self.search.setToolTip(full)
+        self.search.setToolTip(full + ("\n" + tr("* står for hva som helst, og ? for ett tegn, som i IMG_2024*. Da må hele navnet passe.") if self.local else ""))
         room = self.search.width() - HINT_ROOM             # frame and margins around the words
         words = self.search.fontMetrics()
         hint = full if room <= 0 or room >= words.horizontalAdvance(full) \
@@ -1647,6 +1659,9 @@ class Window(QMainWindow):
         self._joined.pop((self.client, now), None)
         self._joined[self.client, was] = now
         if not shown:
+            looked_for = self.wanted if self._on_hits() or hasattr(self._make, "wanted") else {}
+            if was in (looked_for.get("people") or {}) or was in (scope(looked_for).get("personId"), *scope(looked_for).get("personIds", ())):
+                self._new_pictures()
             return
         if self.middle.currentWidget() is not self.library or self.pages.currentWidget() is self.viewer:
             self._copied = True                 # fetched when the user comes back to them
@@ -1736,7 +1751,7 @@ class Window(QMainWindow):
     def open_settings(self, debug: bool = False) -> None:
         first = next((p for p, mode in self.catalog.modes().items() if mode != "never"), "") if self.catalog else ""
         dialog, before, hidden = SettingsDialog(self, self.conf, first), self.conf["gamma"], self._hides()
-        before_glass = self.conf["glass"], glass.on()
+        before_glass = self.conf["glass"], self.conf["theme"], glass.on()
         dialog.gamma_moved.connect(self._show_gamma)
         dialog.follow(self.recognition, self.seeing, self.reading)
         self._try_server(dialog)
@@ -1749,7 +1764,8 @@ class Window(QMainWindow):
             self.conf.update(dialog.values())
             settings.save(self.conf)
             prefs.use(self.conf)
-            if (self.conf["glass"], glass.on()) != before_glass:
+            if (self.conf["glass"], self.conf["theme"], glass.on()) != before_glass:
+                set_mode(self.conf["theme"])
                 self.restyle()
             if self.pages.currentWidget() is self.viewer:
                 self.viewer.canvas.zoom(0)
@@ -2132,10 +2148,9 @@ class Window(QMainWindow):
         for w in (self.b_lock, self.b_import, self.mode):
             w.setVisible(not local)
         self.where.setVisible(local)
-        self.b_filters.setToolTip(tr("Søk etter dato, stjerne, type og med * og ?") if local else tr("Søk etter personer, sted, dato og mer"))
+        self.b_filters.setToolTip(tr("Vis bare noen av bildene: etter person, etikett, dato og mer") if local else tr("Vis bare noen av bildene: etter person, sted, dato og mer"))
         if local:
             self.storage.hide()
-        self.b_folders.setVisible(local)
         self.b_upload.setVisible(local and there)
         self._fit_tray()
         self._show_orders()
@@ -2228,7 +2243,8 @@ class Window(QMainWindow):
         if self._hides() == before:
             return
         if not self._hidden(True):              # nothing to include any more
-            self._want({k: v for k, v in self.wanted.items() if k != "shots"})
+            rest = {k: v for k, v in self.wanted.items() if k != "shots"}
+            self._want(rest if asks(rest) else {})
         for c in (self.client, self.catalog, self.immich):
             if c and not getattr(c, "is_loose", False):
                 c.hidden = self._hidden(c.is_local)
@@ -2330,7 +2346,7 @@ class Window(QMainWindow):
 
     def _count_colours(self) -> None:
         view, c, began = self.box.view_data, self.client, self._edition
-        kind = view and view.filters.get("only") or self._as_shown["kind"]
+        kind = view and self._only(view) or self._as_shown["kind"]
         self._counts += 1
         turn = self._counts
         if not self.colours.in_use or not view or not c or view.sections and view.sections[-1].bucket == INSIDE:     # the library only counts those by name
@@ -3029,12 +3045,12 @@ class Window(QMainWindow):
             if not text and not wanted:
                 return self.search.clear()
         smart = self.mode.currentIndex() == 0 and bool(text)
-        make = lambda: search_view(c, text, smart, written=written, described=described, wanted=wanted, **self._as_shown)
+        make = lambda: search_view(c, text, smart, written=written, described=described, wanted=self._alive(wanted), **self._shown_in(wanted))
         make.words, make.wanted = text, wanted
         if (getattr(self._make, "words", ""), getattr(self._make, "wanted", {})) != (text, wanted):
             self._remember()
         self._select_source(None)
-        self._fetch_view(make, text or tr("Søk i Immich"), NO_HITS)
+        self._fetch_view(make, heading(text, wanted), NO_HITS)
 
     # ---- what was searched for lately, and what in the library has such a name
     def _to_search(self) -> None:
@@ -3120,28 +3136,74 @@ class Window(QMainWindow):
         self.wanted, n = wanted, count(wanted)
         self.b_filters.setText(tr("Fil&tre ({n})", n=n) if n else tr("Fil&tre"))
 
+    def _within(self) -> tuple[str, dict, tuple] | None:
+        """What is shown now, with its name, as filters: the filters beside the search field are about that. Last, where it is in the list. None: all there is."""
+        if about := getattr(self._make, "about", None):     # opened from somewhere else than the list
+            return *self._alive({"within": (*about, self._make)})["within"][:2], self._make
+        if self._spec is None:                  # hits, and they may have been looked for in one place
+            return self._alive(self.wanted).get("within")
+        kind, *rest = self._spec
+        if kind in ("timeline", "filter") and rest[1]:
+            return rest[0], dict(rest[1]), self._spec
+        if kind == "album":
+            return rest[0] or tr("Uten navn"), {"albumId": rest[1]}, self._spec
+        if kind == "person":
+            return self._called(self._now(rest[0]), self.view_title.text()), {"personId": self._now(rest[0])}, self._spec
+        if kind == "shots":
+            return tr("Skjermbilder"), {"tagId": self._shots()[1]}, self._spec
+        if kind == "videos":
+            return rest[0], {"kind": "video"}, self._spec
+        if kind == "today" and self.local:
+            return tr("Denne dagen"), {"yearly": date.today().isoformat()[5:]}, self._spec
+        return None
+
+    def _alive(self, wanted: dict) -> dict:
+        """The same, with those who have been joined with somebody since."""
+        if wanted.get("people"):
+            wanted = wanted | {"people": {self._now(i): self._called(self._now(i), name) for i, name in wanted["people"].items()}}
+        if within := wanted.get("within"):
+            title, filters, where = within
+            if ident := self._now(filters.get("personId")):
+                title, filters = self._called(ident, title), filters | {"personId": ident}
+            elif filters.get("personIds"):
+                filters = filters | {"personIds": [self._now(i) for i in filters["personIds"]]}
+            wanted = wanted | {"within": (title, filters, where)}
+        return wanted
+
+    def _only(self, view: View) -> str:
+        """Whether only videos can be here, whatever is chosen above the pictures."""
+        looked_for = self._spec is None and not getattr(self._make, "about", None)
+        return view.filters.get("only") or looked_for and scope(self.wanted).get("kind") or ""
+
+    def _shown_in(self, wanted: dict) -> dict:
+        """The order and so on, and only videos if the filters were chosen among those."""
+        return self._as_shown | {k: v for k, v in scope(wanted).items() if k == "kind"}
+
     def ask_wanted(self) -> None:
-        """All that can be searched in."""
-        if not self.client:
+        """The filters, for what is shown now."""
+        c, within = self.client, self._within()
+        if not c:
             return
-        modes = self.where if self.local else self.mode
-        dialog = LocalSearch(self, self.search.text().strip(), [modes.itemText(i) for i in range(modes.count())], modes.currentIndex(),
-                             self.kind.currentData() or "", self.wanted, bool(self.client.hidden)) if self.local else SearchDialog(self, self.client, self.tasks, self.search.text().strip(), [self.mode.itemText(i) for i in range(self.mode.count())],
-                              self.mode.currentIndex(), self.kind.currentData() or "", self.wanted, self.viewer.people)
+        about = within[0] if within else ""
+        if self.local:
+            hides = bool(left_out(local_fields({"within": within}), c.hidden))
+            dialog = LocalSearch(self, c, self.tasks, self._alive(self.wanted), self.viewer.people, hides, about)
+        else:
+            dialog = SearchDialog(self, c, self.tasks, self._alive(self.wanted), self.viewer.people, about)
         if dialog.exec():
-            self.search.setText(dialog.words)
-            modes.setCurrentIndex(dialog.mode)
-            if dialog.kind != (self.kind.currentData() or ""):
-                self.kind.blockSignals(True)    # the search below shows it, and not the pictures that are here now
-                self.kind.setCurrentIndex(max(0, self.kind.findData(dialog.kind)))
-                self.kind.blockSignals(False)
-                self._as_shown, self._stale = self._arranged(), True
-            self._want(dialog.wanted)
-            if dialog.words or asks(dialog.wanted):
+            wanted, before = dialog.wanted, self.wanted
+            self._want(wanted | ({"within": within} if within and wanted else {}))
+            if self.search.text().strip() or wanted:
                 self._search()
-            else:                               # nothing is asked for: everything, or all of that kind
-                self._select_source(("timeline", tr("Alle bilder"), {}))
-                self._open_all()
+            elif self.local:
+                self._typed()                   # back to what was shown before them
+            elif before:
+                if within and callable(within[2]):
+                    self._select_source(None)
+                    self._fetch_view(within[2], about)
+                else:
+                    self._select_source(within[2] if within else ("timeline", tr("Alle bilder"), {}))
+                    self._open_item(self.tree.currentItem()) if self.tree.currentItem() else self._open_all()
         dialog.deleteLater()
 
     def _look_at_storage(self) -> None:
@@ -3182,18 +3244,18 @@ class Window(QMainWindow):
         if content and not self.conf["content"] and not self.start_content():
             return
         if content and not self.seeing.ready:
-            return self.toast(tr("Smart søk lastes ned. Du kan søke når det er ferdig."))
+            return self.toast(tr("Innholdssøk lastes ned. Du kan søke når det er ferdig."))
         before = None if more and self._back else self._way_back()
 
         back = before or self._back             # it clears the words as well
-        make = Hits(text, (lambda: self.seeing.view(c, text, wanted, **self._as_shown)) if content else lambda: search_view(c, text, False, wanted=wanted, where=where, **self._as_shown), where, wanted, self._as_shown["kind"])
+        make = Hits(text, (lambda: self.seeing.view(c, text, self._alive(wanted), **self._shown_in(wanted))) if content else lambda: search_view(c, text, False, wanted=self._alive(wanted), where=where, **self._shown_in(wanted)), where, wanted, self._as_shown["kind"])
         if where == ANY and describes(text) and self._sees():
-            make.inside = lambda: self.seeing.view(c, text, wanted, besides=True, **self._as_shown)
+            make.inside = lambda: self.seeing.view(c, text, self._alive(wanted), besides=True, **self._shown_in(wanted))
         if make.coloured:
             self._want_colours()
         self.pages.setCurrentIndex(0)
         self._select_source(None)
-        self._fetch_view(make, tr("Søk: {query}", query=text or told(wanted)), calm=not content,
+        self._fetch_view(make, heading(text, wanted), calm=not content,
                          shown=lambda _view: self._hits_shown(make))
         self._back = back
         self.b_back.show()
@@ -3216,7 +3278,7 @@ class Window(QMainWindow):
         if self._on_way or self._pause.isActive() or self.pages.currentWidget() is self.viewer:
             return self._inside.start()         # a little later
         make.whole = True
-        self._fetch_view(make, tr("Søk: {query}", query=make.words), calm=True, stay=True, shown=lambda _view: self._hits_shown(make))
+        self._fetch_view(make, heading(make.words, make.wanted), calm=True, stay=True, shown=lambda _view: self._hits_shown(make))
         self._back = back
         self.b_back.setVisible(back is not None)
 
@@ -3261,8 +3323,8 @@ class Window(QMainWindow):
         return tr("{seen} av {all} er sett gjennom så langt.", seen=number(facts["seen"]), all=pictures(facts["seen"] + facts["left"]))
 
     def _no_hits(self) -> str:
-        left_out = self.client and self.client.hidden and not self.wanted.get("shots")
-        return NO_HITS + ("\n" + tr("Skjermbilder er ikke med. Du kan ta dem med under «Filtre».") if left_out else "")
+        hides = self.client and self.local and left_out(local_fields(self.wanted), self.client.hidden)
+        return NO_HITS + ("\n" + tr("Skjermbilder er ikke med. Du kan ta dem med under «Filtre».") if hides else "")
 
     def _nothing(self) -> str:
         if self._seeking and self.local and self._by_colour():
@@ -3366,7 +3428,7 @@ class Window(QMainWindow):
         fits = self._found_inside() and bool(view.sections) and (view.ranked or view.sections[-1].bucket == INSIDE)
         self._show_orders(fits)
         self.order.setEnabled(fits or not view.ranked)
-        only = view.filters.get("only")
+        only = self._only(view)
         sent = isinstance(self._make, Comparing) and self._make.sent
         self._unordered = sent                  # they mean nothing there, and the button needs the room
         self.order.setHidden(sent)
@@ -4589,8 +4651,10 @@ class Window(QMainWindow):
             settings.save(self.conf)
 
     def _person_shown(self) -> str | None:
-        """Whose pictures these are, whichever way the user came here."""
+        """Whose pictures these are, whichever way the user came here. Hits among them are not all theirs."""
         view = self.box.view_data
+        if self._on_hits():
+            return None
         return self._now((view.filters or {}).get("personId")) if view else None
 
     def make_face_film(self, ident: str, name: str) -> None:
@@ -4848,11 +4912,29 @@ class Window(QMainWindow):
         self._place_uploads()
 
     def _fit_tray(self) -> None:
-        wide = self.width() >= TRAY_ROOMY[not self.b_upload.isHidden()]
+        wide = self.width() >= self._tray_needs()
         if wide != bool(self.b_hold.text()):
             for b, text in self._tray_words.items():
                 b.shorten(text if wide else "")
             self._refresh_actions()
+
+    def _tray_needs(self) -> int:
+        """How wide the window has to be for every button at the bottom to have its words. Measured, so it follows the language,
+        the size of the text in Windows and the buttons there are."""
+        gauge, upload = self._gauge, not self.b_upload.isHidden()
+        gauge.ensurePolished()
+        key = gauge.font().key(), upload
+        if key not in self._tray_known:
+            def wide(text: str) -> int:
+                gauge.setText(text.replace("&", ""))             # no letter of its own, or Alt would have two to choose from
+                return gauge.sizeHint().width()
+            words = [max(wide(text), wide(tr("&Gjenopprett"))) if b is self.b_trash else wide(text)
+                     for b, text in self._tray_words.items() if upload or b is not self.b_upload]
+            lay = self.tray_bar.layout()
+            edges = lay.contentsMargins()
+            self._tray_known[key] = (sum(words) + self.b_clear.sizeHint().width() + edges.left() + edges.right() + lay.spacing() * lay.count()
+                                     + self.strip.SIZE + self.count.minimumWidth() + TRAY_AIR)
+        return self._tray_known[key]
 
     def _show_uploaded(self, ident: str, name: str) -> None:
         if self.local:

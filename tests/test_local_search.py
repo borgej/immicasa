@@ -9,6 +9,8 @@ from core import wanted as w
 from tests.test_ui import app  # noqa: F401
 from tests.test_ui_local import open_local, picture, win  # noqa: F401
 from ui import window as window_module
+from PySide6.QtWidgets import QLabel
+
 from ui.search_dialog import LocalSearch
 
 
@@ -112,7 +114,7 @@ def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
     from core.library import timeline_view
     win, c = some, some.catalog  # noqa: F811
     ids = lambda view: [a.id for s in view.sections for a in (s.assets if s.assets is not None else view.load(s))]
-    assert LocalSearch(win, "", [""], 0, "", {"shots": True}).wanted == {}                      # nothing is hidden, and nothing to choose
+    assert LocalSearch(win, c, win.tasks, {"shots": True}, []).wanted == {}                      # nothing is hidden, and nothing to choose
     assert w.patterns(" Skjermbilde *; ;Screenshot *;*") == ("skjermbilde *", "screenshot *")
     win.conf["hide_names"] = "Strand_*; IMG_2023*"
     hide(win, True)
@@ -137,12 +139,9 @@ def test_screenshots_are_hidden_among_all_the_others(some, monkeypatch):
     assert win.wanted == {"shots": True} and win.b_filters.text().endswith("(1)")
     win.until(lambda: len(win.box.loaded_assets()) == 2 and "også skjermbilder" in win.box.view_data.title)
     win.search.clear()
-    win._typed()
-    win.until(lambda: not win._on_hits() and len(win.box.loaded_assets()) == 4)
-    assert not win.wanted
-    win.ask_wanted()                                            # the tick is no search by itself, but waits for the words
-    win.until(lambda: not win._on_way and not win._on_hits() and len(win.box.loaded_assets()) == 4)
-    assert win.wanted == {"shots": True}
+    win._typed()                                                # the tick holds without words too: everything, with the screenshots
+    win.until(lambda: win._on_hits() and len(win.box.loaded_assets()) == 7)
+    assert win.wanted == {"shots": True} and win.view_title.text() == "Alle bilder, også skjermbilder"
     win.search.setText("strand")
     win._look_up()
     win.until(lambda: win._on_hits() and len(win.box.loaded_assets()) == 2)
@@ -345,8 +344,110 @@ def test_norwegian_letters_and_only_another_type(some, monkeypatch):
     win.until(lambda: len(win.box.loaded_assets()) == 2)
 
     def answer(self):
-        self.kinds.setCurrentIndex(self.kinds.findData("video"))
+        self.star.setChecked(True)
         return 1
     monkeypatch.setattr(LocalSearch, "exec", answer)
     win.ask_wanted()
     win.until(lambda: not win.box.loaded_assets() and not win._on_way)
+
+
+def test_the_filters_are_about_what_is_shown(some, monkeypatch):
+    win, c = some, some.catalog  # noqa: F811
+    names = lambda: sorted(a.name for a in win.box.loaded_assets())
+    seen = []
+
+    def choose(do):
+        def run(dialog):
+            seen.append([label.text() for label in dialog.findChildren(QLabel) if label.property("muted")][0])
+            do(dialog)
+            return 1
+        monkeypatch.setattr(LocalSearch, "exec", run)
+        win.ask_wanted()
+        win.until(lambda: not win._on_way)
+    folder = next(item for path, item in win.tree.everything() if path[-1] == "Fjell")
+    win.tree.setCurrentItem(folder)
+    win.until(lambda: not win._on_way and win.view_title.text() == "Fjell")
+    win.until(lambda: win.box.loaded_assets())
+    inside = names()
+    star = win.box.loaded_assets()[0]
+    c.update_assets([star.id], isFavorite=True)
+    choose(lambda d: d.star.setChecked(True))
+    win.until(lambda: win.box.loaded_assets())
+    assert seen[-1] == "Gjelder bildene i «Fjell»." and names() == [star.name] and len(inside) > 1
+    assert win.view_title.text() == "Fjell: med stjerne" and "(1)" in win.b_filters.text()
+    choose(lambda d: d._reset())                                # and back to the whole folder
+    win.until(lambda: names() == inside)
+    assert win.view_title.text() == "Fjell" and not win.wanted
+    win._select_source(("timeline", "Alle bilder", {}))
+    win._open_item(win.tree.currentItem())
+    win.until(lambda: not win._on_way)
+    choose(lambda d: None)                                      # nothing chosen: nothing happens
+    assert seen[-1] == "Gjelder alle bildene." and not win._on_hits()
+
+
+def test_labels_and_people_are_filters_on_the_pc_too(some):
+    win, c = some, some.catalog  # noqa: F811
+    first, second = [r["id"] for r in c.db.execute("SELECT id FROM files ORDER BY name LIMIT 2")]
+    every = c.db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+    with c.write() as db:
+        db.executemany("INSERT INTO tags VALUES (?, ?)", [(first, "Filterprøve/Sommer"), (first, "Andre"), (second, "Filterprøve")])
+    total = lambda **f: sum(b["count"] for b in c.buckets(**w.local_fields(f)))
+    assert total(labels={"Filterprøve": "Filterprøve"}) == 2 and total(labels={"Filterprøve": "", "Andre": ""}) == 1
+    with_any = c.db.execute("SELECT COUNT(DISTINCT file) FROM tags").fetchone()[0]
+    assert total(no_label=True) == every - with_any
+    assert w.local_fields({"people": {"7": "Kari"}}) == {"personIds": ["7"]}
+    assert w.left_out({"tagIds": ["Skjermbilde"]}, ("Skjermbilde", "Annet")) == ("Annet",)
+    assert w.fields({"within": ("Ferie", {"albumId": "a"}, ()), "people": {"p": "Kari"}}) == {"personIds": ["p"], "albumIds": ["a"]}
+
+
+def test_the_field_says_what_it_looks_in(some):
+    win = some  # noqa: F811
+    win.resize(1600, 800)
+    for place, said in ((w.PERSON, "Søk etter person"), (w.FOLDER, "Søk etter mappe"), (w.NAME, "Søk etter filnavn")):
+        win.where.setCurrentIndex(win.where.findData(place))
+        win._look_where()
+        assert win.search.placeholderText() == said
+
+
+def test_filters_follow_people_days_and_videos(some, monkeypatch):
+    win, c = some, some.catalog  # noqa: F811
+    ids = [r["id"] for r in c.db.execute("SELECT id FROM files ORDER BY name LIMIT 3")]
+    who, other = [c.create_person(n) for n in ("Kari", "Nils")]
+    seen = []
+
+    def choose(do):
+        def run(dialog):
+            seen.append([label.text() for label in dialog.findChildren(QLabel) if label.property("muted")][0])
+            do(dialog)
+            return 1
+        monkeypatch.setattr(LocalSearch, "exec", run)
+        win.ask_wanted()
+        win.until(lambda: not win._on_way)
+    win._open_person(who, "Kari")                               # from the page with everybody
+    win.until(lambda: not win._on_way)
+    choose(lambda d: d.star.setChecked(True))
+    assert seen[-1] == "Gjelder bildene i «Kari»." and win._person_shown() is None
+    assert win.view_title.text() == "Kari: med stjerne" and w.scope(win.wanted) == {"personId": who}
+    win._joined[c, who] = other                                 # Kari was Nils
+    assert win._within()[1] == {"personId": other}
+    day = c.asset(ids[0])["localDateTime"][:10]
+    win.viewer.asset = win._all.load(win._all.sections[0])[0] if win._all.sections[0].assets is None else win._all.sections[0].assets[0]
+    win._follow(("day", day, "Dagen"))
+    win.until(lambda: not win._on_way)
+    assert win._within()[:2] == ("Dagen", {"day": day})
+    win._spec, win._make = ("videos", "Videoer"), lambda: None
+    win._want({"favorite": True, "within": win._within()})
+    win._search()
+    win.until(lambda: win._on_hits() and not win._on_way)
+    assert win._only(win.box.view_data) == "video" and win.kind.isHidden()
+
+
+def test_immich_is_not_asked_for_what_cannot_be_there():
+    place, label, day = ("Tromsø", {"city": "Tromsø"}, ()), ("Ferie", {"tagId": "f"}, ()), ("Dagen", {"day": "2024-05-02"}, ())
+    assert w.impossible({"city": "Oslo", "within": place}) and not w.impossible({"city": "Tromsø", "within": place}) and not w.impossible({"country": "Norge", "within": place})
+    assert w.impossible({"no_label": True, "within": label}) and not w.impossible({"no_label": True})
+    assert w.impossible({"from": "2024-06-01", "within": day}) and not w.impossible({"favorite": True, "within": day})
+    asked = w.fields({"favorite": True, "within": day})
+    assert asked["takenAfter"][:10] <= "2024-05-02" <= asked["takenBefore"][:10] and "day" not in asked
+    assert w.fields({"people": {"b": "B"}, "within": ("A", {"personIds": ["a"]}, ())})["personIds"] == ["b", "a"]
+    assert w.local_fields({"people": {"b": "B"}, "within": ("A", {"personIds": ["a"]}, ())})["personIds"] == ["a", "b"]

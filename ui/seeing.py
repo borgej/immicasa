@@ -18,7 +18,7 @@ from core.config import COLOUR_BATCH, COLOUR_TELL_S, FACE_AHEAD, LIKE_MOST, LOOK
 from core.engine import Engine, Stopped
 from core.language import number, tr
 from core.library import Asset, Section, View, asset_from_dto, file_size
-from core.wanted import ANY, local_fields, told
+from core.wanted import ANY, heading, left_out, local_fields
 from ui.colour_bar import AtHand, _give_way
 from ui.dialogs import buttons
 from ui.faces import CRASHES, DONE, FETCHING, OFF, PAUSED, WAITING, WORKING, bring
@@ -324,7 +324,7 @@ class Seeing(QObject):
     def view(self, catalog, text: str, wanted: dict, kind: str = "", colour: str = "", besides: bool = False, by: str = "") -> View:
         """The pictures that fit the words, the best first, as in Immich, or in the order the user has chosen. besides: without those that are found by name."""
         said = local_fields(wanted)
-        hidden = () if said.pop("shots", False) else catalog.hidden
+        hidden = left_out(said, catalog.hidden)
         filters = {k: v for k, v in ({"kind": kind, "colour": colour, "hidden": hidden} | said).items() if v}
         among = catalog.those(**filters) if filters else None       # the best of these, and not these of the best
         if besides:
@@ -338,7 +338,7 @@ class Seeing(QObject):
             ids = catalog.in_order(ids, by)
         there = {d["id"]: asset_from_dto(d) for d in catalog.some(ids)}
         assets = [there[i] for i in ids if i in there]
-        title = tr("Søk: {query}", query=", ".join(filter(None, (text, told(wanted)))))
+        title = heading(text, wanted)
         return View(title, [Section(title, len(assets), assets=assets)] if assets else [], ranked=True)
 
 
@@ -356,7 +356,7 @@ def words(s: Seeing) -> tuple[str, str]:
     """What is going on, and how far it has come."""
     left, seen = s.facts["left"], s.facts["seen"]
     if s.state == FETCHING:
-        return tr("Laster ned smart søk"), tr("{part} av {all}", part=file_size(s.fetched), all=file_size(s.size))
+        return tr("Laster ned innholdssøk"), tr("{part} av {all}", part=file_size(s.fetched), all=file_size(s.size))
     if s.state == WORKING:
         return tr("Ser på innholdet"), tr("{seen} av {all}", seen=number(seen), all=number(seen + left)) if seen or left else ""
     if s.state == WAITING:
@@ -408,7 +408,7 @@ class AboutDialog(Dialog):
 
 class ContentDialog(AboutDialog):
     def __init__(self, parent, fetched: bool, size: int):
-        super().__init__(parent, tr("Smart søk"), tr("Søk etter det som er i bildene"), (
+        super().__init__(parent, tr("Innhold i bilder"), tr("Søk etter det som er i bildene"), (
             ("search", tr("Skriv det du ser etter"), tr("For eksempel strand, fjell eller barn som bader. Du kan skrive på norsk og mange andre språk.")),
             ("pc", tr("Alt skjer på denne PC-en"), tr("Bildene og ordene sendes ikke til noen. Hvert bilde ses på én gang, og det tar en stund første gang. Du kan søke underveis."))),
             fetched, size, tr("Modellen SigLIP2 fra huggingface.co og biblioteker fra pypi.org. Du kan fjerne dem igjen i innstillingene."))

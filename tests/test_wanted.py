@@ -23,7 +23,7 @@ def test_everything_is_said_in_the_words_of_immich():
         "isFavorite": True, "isNotInAlbum": True, "visibility": "archive"}
     assert W.fields({"stars": W.NO_STARS, "no_label": True, "labels": {"t": "x"}}) == {"rating": None, "tagIds": None} and W.fields({}) == {}
     assert W.count(all_of_it) == 9 and W.count({}) == 0
-    assert W.told(all_of_it).startswith("Kari, Ferie, Tromsø, Nikon, 24-120, 01.05.2024–17.05.2024, 5 stjerner")
+    assert W.told(all_of_it).startswith("Kari, Ferie, Tromsø, Nikon, 24-120, 01.05.2024–17.05.2024, ★★★★★")
 
 
 def use(win, monkeypatch, do):  # noqa: F811
@@ -59,7 +59,8 @@ def test_the_window_asks_and_the_button_remembers(server, monkeypatch):
         w.until(lambda: d.lists["city"].count() == 2)
         d.lists["city"].setCurrentIndex(1)
         d.stars.setCurrentIndex(d.stars.findData(4))
-        d.kinds.setCurrentIndex(d.kinds.findData("video"))
+    w.kind.setCurrentIndex(w.kind.findData("video"))         # above the pictures, and not in the window
+    w._arrange()
     use(w, monkeypatch, fill)
     w.until(lambda: asked and not w._on_way)
     assert asked[-1] == ("", False, {"type": "VIDEO", "personIds": ["p1"], "country": "Norge", "city": "Bodø", "rating": 4})

@@ -99,7 +99,7 @@ def test_first_start_asks_where_the_pictures_are(win, monkeypatch):
     assert asked and win.conf["source"] == "local" and win.switch.buttons["local"].isChecked()
     names = [path for path, _ in win.tree._all(win.tree.invisibleRootItem())]
     assert ("Mapper", "Bilder", "Ferie") in names and ("Papirkurv",) not in names and ("Personer",) in names
-    assert win.b_folders.isVisible() and not win.b_import.isVisible() and not win.b_lock.isVisible()
+    assert not win.b_import.isVisible() and not win.b_lock.isVisible()
 
 
 def test_an_existing_user_still_opens_immich(win, monkeypatch):
@@ -107,7 +107,7 @@ def test_an_existing_user_still_opens_immich(win, monkeypatch):
     monkeypatch.setattr(window_module, "Welcome", None)
     win.start()
     win.until(lambda: len(win.box.loaded_assets()) == 8)
-    assert win.switch.buttons["immich"].isChecked() and win.b_import.isVisible() and not win.b_folders.isVisible()
+    assert win.switch.buttons["immich"].isChecked() and win.b_import.isVisible()
 
 
 def test_saying_no_to_folders_leaves_immich_as_it_was(win, monkeypatch):
@@ -584,7 +584,7 @@ def test_a_narrow_window_keeps_everything_in_reach(win):
 def test_the_search_invitation_is_never_cut_off(win, app):  # noqa: F811
     open_local(win)
     full = win._hint()
-    assert win.search.toolTip() == full                         # the tip keeps the whole invitation, whatever fits
+    assert win.search.toolTip().split("\n")[0] == full                         # the tip keeps the whole invitation, whatever fits
     last = [-1]
 
     def settled():
@@ -599,9 +599,11 @@ def test_the_search_invitation_is_never_cut_off(win, app):  # noqa: F811
         shown = win.search.placeholderText()
         assert shown in (full, win._short_hint())
         assert win.search.fontMetrics().horizontalAdvance(shown) <= win.search.width() - HINT_ROOM, width
-    win.resize(1000, 700)
+    win.resize(960, 700)
+    win.b_update.show()                                         # one button more takes room from the field
     win.until(settled)
     assert win.search.placeholderText() == win._short_hint()    # narrow: the same invitation in fewer words
+    win.b_update.hide()
     win.resize(1600, 700)
     win.until(settled)
     assert win.search.placeholderText() == full                 # roomy: the whole invitation again
@@ -972,7 +974,15 @@ def test_the_buttons_at_the_bottom_lose_their_words_when_narrow(win):
     for b in (*win._tray_words, win.b_clear):
         assert b.mapTo(win, b.rect().topRight()).x() < win.width() and b.width() >= b.minimumSizeHint().width()
     assert win.b_upload.accessibleName() == "Til Immich" and win.b_trash.accessibleName() == "Papirkurv" and not win.b_trash.text()
-    win.resize(1400, 700)
+    for upload in (False, True):
+        win.b_upload.setVisible(upload)
+        for room, words in ((win._tray_needs(), True), (win._tray_needs() - 1, False)):      # at the very edge nothing is cut off
+            win.resize(room, 700)
+            win.until(lambda: bool(win.b_hold.text()) == words and win.tray_bar.width() > room - 40)
+            win.tray_bar.layout().activate()
+            for b in win._tray_words:
+                assert b.isHidden() or b.width() >= b.sizeHint().width(), (upload, words, b.accessibleName() or b.text())
+    win.resize(win._tray_needs(), 700)
     win.until(lambda: win.b_hold.text() == "&Hold" and win.b_trash.text() == "&Papirkurv")
 
 

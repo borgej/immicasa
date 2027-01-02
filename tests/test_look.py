@@ -149,7 +149,7 @@ def test_pictures_with_something_like_it_in_them(smart, monkeypatch):
     one = win.box.loaded_assets()[0]
     win.find_alike(one)
     win.until(lambda: said)
-    assert "Slå på smart søk" in said[0] and not any(a[0] == "like" for a in win.engine.asked)
+    assert "Slå på innholdssøk" in said[0] and not any(a[0] == "like" for a in win.engine.asked)
     monkeypatch.setattr(ContentDialog, "exec", lambda self: 1)
     assert win.start_content()
     win.until(lambda: win.seeing.state == module.DONE)

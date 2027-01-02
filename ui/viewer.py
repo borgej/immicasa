@@ -1022,7 +1022,7 @@ class Viewer(QWidget):
         self.grey_hint.setProperty("muted", True)
         self.grey_hint.setContentsMargins(12, 0, 12, 4)
         self.grey_hint.hide()
-        self.b_setups = button("star", tr("Mine o&ppsett"), self._show_setups, tr("Lagre lys, farge og effekt under et navn, og bruk dem på andre bilder"))
+        self.b_setups = button("star", tr("&Mine oppsett"), self._show_setups, tr("Lagre lys, farge og effekt under et navn, og bruk dem på andre bilder"))
         effects = QGridLayout()
         effects.setContentsMargins(2, 0, 0, 0)
         effects.setSpacing(4)
