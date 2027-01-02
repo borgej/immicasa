@@ -841,3 +841,17 @@ def test_one_file_starts_with_the_name_it_has(app, tmp_path):  # noqa: F811
 def test_the_turns_add_up():
     assert Edits().turned(270).angle == 270 and batch.TURNS[270] == "90° mot venstre"
     assert batch.day_of(type("A", (), {"taken": "2024-05-10T10:00:00"})) == "Bildet fra 2024-05-10 10:00"
+
+
+def test_a_picture_that_is_still_being_saved_is_left_alone(win, monkeypatch):  # noqa: F811
+    open_local(win)
+    pick(win, 1)
+    said, (one,) = asked(monkeypatch, "Save"), win.tray()
+    path = Path(win.client.path(one.id))
+    before = path.read_bytes()
+    win.viewer._changing.add(one.id)                            # the viewer was closed with Save a moment ago
+    win.turn(90)
+    win._carry_out(win.client, [one], batch.Recipe(angle=90, over=True))        # or it was chosen for editing just before
+    wait(50)
+    assert not said and path.read_bytes() == before and win._toast.text() == "Bildet lagres fortsatt. Prøv igjen om et øyeblikk."
+    win.viewer._changing.clear()

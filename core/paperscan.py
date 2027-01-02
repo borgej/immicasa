@@ -207,7 +207,7 @@ def save_all(image: QImage, frames: list[Frame], folder: Path, prefix: str,
                 errors.append(tr("Bilde {n} kunne ikke lagres.", n=n))
                 continue
             if moment:
-                path.with_suffix(".xmp").write_bytes(labels.sidecar([], moment=moment))
+                Path(f"{path}.xmp").write_bytes(labels.sidecar([], moment=moment))
             saved += 1
         except OSError as exc:
             errors.append(tr("Bilde {n} kunne ikke lagres: {why}", n=n, why=exc))

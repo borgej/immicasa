@@ -485,6 +485,7 @@ def stylesheet() -> str:
     QListWidget[index="true"]::item {{ border-radius: 6px; padding-left: 8px; color: {t['text']}; }}
     QListWidget[index="true"]::item:hover, QListWidget[index="true"]::item:selected {{ background: {t['hover']}; }}
     QLabel[problem="true"] {{ color: {t['red']}; }}
+    QLabel[small="true"] {{ font-size: {px(CAPTION)}px; }}
     QLabel[title="true"] {{ font-family: 'Segoe UI Variable Display','Segoe UI'; font-size: {px(TITLE)}px; font-weight: 600; }}
     QWidget[canvas="true"] {{ background: {t['canvas']}; }}
 

@@ -204,3 +204,14 @@ def test_grown_pushes_the_frame_out_and_back(app):
     back = paperscan.grown(out, -10.0)
     for (x0, y0), (x1, y1) in zip(corners, back):
         assert x1 == pytest.approx(x0, abs=1e-6) and y1 == pytest.approx(y0, abs=1e-6)
+
+def test_notes_of_another_picture_are_left_alone(app, tmp_path):  # noqa: F811
+    raw, theirs = tmp_path / "Skann 01.cr2", tmp_path / "Skann 01.xmp"
+    raw.write_bytes(b"raw")
+    theirs.write_bytes(b"stars from another program")
+    image = QImage(300, 200, QImage.Format.Format_RGB32)
+    image.fill(QColor("teal"))
+    frame = paperscan.Frame([(10, 10), (290, 10), (290, 190), (10, 190)])
+    saved, errors = paperscan.save_all(image, [frame], tmp_path, "Skann", moment="1986-07-04T12:00:00")
+    assert (saved, errors) == (1, []) and theirs.read_bytes() == b"stars from another program"
+    assert (tmp_path / "Skann 01.jpg").exists() and b"1986-07-04" in (tmp_path / "Skann 01.jpg.xmp").read_bytes()

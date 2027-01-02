@@ -428,6 +428,10 @@ def test_filters_follow_people_days_and_videos(some, monkeypatch):
     choose(lambda d: d.star.setChecked(True))
     assert seen[-1] == "Gjelder bildene i «Kari»." and win._person_shown() is None
     assert win.view_title.text() == "Kari: med stjerne" and w.scope(win.wanted) == {"personId": who}
+    for page in (win.people, win.duplicates, win.map):          # the pages show something else than the person before them
+        win.middle.setCurrentWidget(page)
+        assert win._within() is None
+    win.middle.setCurrentWidget(win.library)
     win._joined[c, who] = other                                 # Kari was Nils
     assert win._within()[1] == {"personId": other}
     day = c.asset(ids[0])["localDateTime"][:10]

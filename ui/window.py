@@ -26,7 +26,7 @@ from shiboken6 import isValid
 from core.language import many, tr, number, speed
 from core.atlas import Atlas
 from core import alike, colours, config, credentials, loose, opener, parts, present, settings, transfer
-from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_AIR, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
+from core.config import (FACE_CUT_MS, NAME_FIELD, WAYS_BACK, SAVE_SOON_MS, TITLE_ROOM, TOP_TIGHT, FIELD_LEAST, FIELD_USUAL, HINT_ROOM, MENU_WIDTH, CONTACT_MS, INSIDE, INSIDE_PAUSE_MS, FACES_WAIT_MS, SCAN_REST_S, SCAN_SHOW_MS, CELL_MAX, CELL_MIN, CLOSE_WAIT_MS, HEAD, PICKED, REDRAW_MS, REGRET_MS, TILES_MS, TOAST_MS, TRAY_GUARD_MS, TRAY_AIR, TRASH_TOLD, TYPING_PAUSE_MS, SEARCHES_KEPT,
                          UPLOAD_EDGE, UPLOAD_VIEWER, MIDDLE_LEAST, OPENING_MS, WINDOW, WINDOW_FRAME)
 from core.catalog import IN_CLOUD, Catalog, Halted, Refused
 from core.api import ImmichClient, ImmichError, NoAnswer, ReadOnlyError, answers, is_key, normalize_server
@@ -66,6 +66,7 @@ from ui.busy import JobDialog
 from ui.trashbin import TrashDialog
 from core.wanted import ANY, CAPTION, CONTENT, FOLDER, LABEL, NAME as NAME_ONLY, PERSON, WRITTEN as IN_IT, asks, count, describes, heading, left_out, local_fields, patterns, scope
 from ui.taskbar import TaskbarProgress
+from ui.workbar import WorkBar
 from ui.reading import Reading, TextDialog, words as text_words
 from ui.seeing import ContentDialog, Seeing, and_inside, words as content_words
 from ui.search_dialog import LocalSearch, SearchDialog
@@ -413,7 +414,7 @@ class Window(QMainWindow):
     def _build(self) -> None:
         self.search = QLineEdit(placeholderText=tr("Søk etter motiv, for eksempel barn på stranden"), clearButtonEnabled=True)
         self.search.setAccessibleName(tr("Søk"))
-        self.search.setMinimumWidth(240)
+        self.search.setMinimumWidth(FIELD_USUAL)
         self.search.setMaximumWidth(560)
         self.search.returnPressed.connect(self._search)
         self.search.textEdited.connect(self._typed)
@@ -458,7 +459,7 @@ class Window(QMainWindow):
         self.switch = Switch()                  # the name of the app is in the title bar
         self.switch.setFixedWidth(240)
         self.switch.wanted.connect(self.open_source)
-        top = QHBoxLayout()
+        top = self.top = QHBoxLayout()
         top.setContentsMargins(8, 8, 12, 10)       # above the list of sources
         top.setSpacing(8)
         top.addWidget(self.switch)
@@ -468,7 +469,12 @@ class Window(QMainWindow):
         self.wanted: dict = {}                  # who, where, when and so on, beside the words
         self.b_filters = Button("filter", tr("Fil&tre"), "", self.ask_wanted, "plain")
         top.addWidget(self.b_filters)
-        top.addStretch(1)
+        self.face_strip = FaceStrip(self.recognition)
+        self.content_strip = FaceStrip(self.seeing, content_words, "content")
+        self.text_strip = FaceStrip(self.reading, text_words, "text")
+        self.works = WorkBar(self.face_strip, self.content_strip, self.text_strip)
+        self.works.placed.connect(lambda: QTimer.singleShot(0, self, self._fit_top))        # the search field may be narrower now
+        top.addWidget(self.works, 3)
         self.b_update = Button("download", tr("Ny &versjon"), slot=self._update, kind="plain")
         self.b_update.hide()
         self.updates = Updates(self)
@@ -493,12 +499,6 @@ class Window(QMainWindow):
         column.addWidget(self.search_strip)
         self.storage = Storage()
         column.addWidget(self.storage)
-        self.face_strip = FaceStrip(self.recognition)
-        column.addWidget(self.face_strip)
-        self.content_strip = FaceStrip(self.seeing, content_words, "content")
-        column.addWidget(self.content_strip)
-        self.text_strip = FaceStrip(self.reading, text_words, "text")
-        column.addWidget(self.text_strip)
         self.tree.currentItemChanged.connect(lambda item, _old: item and self._open_item(item))
         self.tree.menu_wanted.connect(self._source_menu)
         self.tree.itemClicked.connect(self._clicked_again)
@@ -946,6 +946,7 @@ class Window(QMainWindow):
     def _show_update(self) -> None:
         found = self.updates.release
         self.b_update.setVisible(bool(found))
+        QTimer.singleShot(0, self, self._fit_top)
         if found:
             self.b_update.setToolTip(tr("ImmiCasa {version} er hentet. Start på nytt for å bruke den", version=found.version) if self.updates.state == READY else
                                      tr("ImmiCasa {version} er kommet", version=found.version))
@@ -1519,7 +1520,7 @@ class Window(QMainWindow):
         room = self.search.width() - HINT_ROOM             # frame and margins around the words
         words = self.search.fontMetrics()
         hint = full if room <= 0 or room >= words.horizontalAdvance(full) \
-            else short if room >= words.horizontalAdvance(short) else ""
+            else short if room >= words.horizontalAdvance(short) else tr("Søk")
         if self.search.placeholderText() != hint:
             self.search.setPlaceholderText(hint)
 
@@ -3165,9 +3166,12 @@ class Window(QMainWindow):
     def _want(self, wanted: dict) -> None:
         self.wanted, n = wanted, count(wanted)
         self.b_filters.setText(tr("Fil&tre ({n})", n=n) if n else tr("Fil&tre"))
+        self._fit_top()
 
     def _within(self) -> tuple[str, dict, tuple] | None:
         """What is shown now, with its name, as filters: the filters beside the search field are about that. Last, where it is in the list. None: all there is."""
+        if self.middle.currentWidget() is not self.library:      # the people, the map or the duplicates, and not what was shown before them
+            return None
         if about := getattr(self._make, "about", None):     # opened from somewhere else than the list
             return *self._alive({"within": (*about, self._make)})["within"][:2], self._make
         if self._spec is None:                  # hits, and they may have been looked for in one place
@@ -3990,6 +3994,8 @@ class Window(QMainWindow):
             return
         if self.locked:
             return self._change(None, None)
+        if self._being_saved(items):
+            return
         wanted, only = [a for a in items if a.is_image], ""
         if not wanted:
             return self.toast(tr("Videoer kan ikke redigeres."))
@@ -4014,7 +4020,16 @@ class Window(QMainWindow):
         if answer in (QMessageBox.StandardButton.Save, QMessageBox.StandardButton.SaveAll) and c is self.client:
             self._carry_out(c, wanted, batch.Recipe(angle=degrees, over=answer == QMessageBox.StandardButton.Save))
 
+    def _being_saved(self, items: list[Asset]) -> bool:
+        """One that was changed and closed a moment ago is still being written. What is done to it now would be lost, or that would."""
+        if not (busy := self.viewer.changing(items)):
+            return False
+        self.toast(many(busy, "Bildet lagres fortsatt. Prøv igjen om et øyeblikk.", "{n} av bildene lagres fortsatt. Prøv igjen om et øyeblikk."))
+        return True
+
     def _carry_out(self, c, wanted: list[Asset], recipe: batch.Recipe) -> None:
+        if self._being_saved(wanted):
+            return
         turned = batch.on_the_picture(c, recipe)
 
         def done(result):
@@ -4935,11 +4950,24 @@ class Window(QMainWindow):
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         if getattr(self, "search", None) is not None:      # the hint follows the field, so nothing is cut off
-            self._set_hint()
+            self._fit_top()
         self._place_toast()
         self._fit_tray()
         self.activity.setGeometry(0, 0, self.width(), 3)
         self._place_uploads()
+
+    def _fit_top(self) -> None:
+        """Nothing in the row at the top may lie over anything else: the search field gives way when there is too little room."""
+        tight = self.width() < TOP_TIGHT
+        if tight == bool(self.b_update.text()):
+            self.b_update.shorten("" if tight else tr("Ny &versjon"))
+        self.top.setStretchFactor(self.works, 3 if self.works.minimumSizeHint().width() else 1)     # room for the words, when there are any
+        rest = self.top.minimumSize().width() - self.search.minimumWidth()
+        least = max(FIELD_LEAST, min(FIELD_USUAL, self.works.parentWidget().width() - rest))
+        if least != self.search.minimumWidth():
+            self.search.setMinimumWidth(least)
+            QTimer.singleShot(0, self, self._set_hint)          # when it has got its new width
+        self._set_hint()
 
     def _fit_tray(self) -> None:
         wide = self.width() >= self._tray_needs()

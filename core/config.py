@@ -41,6 +41,8 @@ READ_FILM_GAP_S, READ_FILM_MOST = 5, 60 # a video is read this often, and at mos
 READ_GAP_RANGE, READ_PLACES_RANGE = (1, 30), (10, 600)
 READ_NEXT = 20                          # files at a time, so that new pictures do not have to wait for all the videos
 READ_FILM_TOLD = 12                     # lines shown beside the video
+TOP_TIGHT, FIELD_LEAST, FIELD_USUAL = 1100, 120, 240       # a window narrower than this has no words on the button for a new version; the least width of the search field, and the least when there is room
+WORK_GAP, WORK_SPACE, WORK_LINE, WORK_BUTTON = 20, 8, 4, 28     # between each kind of work at the top, inside one, its line, and the height of its button
 WORK_ICON, WORK_ICON_MS, WORK_ICON_ROUND_S = 26, 50, 2.4    # the picture in front of the work: its side, and how it moves
 TASKBAR_MS = 1000                       # between each look at how far the work has come, for the button on the taskbar
 READ_TOLD = 400                         # letters shown beside the picture
@@ -284,7 +286,7 @@ LIST_ROWS = 18                  # rows in a list under a combo box before it scr
 TRAY_AIR = 18                  # between the small pictures, what is said about them and the buttons at the bottom
 NAME_FIELD = 120, 320, 44       # pixels: the narrowest, the widest, and what it has beside the name
 TITLE_ROOM = 200                # the title above the pictures gets this much before the buttons get their words
-HINT_ROOM = 16                  # pixels the search field keeps for its frame and margins, away from the hint
+HINT_ROOM = 28                  # pixels the search field keeps for its frame and margins, away from the hint
 LABELS_SHOWN = 300              # rows in the dialog; typing finds the rest
 DATE_EDIT_BYTES, DATE_EDIT_SHARE = 8192, 0.01       # how much a file may change in size when only its date is corrected
 

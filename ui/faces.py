@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWi
 
 from core import parts, settings
 from core.catalog import cut_off
-from core.config import (DIALOG_MARGINS, COLOUR_TELL_S, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_ASKED, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_HINTS, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
+from core.config import (DIALOG_MARGINS, COLOUR_TELL_S, WORK_BUTTON, WORK_SPACE, FACE_AGAIN, FACE_AHEAD, FACE_AIR, FACE_ASKED, FACE_FILM_GAP_S, FACE_FILM_MOST, FACE_FILM_PART, FACE_HINT, FACE_HINTS, FACE_KEPT_SIDE, FACE_SIDE, FACE_SMALL, FACE_SORT_EVERY, FACE_SURE,
                          FACE_TRY, THUMB_QUALITY, VIDEOS)
 from core.engine import Broken, Engine, Stopped
 from core.faces import likeness
@@ -573,15 +573,19 @@ def part_done(work) -> float | None:
 
 
 class FaceStrip(QWidget):
-    """Below the list of sources while faces are being looked for, or when the user is to say whether to go on."""
+    """One kind of work in the bar at the top, while it goes on, or when the user is to say whether to go on. WorkBar places it."""
+    told = Signal()
 
     def __init__(self, work, told=words, kind: str = "faces"):
         super().__init__()
         self.icon = WorkIcon(kind)
         self.work, self._told = work, told      # or the same for what is in the pictures
+        self.wanted = self.asks = self.busy = False     # whether there is anything to show, whether the user is to answer, and whether it is at work now
+        self._widest = None, 0                  # (what it is about, how wide the words have been)
         self.text, self.more = ShortLabel(), ShortLabel()
-        self.more.setFont(font(12))
+        self.more.setProperty("muted", True)
         for label in (self.text, self.more):    # from the left, and as wide as there is room for
+            label.setProperty("small", True)
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.line = ActivityLine(self)
         self.line.show()
@@ -589,37 +593,64 @@ class FaceStrip(QWidget):
         self.go = Button("play", tip=tr("Fortsett"), slot=work.go_on)
         both = QVBoxLayout(self)
         both.setContentsMargins(0, 0, 0, 0)
-        both.setSpacing(0)
-        both.addWidget(self.line)
+        both.setSpacing(1)
+        for b in (self.pause, self.go):
+            b.setStyleSheet(f"QPushButton {{ min-height: {WORK_BUTTON}px; max-height: {WORK_BUTTON}px; }}")       # lower than the others, as the line is below
         lay = QHBoxLayout()
-        lay.setContentsMargins(12, 8, 8, 10)
-        lay.setSpacing(10)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(WORK_SPACE)
         lay.addWidget(self.icon)
-        both.addLayout(lay)
         said = QVBoxLayout()
-        said.setSpacing(1)
+        said.setSpacing(0)
         said.addWidget(self.text)
         said.addWidget(self.more)
         lay.addLayout(said, 1)
         lay.addWidget(self.pause)
         lay.addWidget(self.go)
+        both.addLayout(lay, 1)
+        both.addWidget(self.line)
         self.hide()
+
+    def shorten(self, short: bool) -> None:
+        """Without the words when there is no room. They are in the tip all the same."""
+        self.text.setHidden(short)
+        self.more.setHidden(short or not self.more.text())
+
+    def needs(self, short: bool) -> int:
+        wide = self.icon.width() + WORK_SPACE + (self.pause if self.busy else self.go).sizeHint().width()
+        if short:
+            return wide
+        for label in (self.text, self.more):
+            label.ensurePolished()
+        about, most = (self.text.text(), self.text.font().key()), 0
+        if about == self._widest[0]:
+            most = self._widest[1]              # steady while the numbers go up
+        self._widest = about, max(most, *(label.fontMetrics().horizontalAdvance(label.text()) + 4 for label in (self.text, self.more)))
+        return wide + WORK_SPACE + self._widest[1]
 
     def tell(self, local: bool) -> None:
         state = self.work.state
         text, more = self._told(self.work)
         self.text.setText(text)
         self.more.setText(more)
-        busy = state in (FETCHING, WORKING)
-        self.icon.set_moving(busy)
+        self.setToolTip("\n".join(filter(None, (text, more))))
+        self.setAccessibleName(", ".join(filter(None, (text, more))))
+        self.asks, self.busy = state == ASKING, state in (FETCHING, WORKING)
+        self.icon.set_moving(self.busy)
         self.line.set_part(part_done(self.work))
-        self.line.setVisible(busy or state in (PAUSED, WAITING) and self.line.part is not None)
-        self.pause.setVisible(busy)
-        self.go.setVisible(state in (ASKING, PAUSED, WAITING))
-        self.go.setToolTip(self.work.go_first if state == WAITING else tr("Fortsett"))
-        self.go.setAccessibleName(self.go.toolTip())
+        self.line.setVisible(self.busy or state in (PAUSED, WAITING) and self.line.part is not None)
+        # The one that comes is shown first and takes the keyboard over, or it would go to something else in the row
+        come, leave = (self.pause, self.go) if self.busy else (self.go, self.pause)
+        come.setVisible(self.busy or state in (ASKING, PAUSED, WAITING))
+        if self.window().focusWidget() is leave:
+            come.setFocus()
+        leave.hide()
+        for b, does in ((self.pause, tr("Sett på pause")), (self.go, self.work.go_first if state == WAITING else tr("Fortsett"))):
+            b.setToolTip("\n".join(filter(None, (does, text, more))))      # what it is about, as the words may not be there
+            b.setAccessibleName(", ".join(filter(None, (does, text, more))))
         # A quick look at some new pictures is not worth mentioning
-        self.setVisible(local and (state in (FETCHING, ASKING, PAUSED) or state in (WORKING, WAITING) and self.work.facts["left"] > 0))
+        self.wanted = local and (state in (FETCHING, ASKING, PAUSED) or state in (WORKING, WAITING) and self.work.facts["left"] > 0)
+        self.told.emit()
 
 
 class StartDialog(Dialog):

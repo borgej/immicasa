@@ -1792,6 +1792,8 @@ WORDS: dict[str, str] = {
     "Alle tidligere søk er fjernet.": "All earlier searches have been removed.",
     "&Husk tidligere søk": "Remember &earlier searches",
     "De siste søkene vises når du klikker i søkefeltet. Slår du det av, fjernes også de som er lagret.": "The latest searches are shown when you click in the search field. If you turn it off, those that are stored are removed too.",
+    "Bildet lagres fortsatt. Prøv igjen om et øyeblikk.": "The picture is still being saved. Try again in a moment.",
+    "{n} av bildene lagres fortsatt. Prøv igjen om et øyeblikk.": "{n} of the pictures are still being saved. Try again in a moment.",
     "Datoen er som før.": "The date is as it was.",
     "&Fotoskanning …": "&Photo scanning …",
     "Fotoskanning": "Photo scanning",

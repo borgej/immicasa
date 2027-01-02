@@ -2887,6 +2887,10 @@ class Viewer(QWidget):
         """Whether there is something here that would be lost if the picture was shown anew."""
         return self.unsaved or self.storing or self.caption.isModified() or self.canvas.crop is not None or self.canvas.marking
 
+    def changing(self, items) -> int:
+        """How many of these are being saved over now."""
+        return sum(a.id in self._changing for a in items)
+
     def busy(self, then) -> bool:
         """True while something is being saved; `then` is called when all of it has arrived."""
         waiting = bool(self._copies or self._saves)
